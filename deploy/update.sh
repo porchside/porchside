@@ -38,7 +38,7 @@ if ! docker pull --quiet "$image" > /dev/null 2>&1 && ! docker image inspect "$i
   say "There is no ready-made version to download, so it is built here. That can take ten minutes or more."
   docker compose build --pull porchside
 fi
-docker compose pull --quiet --ignore-buildable
+docker compose pull --quiet --policy missing --ignore-buildable
 docker compose up -d --wait || stop "Something didn't start. To see why, run: docker compose logs"
 say ""
 say "Porchside is up to date, with version $version."

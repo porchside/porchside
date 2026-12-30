@@ -8,10 +8,12 @@ on:
     paths: &paths
       - web/src/pages/Player.svelte
       - web/src/lib/converted.ts
+      - web/src/lib/inside.ts
       - web/src/lib/playback.ts
       - server/src/play.rs
       - e2e/tests/browsers.spec.ts
       - e2e/tests/film.ts
+      - e2e/make-videos.sh
       - .github/workflows/mac-films.yml
   push:
     branches: [main, first-version]

@@ -295,6 +295,8 @@ test("a film carries on where you stopped, and the next episode follows", async 
   await look(page, "14-show");
   await page.getByRole("link", { name: "Episode 1" }).click();
   await playing();
+  // There is no file with subtitles, but the video has some inside.
+  await expect.poll(subtitle, { timeout: 20_000 }).toContain("In the film, second");
   const first = page.url();
   await page.getByLabel("Position").fill("58");
   await expect.poll(() => page.url(), { timeout: 20_000 }).not.toBe(first);

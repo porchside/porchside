@@ -14,6 +14,7 @@
   import { api, ApiError, message, query, type Media } from "../lib/api";
   import { Converted } from "../lib/converted";
   import { clock } from "../lib/format";
+  import { InsideTexts, likely } from "../lib/inside";
   import { finished, gather, label } from "../lib/movies";
   import { choose, convertedType, type Info, type Way } from "../lib/playback";
   import { go } from "../lib/router.svelte";
@@ -38,28 +39,41 @@
   let menu = $state(false);
   let awake = $state(true);
   let texts = $state<{ id: number; label: string }[]>([]);
+  /** The one that is shown. Those inside the file count down from -1. */
   let text = $state(0);
+  let textProblem = $state(false);
   let shift = $state(0);
   let track = $state(0);
   let dragging = $state<number | null>(null);
   let goTo = 0;
   let tried = false;
   let converted: Converted | null = null;
+  let inside: InsideTexts | null = null;
+  /** Browsers never remove one again, so it is used for all of them. */
+  let insideTrack: TextTrack | null = null;
 
   const shownTime = $derived(dragging ?? time);
   const subtitles = $derived(
-    text ? `/api/media/${id}/subtitles/${text}?${query({ shift: Math.round(shift * 1000) })}` : "",
+    text > 0 ? `/api/media/${id}/subtitles/${text}?${query({ shift: Math.round(shift * 1000) })}` : "",
   );
   const languages = new Intl.DisplayNames(undefined, { type: "language" });
-  function soundName(sound: Info["audio"][number], index: number) {
+  function nameOf({ language, title }: { language: string | null; title: string | null }, other: string) {
+    let name = "";
     try {
-      if (sound.title) return sound.title;
-      if (sound.language && sound.language !== "und") return languages.of(sound.language) ?? sound.language;
+      if (language && language !== "und") name = languages.of(language) ?? language;
     } catch {
       // Not a language code that the browser knows.
     }
-    return `Sound ${index + 1}`;
+    if (!title || !name) return title || name || other;
+    return title.toLowerCase().includes(name.toLowerCase()) ? title : `${name} (${title})`;
   }
+  const allTexts = $derived([
+    ...texts,
+    ...(info?.texts ?? []).map((found, place) => ({
+      id: -1 - found.index,
+      label: nameOf(found, found.forced ? "Foreign parts only" : `Subtitles ${place + 1}`),
+    })),
+  ]);
 
   onMount(() => {
     void prepare();
@@ -70,6 +84,7 @@
       save();
       // Stops the download, and with it any converting on the server.
       converted?.close();
+      inside?.close();
       video.removeAttribute("src");
       video.load();
     };
@@ -84,9 +99,9 @@
       const index = show?.episodes.findIndex((episode) => episode.copies.some((copy) => copy.id === id)) ?? -1;
       next = (index >= 0 && show?.episodes[index + 1]?.copies[0]) || null;
       texts = await api("GET", `/media/${id}/subtitles`);
-      text = texts.length && localStorage.getItem("subtitles") !== "off" ? texts[0].id : 0;
       info = await api<Info>("GET", `/media/${id}/info`).catch(() => null);
       length = info?.duration ?? item.duration ?? 0;
+      if (localStorage.getItem("subtitles") !== "off") usualText();
       way = info ? choose(info, track, (type) => video.canPlayType(type) !== "") : "direct";
       await start(finished(item) ? 0 : (item.position ?? 0));
     } catch (error) {
@@ -134,6 +149,7 @@
   }
 
   function loaded() {
+    onlyOurs();
     if (way === "direct" && Number.isFinite(video.duration)) length = video.duration;
     video.volume = volume;
     // This goes there by itself, once that part has arrived.
@@ -191,9 +207,33 @@
     video.volume = volume;
     localStorage.setItem("volume", String(volume));
   }
-  function setText(value: number) {
+  function showText(value: number) {
     text = value;
+    textProblem = false;
+    inside?.close();
+    inside = null;
+    if (value >= 0) return;
+    insideTrack ??= video.addTextTrack("subtitles", "Subtitles");
+    inside = new InsideTexts(insideTrack, `/media/${id}/inside/${-1 - value}`, length, shift, (failed) => {
+      textProblem = failed;
+      place();
+    });
+    // Before the film has started, nobody knows yet which part is needed.
+    if (source) inside.follow(time);
+  }
+  function setText(value: number) {
+    showText(value);
     localStorage.setItem("subtitles", value ? "on" : "off");
+  }
+  /** Files next to the film were put there on purpose, so they come first. */
+  function usualText() {
+    const found = likely(info?.texts ?? []);
+    showText(texts[0]?.id ?? (found ? -1 - found.index : 0));
+  }
+  function setShift(value: number) {
+    shift = Math.round(value * 100) / 100;
+    inside?.move(shift);
+    place();
   }
   function setTrack(value: number) {
     track = value;
@@ -218,6 +258,12 @@
 
   function show(element: HTMLTrackElement) {
     element.track.mode = "showing";
+  }
+
+  /** Safari also shows some of the subtitles inside a file by itself, which would be twice then. */
+  function onlyOurs() {
+    const ours = [insideTrack, video.querySelector("track")?.track];
+    for (const track of video.textTracks) if (!ours.includes(track)) track.mode = "disabled";
   }
 
   /** Puts the words right above the controls, which would cover them otherwise. */
@@ -252,7 +298,12 @@
       ArrowLeft: () => seek(time - 10), ArrowRight: () => seek(time + 10),
       ArrowUp: () => setVolume(volume + 0.1), ArrowDown: () => setVolume(volume - 0.1),
       f: toggleFull, m: () => (muted = !muted),
-      c: () => setText(text ? 0 : (texts[0]?.id ?? 0)),
+      c: () => {
+        if (text) return setText(0);
+        usualText();
+        if (!text && allTexts.length) showText(allTexts[0].id);
+        localStorage.setItem("subtitles", "on");
+      },
       Escape: () => (menu = false),
     };
     const action = actions[event.key];
@@ -274,7 +325,7 @@
     onclick={() => { if (menu) menu = false; else if (matchMedia("(pointer: fine)").matches) toggle(); }}
     ondblclick={toggleFull} onloadedmetadata={loaded} onplay={() => (paused = false)}
     onpause={() => { paused = true; save(); }}
-    ontimeupdate={() => { if (!goTo) time = video.currentTime; }} onseeking={skipped}
+    ontimeupdate={() => { if (!goTo) time = video.currentTime; inside?.follow(time); }} onseeking={skipped}
     onwaiting={() => (waiting = true)} onplaying={() => (waiting = false)} oncanplay={() => (waiting = false)}
     onerror={failed} onended={ended}
   >
@@ -323,7 +374,7 @@
       </div>
       <span class="gap"></span>
       {#if next}<a class="icon-button" href="/watch/{next.id}" aria-label="Next episode"><SkipForward /></a>{/if}
-      <button class={["icon-button", { lit: text > 0 }]} aria-label="Subtitles and sound" aria-expanded={menu} onclick={() => (menu = !menu)}><Captions /></button>
+      <button class={["icon-button", { lit: text !== 0 }]} aria-label="Subtitles and sound" aria-expanded={menu} onclick={() => (menu = !menu)}><Captions /></button>
       <button class="icon-button" aria-label={fullscreen ? "Leave full screen" : "Full screen"} onclick={toggleFull}>{#if fullscreen}<Minimize />{:else}<Maximize />{/if}</button>
     </div>
   </div>
@@ -331,26 +382,30 @@
   {#if menu}
     <div class="menu">
       <h2 class="small-head">Subtitles</h2>
-      {#if texts.length}
+      {#if allTexts.length}
         <button aria-pressed={!text} onclick={() => setText(0)}>Off</button>
-        {#each texts as option (option.id)}
+        {#each allTexts as option (option.id)}
           <button aria-pressed={text === option.id} onclick={() => setText(option.id)}>{option.label}</button>
         {/each}
         {#if text}
           <div class="shift">
             <span>Timing</span>
-            <button aria-label="Show subtitles earlier" onclick={() => (shift = Math.round((shift - 0.25) * 100) / 100)}>−</button>
+            <button aria-label="Show subtitles earlier" onclick={() => setShift(shift - 0.25)}>−</button>
             <output>{shift > 0 ? "+" : ""}{shift} s</output>
-            <button aria-label="Show subtitles later" onclick={() => (shift = Math.round((shift + 0.25) * 100) / 100)}>+</button>
+            <button aria-label="Show subtitles later" onclick={() => setShift(shift + 0.25)}>+</button>
           </div>
         {/if}
+        {#if textProblem}<p class="small" role="status">These couldn't be read from the file. Porchside keeps trying.</p>{/if}
       {:else}
-        <p class="small">None found. Put an .srt file next to the movie, with the same name, and scan the folder again.</p>
+        <p class="small">
+          {info?.pictures ? "This file only has subtitles that are pictures, which can't be shown here." : "None found."}
+          Put an .srt file next to the movie, with the same name, and scan the folder again.
+        </p>
       {/if}
       {#if info && info.audio.length > 1}
         <h2 class="small-head">Sound</h2>
         {#each info.audio as sound, index (index)}
-          <button aria-pressed={track === index} onclick={() => setTrack(index)}>{soundName(sound, index)}</button>
+          <button aria-pressed={track === index} onclick={() => setTrack(index)}>{nameOf(sound, `Sound ${index + 1}`)}</button>
         {/each}
       {/if}
       {#if way === "convert"}<p class="small">This video is being converted for your browser, so the server is working harder.</p>{/if}

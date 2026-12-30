@@ -1,4 +1,4 @@
-//! Turns SRT files into WebVTT, the only subtitle format browsers play.
+//! Reads SRT and WebVTT, and writes WebVTT, the only subtitles browsers play.
 
 use std::fmt::Write;
 
@@ -39,11 +39,18 @@ fn write_time(out: &mut String, ms: i64) {
     );
 }
 
-/// Converts SRT or WebVTT text, moving every line by `shift` milliseconds.
-/// Lines that would end before the start are left out.
-pub fn to_vtt(text: &str, shift: i64) -> String {
+/// Something that is said, with its times in milliseconds.
+#[derive(Debug, PartialEq)]
+pub struct Line {
+    pub start: i64,
+    pub end: i64,
+    pub text: String,
+}
+
+/// Reads SRT or WebVTT text.
+pub fn read(text: &str) -> Vec<Line> {
     let text = text.replace("\r\n", "\n").replace('\r', "\n");
-    let mut out = String::from("WEBVTT\n");
+    let mut found = Vec::new();
     let mut lines = text.lines().peekable();
     while let Some(line) = lines.next() {
         let Some((start, end)) = line.split_once("-->") else {
@@ -72,8 +79,24 @@ pub fn to_vtt(text: &str, shift: i64) -> String {
             }
             words.push(line);
         }
+        if end > start && !words.is_empty() {
+            found.push(Line {
+                start,
+                end,
+                text: words.join("\n"),
+            });
+        }
+    }
+    found
+}
+
+/// Converts SRT or WebVTT text, moving every line by `shift` milliseconds.
+/// Lines that would end before the start are left out.
+pub fn to_vtt(text: &str, shift: i64) -> String {
+    let mut out = String::from("WEBVTT\n");
+    for Line { start, end, text } in read(text) {
         let (start, end) = ((start + shift).max(0), end + shift);
-        if end <= start || words.is_empty() {
+        if end <= start {
             continue;
         }
         out.push('\n');
@@ -81,10 +104,8 @@ pub fn to_vtt(text: &str, shift: i64) -> String {
         out.push_str(" --> ");
         write_time(&mut out, end);
         out.push('\n');
-        for line in words {
-            out.push_str(line);
-            out.push('\n');
-        }
+        out.push_str(&text);
+        out.push('\n');
     }
     out
 }

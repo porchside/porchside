@@ -4,6 +4,10 @@ export interface Info {
   format: string;
   video: { codec: string; profile: string | null; pixels: string | null; height: number | null } | null;
   audio: { codec: string; channels: number | null; language: string | null; title: string | null }[];
+  /** Subtitles inside the file. The index is their number for the server. */
+  texts: { index: number; language: string | null; title: string | null; default: boolean; forced: boolean }[];
+  /** How many more there are that are pictures, which can't be shown. */
+  pictures: number;
 }
 
 /** How to play it: as it is, with only the sound converted, or all of it. */

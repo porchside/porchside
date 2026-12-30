@@ -56,3 +56,54 @@ for (const [title, converted] of [["Paper Lanterns", false], ["Night Garden", tr
     if (converted) expect(streams.length, "skipping back needed a new stream").toBeGreaterThan(1);
   });
 }
+
+for (const title of ["Paper Lanterns", "Night Garden"]) {
+  test(`${title} shows the subtitles that are inside the file`, async ({ page }, { project }) => {
+    await page.goto("/");
+    await signIn(page, env("OWNER_PASSWORD"));
+    const all: { id: number; title: string }[] = await (await page.request.get("/api/media")).json();
+    const { id } = all.find((media) => media.title === title)!;
+    await page.request.put(`/api/media/${id}/progress`, { data: { position: 20, duration: 60 } });
+    await page.goto(`/watch/${id}`);
+    await page.waitForFunction(() => (document.querySelector("video")?.readyState ?? 0) >= 3, undefined, { timeout: 40_000 });
+    const start = page.getByRole("button", { name: "Play", exact: true });
+    if (await start.isVisible()) await start.click();
+    await film.playing(page);
+
+    /** How far the subtitle is from the picture, in seconds. */
+    const check = async (words: string, late = 0) => {
+      await expect.poll(() => film.subtitle(page), { timeout: 20_000 }).toContain(words);
+      await page.locator("video").evaluate((video: HTMLVideoElement) => video.pause());
+      await page.waitForTimeout(250);
+      const [real, text] = [await film.moment(page), await film.subtitle(page)];
+      console.log(`      ${project.name}, ${title}: screen ${real.toFixed(1)}, subtitle “${text}”`);
+      const said = Number(/second ([\d.]+)/.exec(text)?.[1] ?? -100);
+      expect.soft(Math.abs(real - said - 0.25 - late), "the subtitle is right").toBeLessThan(0.7);
+      await page.keyboard.press("k");
+      await film.playing(page);
+    };
+    const choose = async (name: string) => {
+      const menu = page.getByRole("button", { name: "Subtitles and sound" });
+      await menu.click();
+      await page.getByRole("button", { name, exact: true }).click();
+      await menu.click();
+    };
+    await choose("German");
+    await check("Im Film");
+    for (const to of [45, 8]) {
+      await page.getByLabel("Position").fill(String(to));
+      await page.waitForTimeout(100);
+      await film.playing(page);
+      await check("Im Film");
+    }
+    await page.getByRole("button", { name: "Subtitles and sound" }).click();
+    for (let step = 0; step < 4; step++) await page.getByRole("button", { name: "Show subtitles later" }).click();
+    await page.getByRole("button", { name: "Subtitles and sound" }).click();
+    await check("Im Film", 1);
+    await choose("English (Full)");
+    await check("In the film", 1);
+    await choose("Off");
+    await page.waitForTimeout(500);
+    expect(await film.subtitle(page)).toBe("");
+  });
+}

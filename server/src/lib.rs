@@ -117,6 +117,7 @@ pub fn router(app: App) -> Router {
         .route("/api/media/{id}/info", get(play::info))
         .route("/api/media/{id}/start", get(play::start_point))
         .route("/api/media/{id}/convert", get(play::convert))
+        .route("/api/media/{id}/inside/{index}", get(play::texts))
         .route("/api/play/{ticket}", get(play::source))
         .route("/api/media/{id}/poster", get(library::poster))
         .route("/api/media/{id}/progress", put(library::save_progress))

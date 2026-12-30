@@ -294,7 +294,11 @@ jobs:
             -e SSL_CERT_FILE=/root.crt -v "$PWD/root.crt:/root.crt:ro" test-device
           docker exec cellar tailscale up --login-server "$PORCHSIDE_ADDRESS" --auth-key "$key" --hostname cellar --timeout 40s
           cellar=$(docker exec cellar tailscale ip -4)
-          ask devices/probe "{\"host\": \"$cellar\", \"port\": 22}" | jq -e .fingerprint
+          # It takes a moment until the others hear about a new computer.
+          for try in $(seq 15); do
+            ask devices/probe "{\"host\": \"$cellar\", \"port\": 22}" | jq -e .fingerprint && break
+            [ "$try" -lt 15 ] && sleep 2
+          done
           docker exec cellar nc -z -w 5 "$cellar" 22
           docker exec attic nc -z -w 5 "$cellar" 22 && exit 1
           docker exec attic nc -z -w 5 "$(docker exec attic tailscale ip -4 porchside)" 8080 && exit 1

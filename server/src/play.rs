@@ -8,7 +8,7 @@ use std::{
     process::Stdio,
     sync::{
         Arc, Mutex,
-        atomic::{AtomicBool, Ordering},
+        atomic::{AtomicBool, AtomicU64, Ordering},
     },
     time::Duration,
 };
@@ -20,6 +20,7 @@ use axum::{
     http::{HeaderMap, header},
     response::{IntoResponse, Response},
 };
+use futures_util::{StreamExt, future};
 use rusqlite::OptionalExtension;
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -36,6 +37,7 @@ use crate::{
     error::{ApiError, ApiResult},
     library::{self, Media},
     sandbox,
+    subtitles::{self, Line},
 };
 
 const PROBE_TIMEOUT: Duration = Duration::from_secs(60);
@@ -46,6 +48,19 @@ const IDLE_TIMEOUT: Duration = Duration::from_secs(180);
 const CHUNK: usize = 64 * 1024;
 const PROBES: usize = 4;
 const MAX_PROBE: u64 = 4 * 1024 * 1024;
+const TEXTS: usize = 4;
+const TEXT_TIMEOUT: Duration = Duration::from_secs(90);
+const MAX_TEXT: u64 = 1024 * 1024;
+/// The longest part of a video to read subtitles from at once, in seconds.
+const MAX_PART: f64 = 300.0;
+/// Subtitles can only be found by when they start, so look for some that began
+/// this many seconds earlier and are still shown.
+const EARLIER: f64 = 10.0;
+/// Subtitles that are text. Those on discs are pictures, which browsers can't
+/// show and which nobody could read out.
+const TEXT_KINDS: [&str; 7] = [
+    "subrip", "srt", "ass", "ssa", "mov_text", "webvtt", "text",
+];
 /// The only kinds of file ffmpeg may open. Others, such as playlists, could
 /// make it fetch things from addresses that are written inside the file.
 const KINDS: &str = "matroska,webm,mov,mp4,avi,mpegts,mpeg,mpegvideo,asf,flv,ogg";
@@ -61,9 +76,33 @@ const LIMITS: [&str; 6] = [
 ];
 
 pub struct Player {
-    tickets: Arc<Mutex<HashMap<String, Arc<Media>>>>,
+    tickets: Tickets,
     slots: Arc<Semaphore>,
     probes: Semaphore,
+    texts: Semaphore,
+}
+
+type Tickets = Arc<Mutex<HashMap<String, Arc<Reading>>>>;
+
+/// A video that ffmpeg is reading.
+struct Reading {
+    media: Media,
+    /// How many bytes it may still read.
+    left: AtomicU64,
+}
+
+impl Reading {
+    /// Counts some bytes, and tells if ffmpeg may have them.
+    fn take(&self, count: usize) -> bool {
+        let less = |left: u64| left.checked_sub(count as u64);
+        let left = self
+            .left
+            .fetch_update(Ordering::Relaxed, Ordering::Relaxed, less);
+        if left.is_err() {
+            self.left.store(0, Ordering::Relaxed);
+        }
+        left.is_ok()
+    }
 }
 
 fn busy() -> ApiError {
@@ -79,15 +118,20 @@ impl Player {
             tickets: Arc::default(),
             slots: Arc::new(Semaphore::new(conversions)),
             probes: Semaphore::new(PROBES),
+            texts: Semaphore::new(TEXTS),
         }
     }
 
-    fn ticket(&self, media: Media) -> Ticket {
+    fn ticket(&self, media: Media, most: u64) -> Ticket {
         let key = new_token();
+        let reading = Arc::new(Reading {
+            media,
+            left: AtomicU64::new(most),
+        });
         self.tickets
             .lock()
             .expect("tickets")
-            .insert(key.clone(), Arc::new(media));
+            .insert(key.clone(), reading);
         Ticket {
             key,
             tickets: self.tickets.clone(),
@@ -98,7 +142,7 @@ impl Player {
 /// Lets ffmpeg read one video until this is dropped.
 struct Ticket {
     key: String,
-    tickets: Arc<Mutex<HashMap<String, Arc<Media>>>>,
+    tickets: Tickets,
 }
 
 impl Ticket {
@@ -126,7 +170,7 @@ pub async fn source(
     Path(key): Path<String>,
     headers: HeaderMap,
 ) -> ApiResult<Response> {
-    let media = app
+    let reading = app
         .player
         .tickets
         .lock()
@@ -134,7 +178,16 @@ pub async fn source(
         .get(&key)
         .cloned()
         .ok_or_else(ApiError::not_found)?;
-    media.send_video(&app, &headers).await
+    if reading.left.load(Ordering::Relaxed) == 0 {
+        return Err(ApiError::not_found());
+    }
+    let response = reading.media.send_video(&app, &headers).await?;
+    let (parts, body) = response.into_parts();
+    let chunks = body.into_data_stream().take_while(move |chunk| {
+        let count = chunk.as_ref().map_or(0, Bytes::len);
+        future::ready(reading.take(count))
+    });
+    Ok(Response::from_parts(parts, Body::from_stream(chunks)))
 }
 
 async fn ffprobe(app: &App, args: &[&str], url: &str) -> ApiResult<Value> {
@@ -196,12 +249,33 @@ fn summarise(probe: &Value) -> Value {
             })
         })
         .collect();
+    // Their place among the subtitles is what ffmpeg finds them by.
+    let (texts, pictures): (Vec<_>, Vec<_>) =
+        of_kind("subtitle").enumerate().partition(|(_, stream)| {
+            stream["codec_name"]
+                .as_str()
+                .is_some_and(|codec| TEXT_KINDS.contains(&codec))
+        });
+    let texts: Vec<Value> = texts
+        .into_iter()
+        .map(|(index, stream)| {
+            json!({
+                "index": index,
+                "language": stream["tags"]["language"],
+                "title": stream["tags"]["title"],
+                "default": stream["disposition"]["default"] == 1,
+                "forced": stream["disposition"]["forced"] == 1,
+            })
+        })
+        .collect();
     let seconds = |value: &Value| value.as_str().and_then(|text| text.parse::<f64>().ok());
     json!({
         "duration": seconds(&probe["format"]["duration"]),
         "format": probe["format"]["format_name"],
         "video": video,
         "audio": audio,
+        "texts": texts,
+        "pictures": pictures.len(),
     })
 }
 
@@ -223,7 +297,7 @@ pub async fn info(
     if let Some(saved) = saved.and_then(|text| serde_json::from_str(&text).ok()) {
         return Ok(Json(saved));
     }
-    let ticket = app.player.ticket(media);
+    let ticket = app.player.ticket(media, u64::MAX);
     let show = ["-show_format", "-show_streams"];
     let probe = ffprobe(&app, &show, &ticket.url(&app)).await?;
     let info = summarise(&probe);
@@ -251,7 +325,7 @@ pub async fn start_point(
 ) -> ApiResult<Json<Value>> {
     let media = library::find(&app, &user, id)?;
     let at = at.max(0.0);
-    let ticket = app.player.ticket(media);
+    let ticket = app.player.ticket(media, u64::MAX);
     let interval = format!("{at}%+#1");
     let args = [
         "-select_streams",
@@ -298,7 +372,7 @@ pub async fn convert(
         .await
         .map_err(|_| busy())?
         .map_err(ApiError::internal)?;
-    let ticket = app.player.ticket(media);
+    let ticket = app.player.ticket(media, u64::MAX);
 
     let mut command = sandbox::command(&app, "ffmpeg");
     command.args(["-nostdin", "-v", "error"]).args(LIMITS);
@@ -335,6 +409,101 @@ pub async fn convert(
         body,
     )
         .into_response())
+}
+
+#[derive(Deserialize)]
+pub struct Part {
+    from: f64,
+    seconds: f64,
+}
+
+/// What is said in a part of a video, from subtitles that are inside the file.
+///
+/// They are spread over the whole file, and finding them all would mean reading
+/// all of it, so the player asks for a few minutes at a time.
+pub async fn texts(
+    State(app): State<App>,
+    user: User,
+    Path((id, index)): Path<(i64, usize)>,
+    Query(part): Query<Part>,
+) -> ApiResult<Json<Value>> {
+    let media = library::find(&app, &user, id)?;
+    let from = part.from.max(0.0);
+    let until = from + part.seconds.clamp(1.0, MAX_PART);
+    let start = (from - EARLIER).max(0.0);
+    let most = most_to_read(&app, id, until - start)?;
+    let _turn = timeout(QUEUE_TIMEOUT, app.player.texts.acquire())
+        .await
+        .map_err(|_| busy())?;
+    let ticket = app.player.ticket(media, most);
+
+    let mut command = sandbox::command(&app, "ffmpeg");
+    command.args(["-nostdin", "-v", "error"]).args(LIMITS);
+    // So that the times are those of the whole film.
+    command.args(["-copyts", "-start_at_zero"]);
+    command.args(["-ss", &format!("{start:.3}"), "-i", &ticket.url(&app)]);
+    command.args(["-map", &format!("0:s:{index}")]);
+    command.args(["-to", &format!("{until:.3}"), "-f", "webvtt", "pipe:1"]);
+    let mut child = command
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .kill_on_drop(true)
+        .spawn()
+        .map_err(|error| ApiError::internal(format!("ffmpeg didn't start: {error}")))?;
+    let output = child.stdout.take().expect("stdout is piped");
+    let work = async {
+        let mut text = Vec::new();
+        output.take(MAX_TEXT).read_to_end(&mut text).await?;
+        Ok::<_, std::io::Error>((child.wait().await?, text))
+    };
+    let (status, text) = timeout(TEXT_TIMEOUT, work)
+        .await
+        .map_err(|_| ApiError::bad("Reading the subtitles took too long."))?
+        .map_err(ApiError::internal)?;
+    // It is stopped on purpose where there is nothing for a long time.
+    if !status.success() && text.is_empty() {
+        return Err(ApiError::bad("The subtitles in this file couldn't be read."));
+    }
+    let lines: Vec<Value> = subtitles::read(&String::from_utf8_lossy(&text))
+        .into_iter()
+        .filter(|line| line.end as f64 > from * 1000.0 && !is_drawing(&line.text))
+        .map(|Line { start, end, text }| json!([start, end, text]))
+        .collect();
+    Ok(Json(json!({ "until": until, "lines": lines })))
+}
+
+/// How much of a file ffmpeg may read to find what is said in some seconds of
+/// it. It only knows that there is nothing more when it finds something later,
+/// so it would go on until the end of a film where nobody speaks any more.
+fn most_to_read(app: &App, id: i64, seconds: f64) -> ApiResult<u64> {
+    /// What it reads to find out what is in the file.
+    const TO_OPEN: f64 = 64e6;
+    /// Some parts of a film need more than others.
+    const MORE: f64 = 3.0;
+    const UNKNOWN: f64 = 1e9;
+    let (size, length): (f64, Option<f64>) = app.db.with(|db| {
+        db.query_row(
+            "SELECT CAST(size AS REAL), CAST(json_extract(info, '$.duration') AS REAL)
+             FROM media WHERE id = ?1",
+            [id],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )
+    })?;
+    let part = match length {
+        Some(length) if length > 0.0 => size / length * seconds * MORE,
+        _ => UNKNOWN,
+    };
+    Ok((TO_OPEN + part) as u64)
+}
+
+/// Some subtitles also draw shapes, which are left as "m 0 0 l 100 0 ...".
+fn is_drawing(text: &str) -> bool {
+    text.strip_prefix("m ").is_some_and(|rest| {
+        let is_step = |word: &str| matches!(word, "m" | "n" | "l" | "b" | "s" | "p" | "c");
+        let mut words = rest.split_whitespace().peekable();
+        words.peek().is_some() && words.all(|word| is_step(word) || word.parse::<f64>().is_ok())
+    })
 }
 
 /// Starts ffmpeg and sends on what it makes, until it is done, or the player
@@ -397,7 +566,8 @@ mod tests {
                 { "codec_type": "video", "codec_name": "mjpeg", "disposition": { "attached_pic": 1 } },
                 { "codec_type": "video", "codec_name": "hevc", "height": 2160 },
                 { "codec_type": "audio", "codec_name": "ac3", "tags": { "language": "tam" } },
-                { "codec_type": "subtitle", "codec_name": "subrip" }
+                { "codec_type": "subtitle", "codec_name": "hdmv_pgs_subtitle" },
+                { "codec_type": "subtitle", "codec_name": "subrip", "disposition": { "forced": 1 } }
             ]
         });
         let info = summarise(&probe);
@@ -405,5 +575,17 @@ mod tests {
         assert_eq!(info["video"]["codec"], "hevc");
         assert_eq!(info["audio"].as_array().unwrap().len(), 1);
         assert_eq!(info["audio"][0]["language"], "tam");
+        assert_eq!(info["pictures"], 1);
+        assert_eq!(info["texts"].as_array().unwrap().len(), 1);
+        assert_eq!(info["texts"][0]["index"], 1);
+        assert_eq!(info["texts"][0]["forced"], true);
+    }
+
+    #[test]
+    fn knows_drawings_from_words() {
+        assert!(is_drawing("m 0 0 l 100 0 100 50.5 0 50"));
+        assert!(!is_drawing("m 0 0 is where we start"));
+        assert!(!is_drawing("Mind the step"));
+        assert!(!is_drawing("m "));
     }
 }

@@ -15,7 +15,7 @@ use axum::{
 use common::{PASSWORD, call, server, set_up};
 use futures_util::{SinkExt, StreamExt};
 use http_body_util::BodyExt;
-use porchside::ssh::{Credential, Session, Target};
+use porchside::ssh::{Credential, Session, SshError, Target, probe_host_key};
 use serde_json::{Value, json};
 use tokio_tungstenite::tungstenite::{Message, client::IntoClientRequest};
 use tower::ServiceExt;
@@ -76,6 +76,26 @@ impl Person<'_> {
         let path = format!("/api/devices/{device}/upload?path={}", encode(path));
         self.raw("PUT", &path, None, data.to_vec()).await.0
     }
+}
+
+/// Needs an SSH server on port 2222 that asks for the password as a question.
+#[tokio::test]
+#[ignore = "needs an SSH server and a test account"]
+async fn a_device_that_asks_questions() {
+    let target = Target {
+        host: "127.0.0.1".into(),
+        port: 2222,
+        user: std::env::var("PORCHSIDE_TEST_USER").unwrap(),
+    };
+    let fingerprint = probe_host_key(&target).await.unwrap();
+    let right = Credential::Password(std::env::var("PORCHSIDE_TEST_PASSWORD").unwrap());
+    let session = Session::connect(&target, &right, &fingerprint)
+        .await
+        .unwrap();
+    assert_eq!(session.run("echo hello").await.unwrap().text.trim(), "hello");
+    let wrong = Credential::Password("not the password".into());
+    let result = Session::connect(&target, &wrong, &fingerprint).await;
+    assert!(matches!(result, Err(SshError::AuthRejected)));
 }
 
 fn encode(text: &str) -> String {

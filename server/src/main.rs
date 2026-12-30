@@ -3,6 +3,9 @@ use tracing_subscriber::EnvFilter;
 
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
+    if std::env::args().nth(1).as_deref() == Some("health") {
+        return check_health().await;
+    }
     tracing_subscriber::fmt()
         .with_env_filter(
             EnvFilter::try_from_default_env().unwrap_or_else(|_| EnvFilter::new("info")),
@@ -37,6 +40,15 @@ async fn main() -> anyhow::Result<()> {
         result = async { axum::serve(listener, router(app)).await } => result?,
         () = asked_to_stop() => {}
     }
+    Ok(())
+}
+
+/// Lets Docker ask if the server is working, with "porchside health".
+async fn check_health() -> anyhow::Result<()> {
+    let port = Config::from_env()?.listen.port();
+    reqwest::get(format!("http://127.0.0.1:{port}/api/status"))
+        .await?
+        .error_for_status()?;
     Ok(())
 }
 

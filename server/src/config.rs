@@ -17,6 +17,63 @@ pub struct Config {
     pub setup_code: String,
     /// PORCHSIDE_CONVERSIONS: how many videos may be converted at once.
     pub conversions: usize,
+    pub headscale: Option<Headscale>,
+}
+
+/// How to manage the network. Leave it out if you use something else, or
+/// only have devices on your home network.
+pub struct Headscale {
+    /// PORCHSIDE_HEADSCALE_URL: where its API is.
+    pub url: String,
+    /// PORCHSIDE_LOGIN_SERVER: the address devices use to join, if different.
+    pub login_server: String,
+    /// PORCHSIDE_HEADSCALE_USER: who new devices belong to.
+    pub user: String,
+    /// PORCHSIDE_HEADSCALE_KEY, or PORCHSIDE_HEADSCALE_KEY_FILE for a file
+    /// that has the API key in it.
+    key: Key,
+}
+
+enum Key {
+    Text(String),
+    File(PathBuf),
+}
+
+impl Headscale {
+    fn from_env(var: impl Fn(&str) -> Option<String>) -> anyhow::Result<Option<Self>> {
+        let Some(url) = var("PORCHSIDE_HEADSCALE_URL") else {
+            return Ok(None);
+        };
+        let url = url.trim_end_matches('/').to_owned();
+        let key = match (
+            var("PORCHSIDE_HEADSCALE_KEY"),
+            var("PORCHSIDE_HEADSCALE_KEY_FILE"),
+        ) {
+            (Some(key), _) => Key::Text(key),
+            (None, Some(path)) => Key::File(path.into()),
+            (None, None) => anyhow::bail!(
+                "PORCHSIDE_HEADSCALE_URL also needs PORCHSIDE_HEADSCALE_KEY, \
+                 which you can make with: headscale apikeys create"
+            ),
+        };
+        Ok(Some(Self {
+            login_server: var("PORCHSIDE_LOGIN_SERVER").unwrap_or_else(|| url.clone()),
+            user: var("PORCHSIDE_HEADSCALE_USER").unwrap_or_else(|| "home".into()),
+            url,
+            key,
+        }))
+    }
+
+    /// Read every time, because the file may appear after Porchside starts.
+    pub fn key(&self) -> anyhow::Result<String> {
+        match &self.key {
+            Key::Text(key) => Ok(key.clone()),
+            Key::File(path) => Ok(std::fs::read_to_string(path)
+                .with_context(|| format!("reading the Headscale key from {}", path.display()))?
+                .trim()
+                .to_owned()),
+        }
+    }
 }
 
 impl Config {
@@ -36,6 +93,7 @@ impl Config {
                 .unwrap_or_else(|| "2".into())
                 .parse()
                 .context("PORCHSIDE_CONVERSIONS must be a number")?,
+            headscale: Headscale::from_env(var)?,
         })
     }
 

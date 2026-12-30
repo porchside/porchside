@@ -19,6 +19,7 @@ pub fn server() -> Router {
         public_url: Some("https://home.example.com".into()),
         setup_code: "the-code".into(),
         conversions: 1,
+        headscale: None,
     };
     router(App::with_db(config, Db::in_memory().unwrap()).unwrap())
 }

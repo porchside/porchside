@@ -326,6 +326,53 @@ pub async fn logout(State(app): State<App>, headers: HeaderMap) -> ApiResult<Res
         .into_response())
 }
 
+#[derive(Deserialize)]
+pub struct NewPassword {
+    current: String,
+    next: String,
+}
+
+pub async fn change_password(
+    State(app): State<App>,
+    user: User,
+    headers: HeaderMap,
+    Json(form): Json<NewPassword>,
+) -> ApiResult<StatusCode> {
+    check_new_account(&user.name, &form.next)?;
+    let key = user.name.to_lowercase();
+    if app.logins.wait(&key).is_some() {
+        return Err(ApiError::new(
+            StatusCode::TOO_MANY_REQUESTS,
+            "Too many attempts. Try again in a few minutes.",
+        ));
+    }
+    let hash = app.db.with(|db| {
+        db.query_row(
+            "SELECT password_hash FROM users WHERE id = ?1",
+            [user.id],
+            |row| row.get::<_, String>(0),
+        )
+    })?;
+    if !password_matches(form.current, hash).await? {
+        app.logins.failed(&key);
+        return Err(ApiError::bad("Your current password isn't right."));
+    }
+    let hash = hash_password(form.next).await?;
+    let this = hash_token(session_token(&headers).unwrap_or(""));
+    app.db.with(|db| {
+        db.execute(
+            "UPDATE users SET password_hash = ?2 WHERE id = ?1",
+            (user.id, &hash),
+        )?;
+        db.execute(
+            "DELETE FROM sessions WHERE user_id = ?1 AND token_hash <> ?2",
+            (user.id, &this),
+        )
+    })?;
+    app.db.log(user.id, "change password", "")?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
 pub async fn list_users(State(app): State<App>, user: User) -> ApiResult<Json<Vec<User>>> {
     user.require_admin()?;
     let users = app.db.with(|db| {

@@ -30,6 +30,7 @@ jobs:
         run: |
           cargo fmt --all
           cargo metadata --format-version 1 > /dev/null
+          (cd web && npm install --package-lock-only --ignore-scripts --no-audit --no-fund)
           git add -AN && git diff > tidy.patch
       - uses: actions/upload-artifact@v7
         with:
@@ -41,62 +42,19 @@ jobs:
         if: always()
         run: git diff --exit-code --stat -- . ':!tidy.patch'
 
-  devices:
-    name: Real SSH server (${{ matrix.os }})
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 25
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [ubuntu-latest, windows-latest, macos-latest]
+  web:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
     defaults:
       run:
-        shell: bash
+        working-directory: web
     steps:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
-      - run: rustup toolchain install stable --profile minimal && rustup default stable
-      - uses: Swatinem/rust-cache@v2
+      - uses: actions/setup-node@v7
         with:
-          cache-on-failure: true
-      - run: cargo test --test devices --no-run
-      - name: Make up a password for the test account
-        run: |
-          password="Aa1-$(openssl rand -hex 12)"
-          echo "::add-mask::$password"
-          echo "PORCHSIDE_TEST_PASSWORD=$password" >> "$GITHUB_ENV"
-          echo "PORCHSIDE_TEST_USER=porchtest" >> "$GITHUB_ENV"
-      - name: Turn on SSH and add the account (Linux)
-        if: runner.os == 'Linux'
-        run: |
-          sudo useradd -m -s /bin/bash "$PORCHSIDE_TEST_USER"
-          echo "$PORCHSIDE_TEST_USER:$PORCHSIDE_TEST_PASSWORD" | sudo chpasswd
-          echo "PasswordAuthentication yes" | sudo tee /etc/ssh/sshd_config.d/00-test.conf
-          sudo systemctl restart ssh
-      - name: Turn on SSH and add the account (macOS)
-        if: runner.os == 'macOS'
-        run: |
-          sudo sysadminctl -addUser "$PORCHSIDE_TEST_USER" -password "$PORCHSIDE_TEST_PASSWORD" 2>&1 | grep -v -i password || true
-          sudo createhomedir -c -u "$PORCHSIDE_TEST_USER"
-          sudo dseditgroup -o edit -a "$PORCHSIDE_TEST_USER" -t user com.apple.access_ssh || true
-          sudo launchctl enable system/com.openssh.sshd
-          sudo launchctl bootstrap system /System/Library/LaunchDaemons/ssh.plist || true
-      - name: Turn on SSH and add the accounts (Windows)
-        if: runner.os == 'Windows'
-        shell: pwsh
-        run: |
-          if (-not (Get-Service sshd -ErrorAction SilentlyContinue)) {
-            Add-WindowsCapability -Online -Name OpenSSH.Server~~~~0.0.1.0 | Out-Null
-          }
-          Start-Service sshd
-          $password = ConvertTo-SecureString $env:PORCHSIDE_TEST_PASSWORD -AsPlainText -Force
-          New-LocalUser $env:PORCHSIDE_TEST_USER -Password $password | Out-Null
-          New-LocalUser porchadmin -Password $password | Out-Null
-          Add-LocalGroupMember -SID S-1-5-32-544 -Member porchadmin
-      - run: cargo test --test devices -- --ignored --nocapture
-      - name: Again with an administrator, whose keys Windows keeps elsewhere
-        if: runner.os == 'Windows'
-        env:
-          PORCHSIDE_TEST_USER: porchadmin
-        run: cargo test --test devices -- --ignored --nocapture
+          node-version: 24
+      - run: npm install --no-audit --no-fund
+      - run: npm run check
+      - run: npm run build

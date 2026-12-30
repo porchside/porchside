@@ -1,0 +1,90 @@
+name: Real SSH servers
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths: ["server/**", Cargo.lock, .github/workflows/devices.yml]
+  push:
+    branches: [main, first-version]
+    paths: ["server/**", Cargo.lock, .github/workflows/devices.yml]
+
+# Mac machines can take a while to become free, so let a test that has started
+# finish instead of cancelling it.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  devices:
+    name: ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install stable --profile minimal && rustup default stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          cache-on-failure: true
+      - run: cargo test --test devices --no-run
+      - name: Make up a password for the test account
+        run: |
+          password="Aa1-$(openssl rand -hex 12)"
+          echo "::add-mask::$password"
+          echo "PORCHSIDE_TEST_PASSWORD=$password" >> "$GITHUB_ENV"
+          echo "PORCHSIDE_TEST_USER=porchtest" >> "$GITHUB_ENV"
+      - name: Turn on SSH and add the account (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          sudo useradd -m -s /bin/bash "$PORCHSIDE_TEST_USER"
+          echo "$PORCHSIDE_TEST_USER:$PORCHSIDE_TEST_PASSWORD" | sudo chpasswd
+          echo "PasswordAuthentication yes" | sudo tee /etc/ssh/sshd_config.d/00-test.conf
+          sudo systemctl restart ssh
+          # A second server that asks for the password as a question.
+          sudo mkdir -p /run/sshd
+          sudo /usr/sbin/sshd -p 2222 -o PasswordAuthentication=no -o KbdInteractiveAuthentication=yes -o UsePAM=yes
+      - name: Turn on SSH and add the account (macOS)
+        if: runner.os == 'macOS'
+        run: |
+          sudo sysadminctl -addUser "$PORCHSIDE_TEST_USER" -password "$PORCHSIDE_TEST_PASSWORD" 2>&1 | grep -v -i password || true
+          sudo createhomedir -c -u "$PORCHSIDE_TEST_USER"
+          sudo dseditgroup -o edit -a "$PORCHSIDE_TEST_USER" -t user com.apple.access_ssh || true
+          sudo launchctl enable system/com.openssh.sshd
+          sudo launchctl bootstrap system /System/Library/LaunchDaemons/ssh.plist || true
+      - name: Turn on SSH and add the accounts (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          if (-not (Get-Service sshd -ErrorAction SilentlyContinue)) {
+            Add-WindowsCapability -Online -Name OpenSSH.Server~~~~0.0.1.0 | Out-Null
+          }
+          Start-Service sshd
+          $password = ConvertTo-SecureString $env:PORCHSIDE_TEST_PASSWORD -AsPlainText -Force
+          New-LocalUser $env:PORCHSIDE_TEST_USER -Password $password | Out-Null
+          New-LocalUser porchadmin -Password $password | Out-Null
+          Add-LocalGroupMember -SID S-1-5-32-544 -Member porchadmin
+          Add-LocalGroupMember -SID S-1-5-32-545 -Member $env:PORCHSIDE_TEST_USER
+          # Windows Server 2025 only lets this group and administrators in.
+          if (Get-LocalGroup "OpenSSH Users" -ErrorAction SilentlyContinue) {
+            Add-LocalGroupMember -Group "OpenSSH Users" -Member $env:PORCHSIDE_TEST_USER
+          }
+      - run: cargo test --test devices a_real_device -- --ignored --nocapture
+      - name: A device that asks for the password as a question
+        if: runner.os == 'Linux'
+        run: cargo test --test devices a_device_that_asks_questions -- --ignored --nocapture
+      - name: Again with an administrator, whose keys Windows keeps elsewhere
+        if: runner.os == 'Windows'
+        env:
+          PORCHSIDE_TEST_USER: porchadmin
+        run: cargo test --test devices a_real_device -- --ignored --nocapture

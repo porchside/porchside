@@ -8,6 +8,7 @@ pub mod files;
 pub mod library;
 pub mod mcp;
 pub mod names;
+pub mod network;
 pub mod play;
 pub mod ssh;
 pub mod subtitles;
@@ -66,6 +67,7 @@ pub fn router(app: App) -> Router {
         .route("/api/setup", post(auth::setup))
         .route("/api/login", post(auth::login))
         .route("/api/logout", post(auth::logout))
+        .route("/api/password", put(auth::change_password))
         .route("/api/users", get(auth::list_users).post(auth::add_user))
         .route("/api/users/{id}", delete(auth::remove_user))
         .route("/api/devices", get(devices::list).post(devices::add))
@@ -107,6 +109,8 @@ pub fn router(app: App) -> Router {
         .route("/api/media/{id}/progress", put(library::save_progress))
         .route("/api/media/{id}/subtitles", get(library::list_subtitles))
         .route("/api/media/{id}/subtitles/{text}", get(library::subtitle))
+        .route("/api/network", get(network::show))
+        .route("/api/network/keys", post(network::add_key))
         .route("/api/tokens", get(tokens::list).post(tokens::add))
         .route("/api/tokens/{id}", delete(tokens::remove))
         .merge(mcp::routes(&app))

@@ -140,7 +140,7 @@ impl Tools {
         Extension(parts): Extension<Parts>,
         Parameters(search): Parameters<Search>,
     ) -> Result<CallToolResult, ErrorData> {
-        reply(self.movies(&parts, &search))
+        reply(self.movies(&parts, &search).await)
     }
 }
 
@@ -172,9 +172,9 @@ impl Tools {
         }))
     }
 
-    fn movies(&self, parts: &Parts, search: &Search) -> ApiResult<Value> {
+    async fn movies(&self, parts: &Parts, search: &Search) -> ApiResult<Value> {
         let words = search.title.to_lowercase();
-        let mut found = library::items(&self.app, &user(parts)?)?;
+        let mut found = library::items(&self.app, &user(parts)?).await?;
         found.retain(|item| {
             let title = item["title"].as_str().unwrap_or("").to_lowercase();
             words.split_whitespace().all(|word| title.contains(word))

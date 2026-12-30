@@ -1,0 +1,356 @@
+<script lang="ts">
+  import { onMount, tick } from "svelte";
+  import ArrowLeft from "@lucide/svelte/icons/arrow-left";
+  import Captions from "@lucide/svelte/icons/captions";
+  import Maximize from "@lucide/svelte/icons/maximize";
+  import Minimize from "@lucide/svelte/icons/minimize";
+  import Pause from "@lucide/svelte/icons/pause";
+  import Play from "@lucide/svelte/icons/play";
+  import SkipForward from "@lucide/svelte/icons/skip-forward";
+  import Back from "@lucide/svelte/icons/undo-2";
+  import Forward from "@lucide/svelte/icons/redo-2";
+  import Volume from "@lucide/svelte/icons/volume-2";
+  import Muted from "@lucide/svelte/icons/volume-x";
+  import { api, message, query, type Media } from "../lib/api";
+  import { clock } from "../lib/format";
+  import { finished, gather, label } from "../lib/movies";
+  import { choose, type Info, type Way } from "../lib/playback";
+  import { go } from "../lib/router.svelte";
+
+  let { id }: { id: number } = $props();
+  let video: HTMLVideoElement;
+  let room: HTMLDivElement;
+
+  let item = $state<Media | null>(null);
+  let next = $state<Media | null>(null);
+  let info = $state<Info | null>(null);
+  let way = $state<Way>("direct");
+  let source = $state("");
+  /** Where a converted video begins, because it always starts at zero. */
+  let begin = $state(0);
+  let time = $state(0);
+  let length = $state(0);
+  let paused = $state(true);
+  let waiting = $state(true);
+  let problem = $state("");
+  let muted = $state(false);
+  let volume = $state(Number(localStorage.getItem("volume") ?? 1));
+  let fullscreen = $state(false);
+  let menu = $state(false);
+  let awake = $state(true);
+  let texts = $state<{ id: number; label: string }[]>([]);
+  let text = $state(0);
+  let shift = $state(0);
+  let track = $state(0);
+  let dragging = $state<number | null>(null);
+  let goTo = 0;
+  let tried = false;
+
+  const shownTime = $derived(dragging ?? time);
+  const subtitles = $derived(
+    text ? `/api/media/${id}/subtitles/${text}?${query({ shift: Math.round(shift * 1000 - begin * 1000) })}` : "",
+  );
+  const languages = new Intl.DisplayNames(undefined, { type: "language" });
+  function soundName(sound: Info["audio"][number], index: number) {
+    try {
+      if (sound.title) return sound.title;
+      if (sound.language && sound.language !== "und") return languages.of(sound.language) ?? sound.language;
+    } catch {
+      // Not a language code that the browser knows.
+    }
+    return `Sound ${index + 1}`;
+  }
+
+  onMount(() => {
+    void prepare();
+    const saving = setInterval(() => !paused && save(), 10_000);
+    return () => {
+      clearInterval(saving);
+      clearTimeout(sleep);
+      save();
+      // Stops the download, and with it any converting on the server.
+      video.removeAttribute("src");
+      video.load();
+    };
+  });
+
+  async function prepare() {
+    try {
+      const all = await api<Media[]>("GET", "/media");
+      item = all.find((media) => media.id === id) ?? null;
+      if (!item) throw new Error("This isn't in your library any more.");
+      const show = gather(all).shows.find((found) => found.title.toLowerCase() === item!.title.toLowerCase());
+      const index = show?.episodes.findIndex((episode) => episode.copies.some((copy) => copy.id === id)) ?? -1;
+      next = (index >= 0 && show?.episodes[index + 1]?.copies[0]) || null;
+      texts = await api("GET", `/media/${id}/subtitles`);
+      text = texts.length && localStorage.getItem("subtitles") !== "off" ? texts[0].id : 0;
+      info = await api<Info>("GET", `/media/${id}/info`).catch(() => null);
+      length = info?.duration ?? item.duration ?? 0;
+      way = info ? choose(info, track, (type) => video.canPlayType(type) !== "") : "direct";
+      await start(finished(item) ? 0 : (item.position ?? 0));
+    } catch (error) {
+      problem = message(error);
+      waiting = false;
+    }
+  }
+
+  async function start(at: number) {
+    waiting = true;
+    problem = "";
+    if (way === "direct") {
+      begin = 0;
+      goTo = at;
+      source = `/api/media/${id}/stream`;
+    } else {
+      const copy = way === "copy";
+      begin = copy && at > 0 ? (await api<{ start: number }>("GET", `/media/${id}/start?${query({ at })}`)).start : at;
+      goTo = at - begin;
+      source = `/api/media/${id}/convert?${query({ start: begin, copy, audio: track, codec: info?.video?.codec ?? "" })}`;
+    }
+    time = at;
+    await tick();
+    video.load();
+    // Browsers may refuse to start with sound until someone taps the page.
+    await video.play().catch(() => (waiting = false));
+  }
+
+  function loaded() {
+    if (way === "direct" && Number.isFinite(video.duration)) length = video.duration;
+    if (goTo > 0.5) video.currentTime = goTo;
+    goTo = 0;
+    video.volume = volume;
+  }
+
+  async function seek(to: number) {
+    to = Math.min(Math.max(0, to), Math.max(0, length - 1));
+    time = to;
+    const inside = to - begin;
+    const ready = video.buffered.length ? video.buffered.end(video.buffered.length - 1) : 0;
+    if (way === "direct" || (inside >= 0 && inside < ready)) video.currentTime = inside;
+    else await start(to).catch((error) => (problem = message(error)));
+  }
+
+  async function failed() {
+    if (!source) return;
+    // Some files claim to be playable and then aren't.
+    if (info?.video && way !== "convert" && !tried) {
+      tried = way === "copy";
+      way = way === "direct" ? "copy" : "convert";
+      return start(time).catch((error) => (problem = message(error)));
+    }
+    waiting = false;
+    problem = "This video can't be played here. The device may have gone to sleep, or the file may be damaged.";
+  }
+
+  function save() {
+    if (!item || length <= 0 || time < 5) return;
+    void fetch(`/api/media/${id}/progress`, {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ position: time, duration: length }),
+      keepalive: true,
+    }).catch(() => {});
+  }
+
+  function ended() {
+    // A converted video also ends when converting stops early.
+    if (way !== "direct" && length - time > 15) return void failed();
+    time = length;
+    save();
+    if (next) go(`/watch/${next.id}`, true);
+  }
+
+  const toggle = () => (video.paused ? void video.play() : video.pause());
+  function setVolume(value: number) {
+    volume = Math.min(1, Math.max(0, value));
+    muted = volume === 0;
+    video.volume = volume;
+    localStorage.setItem("volume", String(volume));
+  }
+  function setText(value: number) {
+    text = value;
+    localStorage.setItem("subtitles", value ? "on" : "off");
+  }
+  function setTrack(value: number) {
+    track = value;
+    if (!info) return;
+    way = choose(info, track, (type) => video.canPlayType(type) !== "");
+    void start(time).catch((error) => (problem = message(error)));
+  }
+  async function toggleFull() {
+    if (document.fullscreenElement) return document.exitFullscreen();
+    if (room.requestFullscreen) return room.requestFullscreen();
+    // iPhones only allow the video itself to fill the screen.
+    (video as unknown as { webkitEnterFullscreen?: () => void }).webkitEnterFullscreen?.();
+  }
+
+  let sleep: ReturnType<typeof setTimeout>;
+  function wake() {
+    awake = true;
+    clearTimeout(sleep);
+    sleep = setTimeout(() => (awake = false), 3000);
+  }
+  const controls = $derived(awake || paused || menu || !!problem);
+
+  /** Lifts the words above the controls, which would cover them otherwise. */
+  function place(event: Event) {
+    for (const cue of (event.currentTarget as HTMLTrackElement).track.cues ?? []) {
+      (cue as VTTCue).snapToLines = false;
+      (cue as VTTCue).line = 84;
+    }
+  }
+
+  function key(event: KeyboardEvent) {
+    if (event.metaKey || event.ctrlKey || event.altKey || (event.target as Element).matches("input, select")) return;
+    const actions: Record<string, () => unknown> = {
+      " ": toggle, k: toggle,
+      ArrowLeft: () => seek(time - 10), ArrowRight: () => seek(time + 10),
+      ArrowUp: () => setVolume(volume + 0.1), ArrowDown: () => setVolume(volume - 0.1),
+      f: toggleFull, m: () => (muted = !muted),
+      c: () => setText(text ? 0 : (texts[0]?.id ?? 0)),
+      Escape: () => (menu = false),
+    };
+    const action = actions[event.key];
+    // A focused button already reacts to the space bar.
+    if (!action || (event.key === " " && (event.target as Element).matches("button"))) return;
+    event.preventDefault();
+    wake();
+    action();
+  }
+</script>
+
+<svelte:window onkeydown={key} onpagehide={save} />
+<svelte:document onfullscreenchange={() => (fullscreen = !!document.fullscreenElement)} />
+
+<div class="room" class:quiet={!controls} bind:this={room} onpointermove={wake} onpointerdown={wake} role="presentation">
+  <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions -->
+  <video
+    bind:this={video} bind:muted src={source || undefined} playsinline preload="auto"
+    onclick={() => { if (menu) menu = false; else if (matchMedia("(pointer: fine)").matches) toggle(); }}
+    ondblclick={toggleFull} onloadedmetadata={loaded} onplay={() => (paused = false)}
+    onpause={() => { paused = true; save(); }}
+    ontimeupdate={() => { if (!goTo) time = begin + video.currentTime; }}
+    onwaiting={() => (waiting = true)} onplaying={() => (waiting = false)} oncanplay={() => (waiting = false)}
+    onerror={failed} onended={ended}
+  >
+    {#if subtitles}
+      {#key subtitles}<track kind="subtitles" label="Subtitles" src={subtitles} default onload={place} />{/key}
+    {/if}
+  </video>
+
+  {#if waiting && !problem}<div class="spinner" role="status"><span class="sr">Loading</span></div>{/if}
+  {#if problem}
+    <div class="trouble" role="alert">
+      <p>{problem}</p>
+      <div class="row">
+        <button class="button main" onclick={() => { tried = false; void start(time).catch((error) => (problem = message(error))); }}>Try again</button>
+        <a class="button" href="/movies">Back to movies</a>
+      </div>
+    </div>
+  {/if}
+
+  <div class="top">
+    <a class="icon-button" href="/movies" aria-label="Back to movies"><ArrowLeft /></a>
+    <div>
+      <strong>{item?.title ?? ""}</strong>
+      <span class="small">{item ? label(item) || (item.year ?? "") : ""}</span>
+    </div>
+  </div>
+
+  <div class="bottom">
+    <div class="line">
+      <span class="clock">{clock(shownTime)}</span>
+      <input type="range" min="0" max={Math.max(length, 1)} step="1" value={shownTime} aria-label="Position" aria-valuetext={clock(shownTime)}
+        style:--done="{(shownTime / Math.max(length, 1)) * 100}%"
+        oninput={(event) => (dragging = event.currentTarget.valueAsNumber)}
+        onchange={(event) => { dragging = null; void seek(event.currentTarget.valueAsNumber); }} />
+      <span class="clock">{clock(length)}</span>
+    </div>
+    <div class="buttons">
+      <button class="icon-button" aria-label="Back 10 seconds" onclick={() => seek(time - 10)}><Back /></button>
+      <button class="icon-button big" aria-label={paused ? "Play" : "Pause"} onclick={toggle}>{#if paused}<Play />{:else}<Pause />{/if}</button>
+      <button class="icon-button" aria-label="Forward 10 seconds" onclick={() => seek(time + 10)}><Forward /></button>
+      <div class="sound">
+        <button class="icon-button" aria-label={muted ? "Turn sound on" : "Turn sound off"} onclick={() => (muted = !muted)}>{#if muted}<Muted />{:else}<Volume />{/if}</button>
+        <input type="range" min="0" max="1" step="0.05" value={muted ? 0 : volume} aria-label="Volume" style:--done="{(muted ? 0 : volume) * 100}%"
+          oninput={(event) => setVolume(event.currentTarget.valueAsNumber)} />
+      </div>
+      <span class="gap"></span>
+      {#if next}<a class="icon-button" href="/watch/{next.id}" aria-label="Next episode"><SkipForward /></a>{/if}
+      <button class="icon-button" class:lit={text > 0} aria-label="Subtitles and sound" aria-expanded={menu} onclick={() => (menu = !menu)}><Captions /></button>
+      <button class="icon-button" aria-label={fullscreen ? "Leave full screen" : "Full screen"} onclick={toggleFull}>{#if fullscreen}<Minimize />{:else}<Maximize />{/if}</button>
+    </div>
+  </div>
+
+  {#if menu}
+    <div class="menu">
+      <h3>Subtitles</h3>
+      {#if texts.length}
+        <button aria-pressed={!text} onclick={() => setText(0)}>Off</button>
+        {#each texts as option (option.id)}
+          <button aria-pressed={text === option.id} onclick={() => setText(option.id)}>{option.label}</button>
+        {/each}
+        {#if text}
+          <div class="shift">
+            <span>Timing</span>
+            <button aria-label="Show subtitles earlier" onclick={() => (shift = Math.round((shift - 0.25) * 100) / 100)}>−</button>
+            <output>{shift > 0 ? "+" : ""}{shift} s</output>
+            <button aria-label="Show subtitles later" onclick={() => (shift = Math.round((shift + 0.25) * 100) / 100)}>+</button>
+          </div>
+        {/if}
+      {:else}
+        <p class="small">None found. Put an .srt file next to the movie, with the same name, and scan the folder again.</p>
+      {/if}
+      {#if info && info.audio.length > 1}
+        <h3>Sound</h3>
+        {#each info.audio as sound, index (index)}
+          <button aria-pressed={track === index} onclick={() => setTrack(index)}>{soundName(sound, index)}</button>
+        {/each}
+      {/if}
+      {#if way === "convert"}<p class="small">This video is being converted for your browser, so the server is working harder.</p>{/if}
+    </div>
+  {/if}
+</div>
+
+<style>
+  .room { position: fixed; inset: 0; background: #000; color: #fff; overflow: hidden; color-scheme: dark; --accent-soft: rgb(255 255 255 / 0.16); --accent: #ffc04d; }
+  .quiet { cursor: none; }
+  video { width: 100%; height: 100%; }
+  video::cue { background: rgb(0 0 0 / 0.55); color: #fff; font-family: "Figtree Variable", system-ui, sans-serif; }
+  .top, .bottom { position: absolute; inset-inline: 0; transition: opacity 0.25s; }
+  .quiet .top, .quiet .bottom { opacity: 0; pointer-events: none; }
+  .top { top: 0; display: flex; align-items: center; gap: 0.8rem; padding: max(0.9rem, env(safe-area-inset-top)) 1.2rem 3rem; background: linear-gradient(rgb(0 0 0 / 0.7), transparent); }
+  .top div { display: grid; line-height: 1.25; }
+  .top strong { font: 620 1.2rem var(--heading); }
+  .bottom { bottom: 0; padding: 3.5rem 1.2rem max(0.9rem, env(safe-area-inset-bottom)); background: linear-gradient(transparent, rgb(0 0 0 / 0.78)); }
+  .line { display: flex; align-items: center; gap: 0.9rem; }
+  .clock { font-variant-numeric: tabular-nums; font-size: 0.92rem; min-width: 3.2rem; text-align: center; }
+  .buttons { display: flex; align-items: center; gap: 0.35rem; }
+  .big { width: 3.3rem; height: 3.3rem; background: #ffc04d; color: #16211d; }
+  .big:hover { background: #ffd07a; }
+  .big :global(svg) { fill: currentColor; width: 1.5rem; height: 1.5rem; }
+  .gap { flex: 1; }
+  .lit { color: #ffc04d; }
+  .sound { display: flex; align-items: center; margin-left: 0.4rem; }
+  .sound input { width: 6rem; }
+  input[type="range"] { flex: 1; appearance: none; height: 1.6rem; background: none; cursor: pointer; margin: 0; min-width: 0; }
+  input::-webkit-slider-runnable-track { height: 5px; border-radius: 3px; background: linear-gradient(to right, #ffc04d var(--done), rgb(255 255 255 / 0.3) var(--done)); }
+  input::-moz-range-track { height: 5px; border-radius: 3px; background: linear-gradient(to right, #ffc04d var(--done), rgb(255 255 255 / 0.3) var(--done)); }
+  input::-webkit-slider-thumb { appearance: none; width: 15px; height: 15px; margin-top: -5px; border-radius: 50%; background: #ffc04d; }
+  input::-moz-range-thumb { width: 15px; height: 15px; border: 0; border-radius: 50%; background: #ffc04d; }
+  .spinner { position: absolute; inset: 0; margin: auto; width: 3.4rem; height: 3.4rem; border-radius: 50%; border: 4px solid rgb(255 255 255 / 0.25); border-top-color: #ffc04d; animation: turn 0.9s linear infinite; pointer-events: none; }
+  @keyframes turn { to { rotate: 1turn; } }
+  .trouble { position: absolute; inset: 0; display: grid; place-content: center; justify-items: center; gap: 1.1rem; text-align: center; padding: 1.5rem; background: rgb(0 0 0 / 0.7); }
+  .trouble p { max-width: 42ch; }
+  .menu { position: absolute; right: 1.2rem; bottom: 7.4rem; width: min(17rem, calc(100vw - 2.4rem)); max-height: calc(100dvh - 11rem); overflow-y: auto; display: grid; gap: 0.15rem; padding: 0.9rem; border-radius: var(--round); background: rgb(23 33 30 / 0.96); }
+  .menu h3 { margin: 0.2rem 0.6rem 0.4rem; }
+  .menu p { padding: 0.3rem 0.6rem; color: #b9c6c0; }
+  .menu > button { padding: 0.5rem 0.75rem; border-radius: 10px; }
+  .menu > button:hover { background: rgb(255 255 255 / 0.1); }
+  .menu > button[aria-pressed="true"] { background: #ffc04d; color: #16211d; font-weight: 600; }
+  .shift { display: flex; align-items: center; gap: 0.4rem; padding: 0.5rem 0.6rem; }
+  .shift span { flex: 1; }
+  .shift output { min-width: 3.6rem; text-align: center; font-variant-numeric: tabular-nums; }
+  .shift button { width: 2.2rem; height: 2.2rem; border-radius: 50%; text-align: center; background: rgb(255 255 255 / 0.14); font-size: 1.1rem; }
+  @media (max-width: 640px) { .sound input { display: none; } .bottom, .top { padding-inline: 0.8rem; } }
+</style>

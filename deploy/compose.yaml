@@ -1,0 +1,39 @@
+# Porchside on its own. Use this if your devices are on your home network, or
+# if this computer is already on a Headscale or Tailscale network.
+#
+#   docker compose up -d --build
+#   docker compose logs porchside     # shows the link to finish setting up
+#
+# Every setting below can go in a file called .env next to this one.
+
+name: porchside
+
+services:
+  porchside:
+    image: ghcr.io/porchside/porchside:${PORCHSIDE_VERSION:-latest}
+    build: ..
+    restart: unless-stopped
+    ports:
+      - "${PORCHSIDE_PORT:-8080}:8080"
+    environment:
+      # The address people open. Set it to https://… if you use a reverse proxy.
+      PORCHSIDE_URL: ${PORCHSIDE_URL:-}
+      # Chosen for you if you leave it empty.
+      PORCHSIDE_SETUP_CODE: ${PORCHSIDE_SETUP_CODE:-}
+      # How many videos may be converted at the same time.
+      PORCHSIDE_CONVERSIONS: ${PORCHSIDE_CONVERSIONS:-2}
+      # Set these two to add computers to your own Headscale from Porchside.
+      # Make a key with: headscale apikeys create
+      PORCHSIDE_HEADSCALE_URL: ${PORCHSIDE_HEADSCALE_URL:-}
+      PORCHSIDE_HEADSCALE_KEY: ${PORCHSIDE_HEADSCALE_KEY:-}
+      # The Headscale user that new computers belong to.
+      PORCHSIDE_HEADSCALE_USER: ${PORCHSIDE_HEADSCALE_USER:-home}
+      RUST_LOG: ${PORCHSIDE_LOG:-info}
+    extra_hosts:
+      # Add this computer itself as a device with the address host.docker.internal
+      - "host.docker.internal:host-gateway"
+    volumes:
+      - data:/data
+
+volumes:
+  data:

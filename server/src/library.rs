@@ -376,12 +376,12 @@ async fn walk(sftp: &SftpSession, root: &str) -> Result<HashMap<String, Folder>,
 }
 
 pub async fn media(State(app): State<App>, user: User) -> ApiResult<Json<Vec<Value>>> {
-    Ok(Json(items(&app, &user)?))
+    Ok(Json(items(&app, &user).await?))
 }
 
 /// Everything a person can watch, with how far they are.
-pub fn items(app: &App, user: &User) -> ApiResult<Vec<Value>> {
-    Ok(app.db.with(|db| {
+pub async fn items(app: &App, user: &User) -> ApiResult<Vec<Value>> {
+    let mut items: Vec<Value> = app.db.with(|db| {
         db.prepare(&format!(
             "SELECT media.id, title, year, season, episode, media.size, poster IS NOT NULL,
                     libraries.kind, devices.id, devices.name, position, duration, updated_at
@@ -410,7 +410,21 @@ pub fn items(app: &App, user: &User) -> ApiResult<Vec<Value>> {
             }))
         })?
         .collect()
-    })?)
+    })?;
+    let ids: HashSet<i64> = items
+        .iter()
+        .filter_map(|item| item["device_id"].as_i64())
+        .collect();
+    let devices = ids
+        .into_iter()
+        .map(|id| devices::find_any(app, id))
+        .collect::<ApiResult<Vec<_>>>()?;
+    let online = app.pool.check_online(devices.iter()).await;
+    for item in &mut items {
+        let id = item["device_id"].as_i64().unwrap_or(0);
+        item["online"] = online.get(&id).copied().unwrap_or(false).into();
+    }
+    Ok(items)
 }
 
 /// One film or episode, once we know this person may watch it.

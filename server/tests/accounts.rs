@@ -35,6 +35,29 @@ async fn signing_out_ends_the_session() {
 }
 
 #[tokio::test]
+async fn changing_a_password_signs_out_other_browsers() {
+    let server = server();
+    let here = set_up(&server).await;
+    let login = json!({ "name": "Owner", "password": PASSWORD });
+    let (_, _, elsewhere) = call(&server, "POST", "/api/login", "", login.clone()).await;
+    let elsewhere = elsewhere.split(';').next().unwrap();
+
+    let wrong = json!({ "current": "not this one", "next": "another long password" });
+    let (code, _, _) = call(&server, "PUT", "/api/password", &here, wrong).await;
+    assert_eq!(code, StatusCode::BAD_REQUEST);
+    let right = json!({ "current": PASSWORD, "next": "another long password" });
+    let (code, _, _) = call(&server, "PUT", "/api/password", &here, right).await;
+    assert_eq!(code, StatusCode::NO_CONTENT);
+
+    let (code, _, _) = call(&server, "GET", "/api/users", &here, Value::Null).await;
+    assert_eq!(code, StatusCode::OK);
+    let (code, _, _) = call(&server, "GET", "/api/users", elsewhere, Value::Null).await;
+    assert_eq!(code, StatusCode::UNAUTHORIZED);
+    let (code, _, _) = call(&server, "POST", "/api/login", "", login).await;
+    assert_eq!(code, StatusCode::UNAUTHORIZED);
+}
+
+#[tokio::test]
 async fn only_admins_manage_people() {
     let server = server();
     let owner = set_up(&server).await;

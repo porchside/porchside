@@ -11,8 +11,8 @@ use std::{
 
 use base64::{Engine, prelude::BASE64_STANDARD};
 use russh::{
-    Channel, ChannelMsg,
-    client::{self, KeyboardInteractiveAuthResponse},
+    Channel, ChannelMsg, MethodKind,
+    client::{self, AuthResult, KeyboardInteractiveAuthResponse},
     keys::{HashAlg, PrivateKey, PrivateKeyWithHashAlg, PublicKeyOrCertificate},
 };
 use russh_sftp::{
@@ -22,6 +22,7 @@ use russh_sftp::{
 use tokio::{io::AsyncSeekExt, sync::OnceCell};
 
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
+const SIGN_IN_TIMEOUT: Duration = Duration::from_secs(30);
 const COMMAND_TIMEOUT: Duration = Duration::from_secs(30);
 const MAX_OUTPUT: usize = 1024 * 1024;
 /// Large enough that a slow link is not held back while streaming a movie.
@@ -156,23 +157,10 @@ impl Session {
             (Err(error), _) => return Err(error),
         };
 
-        let accepted = match credential {
-            Credential::Key(key) => {
-                let hash = handle.best_supported_rsa_hash().await?.flatten();
-                let key = PrivateKeyWithHashAlg::new(key.clone(), hash);
-                handle
-                    .authenticate_publickey(&target.user, key)
-                    .await?
-                    .success()
-            }
-            Credential::Password(password) => {
-                handle
-                    .authenticate_password(&target.user, password)
-                    .await?
-                    .success()
-                    || answer_prompts(&mut handle, &target.user, password).await?
-            }
-        };
+        let work = sign_in(&mut handle, &target.user, credential);
+        let accepted = tokio::time::timeout(SIGN_IN_TIMEOUT, work)
+            .await
+            .map_err(|_| SshError::Timeout)??;
         if !accepted {
             return Err(SshError::AuthRejected);
         }
@@ -301,7 +289,35 @@ pub async fn open_at(sftp: &SftpSession, path: &str, offset: u64) -> Result<File
     Ok(file)
 }
 
-/// Macs ask for the password as a question instead of accepting it directly.
+async fn sign_in(
+    handle: &mut client::Handle<HostKeyCheck>,
+    user: &str,
+    credential: &Credential,
+) -> Result<bool, SshError> {
+    let password = match credential {
+        Credential::Key(key) => {
+            let hash = handle.best_supported_rsa_hash().await?.flatten();
+            let key = PrivateKeyWithHashAlg::new(key.clone(), hash);
+            return Ok(handle.authenticate_publickey(user, key).await?.success());
+        }
+        Credential::Password(password) => password,
+    };
+    match handle.authenticate_password(user, password).await? {
+        AuthResult::Success => Ok(true),
+        // Trying a rejected password again another way could lock the account.
+        AuthResult::Failure {
+            remaining_methods, ..
+        } if remaining_methods.contains(&MethodKind::Password) => Ok(false),
+        AuthResult::Failure {
+            remaining_methods, ..
+        } if remaining_methods.contains(&MethodKind::KeyboardInteractive) => {
+            answer_prompts(handle, user, password).await
+        }
+        AuthResult::Failure { .. } => Ok(false),
+    }
+}
+
+/// Some devices ask for the password as a question instead.
 async fn answer_prompts(
     handle: &mut client::Handle<HostKeyCheck>,
     user: &str,

@@ -1,0 +1,9 @@
+{
+  "name": "Porchside",
+  "short_name": "Porchside",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#0f1715",
+  "theme_color": "#17594a",
+  "icons": [{ "src": "/icon.svg", "sizes": "any", "type": "image/svg+xml" }]
+}

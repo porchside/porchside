@@ -1,0 +1,40 @@
+name: Tests
+
+on:
+  workflow_dispatch:
+  pull_request:
+  push:
+    branches: [main, first-version]
+    paths-ignore: ["**.md"]
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  server:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install stable --profile minimal -c clippy,rustfmt && rustup default stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Format, and keep any changes as a patch
+        run: |
+          cargo fmt --all
+          cargo metadata --format-version 1 > /dev/null
+          git add -AN && git diff > tidy.patch
+      - uses: actions/upload-artifact@v7
+        with:
+          name: tidy
+          path: tidy.patch
+      - run: cargo clippy --all-targets -- -D warnings
+      - run: cargo test
+      - name: Everything is formatted and Cargo.lock is up to date
+        if: always()
+        run: git diff --exit-code --stat -- . ':!tidy.patch'

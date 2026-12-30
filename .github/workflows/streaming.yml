@@ -34,7 +34,8 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
       - run: cargo build --release --example stream_bench
       - name: Prepare a key and a 512 MB file
-        run: |
+        # The key is only for this machine, which is gone a few minutes later.
+        run: | # zizmor: ignore[weak-keygen]
           mkdir -p "$RUNNER_TEMP/bench" && cd "$RUNNER_TEMP/bench"
           ssh-keygen -q -t ed25519 -N "" -f key
           "$GITHUB_WORKSPACE/target/release/examples/stream_bench" generate movie.bin 512

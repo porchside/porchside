@@ -4,15 +4,19 @@ Your files, movies and terminals from all your devices, in one place.
 Self-hosted, and works with [Headscale](https://github.com/juanfont/headscale).
 
 > [!WARNING]
-> Porchside is at a very early stage. It holds SSH access to your devices, so
-> only try it with devices and files you can afford to lose.
+> Porchside is new. It is tested automatically on Linux, macOS and Windows, but
+> nobody has used it at home for long yet, and no outside expert has checked its
+> security. It holds SSH access to your devices, so keep backups of files you
+> can't afford to lose.
 
 ## What it does
 
 - Shows every device as a card. Drop a file on one to send it there
-- Browses, previews and moves files between macOS, Windows and Linux devices
+- Browses, previews and moves files and whole folders between your browser and
+  macOS, Windows and Linux devices
 - Opens a terminal on any device from the browser
-- Turns movie folders on any device into one library, with SRT subtitles
+- Turns movie folders on any device into one library, with subtitles from SRT
+  files or from inside the videos
 - Gives each person their own access, down to a single folder
 - Lets AI assistants read the same information over MCP
 
@@ -26,14 +30,17 @@ You need [Docker](https://docs.docker.com/get-started/get-docker/) with
 Compose 2.23.1 or newer.
 
 ```sh
-git clone https://github.com/porchside/porchside
-cd porchside/deploy
+curl -fsSL https://github.com/porchside/porchside/releases/latest/download/porchside.tar.gz | tar xz
+cd porchside
 ./install.sh
 ```
 
 It asks one or two questions, starts Porchside and shows a link to finish in
-the browser. It builds Porchside the first time, which can take ten minutes or
-more on a small computer.
+the browser. Keep the `porchside` folder, because your settings are in it.
+
+It works on computers with Intel, AMD and 64-bit ARM processors, such as a
+Raspberry Pi 4 or newer. On Windows, run these commands inside
+[WSL](https://learn.microsoft.com/windows/wsl/install).
 
 **Which answer to choose**
 
@@ -45,28 +52,47 @@ more on a small computer.
 2. **They're on my home network, or this computer already uses Headscale or
    Tailscale.** Only runs Porchside. Nothing to set up on your router.
 
-On Windows, or if you prefer to do it by hand, run `docker compose up -d` in the
-`deploy` folder and find the link with `docker compose logs porchside`.
+To do it by hand, read the first lines of `compose.yaml` or
+`compose.headscale.yaml`.
 
-Later, in the `deploy` folder:
+## Look after it
 
-- **Update:** `git pull`, then `docker compose up -d --build`
-- **Back up:** the Docker volume `porchside_data`, and with a private network
-  also `porchside_headscale`
-- **Forgot your password:**
-  `docker compose exec porchside porchside reset-password "Your name"`
+Run these in the `porchside` folder.
+
+| | |
+| --- | --- |
+| Back up | `./backup.sh`, or `./backup.sh /some/folder` |
+| Put a backup back | `./restore.sh backups/porchside-….tar.gz` |
+| Update | `./update.sh`, which makes a backup first |
+| Forgot your password | `docker compose exec porchside porchside reset-password "Your name"` |
+| See what is wrong | `docker compose logs` |
+
+A backup has your settings, people, devices and private network in it, but not
+your movies and files. **It also has the key to all your devices**, so keep it
+where only you can open it.
+
+**Move to a new computer:** make a backup and run `docker compose down` on the
+old one. Then unpack Porchside on the new one and run `restore.sh` instead of
+`install.sh`. With a private network, your name and router have to point to the
+new computer afterwards.
+
+**Go back after an update:** the files from before are in the folder `before`.
+Run `cp before/* .` and put back the backup that the update made.
 
 ## Settings
 
-Nothing here is required. Put settings in `deploy/.env`, and run
+Nothing here is required. Put settings in the file `.env`, and run
 `docker compose up -d` again. The installer keeps what you add.
 
 | Setting | What it does | Usual value |
 | --- | --- | --- |
 | `PORCHSIDE_PORT` | Port on this computer (without a private network) | `8080` |
+| `PORCHSIDE_BIND` | `127.0.0.1` if only this computer should reach it (without a private network) | `0.0.0.0` |
 | `PORCHSIDE_URL` | Address people open. Set it if you use your own reverse proxy | |
+| `PORCHSIDE_PROXY` | Address of that reverse proxy, so that password guessing is slowed down for each visitor and not for everyone | |
 | `PORCHSIDE_CONVERSIONS` | Videos that may be converted at the same time | `2` |
 | `PORCHSIDE_LOG` | How much is logged, such as `debug` | `info` |
+| `PORCHSIDE_VERSION` | Stay at one version, such as `0.1.0` | The newest when you updated |
 
 To add computers to a Headscale you already run (without a private network):
 
@@ -83,6 +109,7 @@ With the private network from the installer:
 | `DOMAIN` | The name that points to this computer | |
 | `HTTP_PORT`, `HTTPS_PORT` | Ports that Caddy uses | `80`, `443` |
 | `NETWORK_IPV4`, `NETWORK_IPV6` | Addresses that devices get | `100.64.0.0/10`, `fd7a:115c:a1e0::/48` |
+| `NETWORK_ALLOW` | `*` lets all computers on it reach each other | Only Porchside may |
 | `NETWORK_DOMAIN` | Ending of device names on the network | `porch.internal` |
 | `RELAY` | `false` turns off your own relay | `true` |
 | `RELAY_LIST` | Extra relays. Leave it empty to only use your own | Tailscale's |
@@ -94,16 +121,35 @@ For anything else, add your own `compose.override.yaml` and list both files in
 
 ## Good to know
 
+**About safety**
+
 - Porchside makes its own SSH key when it first starts. A device's password is
-  used once, to add that key, and isn't saved.
+  used once, to add that key, and isn't saved. Removing a device takes the key
+  off it again, if the device is on. If the key may have been seen by someone,
+  replace it on all devices at once under Settings.
 - It remembers each device's identity, and refuses to connect if it changes.
 - Someone with terminal access to a device can do anything its SSH user can. So
-  can someone who may change its files, unless you limit them to a folder.
-- Without a private network, Porchside uses plain http. That is fine at home,
-  but put it behind a reverse proxy with https before opening it to the internet.
+  can someone who may change files in that user's home folder, because the
+  settings that decide who may sign in are in there. Limit people to a folder
+  further down, such as `Documents`, or to looking only.
+- With a private network, everyone on the internet can open the sign-in page. It
+  slows down guessing, but choose a password you use nowhere else.
+- Computers on the private network can't reach each other, only Porchside can
+  reach them. `NETWORK_ALLOW=*` changes that.
+- Without a private network, Porchside uses plain http, so others on the same
+  network could read along, passwords included. Only do that on a network where
+  you trust everyone. On a server with a public address, set
+  `PORCHSIDE_BIND=127.0.0.1` and put a reverse proxy with https in front of it
+  before you start it.
+- Browsers send the sign-in cookie of a plain http address to every port of that
+  computer. So don't run apps you don't trust next to Porchside without https.
+
+**About movies**
+
 - Videos that a browser can't play are converted while you watch, which needs a
-  reasonably fast computer. On iPhones that needs iOS 17.1 or newer, and nobody
-  has tried it there yet.
+  reasonably fast computer. On iPhones that needs iOS 17.1 or newer.
+- Subtitles inside a video can be shown if they are text. The ones on Blu-rays
+  and DVDs are pictures, which isn't supported yet.
 
 ## Contributing
 

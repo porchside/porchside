@@ -76,7 +76,7 @@ jobs:
           sudo udevadm trigger --name-match=kvm
           tools=$ANDROID_HOME/cmdline-tools/latest/bin
           image="system-images;android-36;google_apis_playstore;x86_64"
-          yes | $tools/sdkmanager --install emulator "$image" > sdk.log 2>&1 || { tail -20 sdk.log; exit 1; }
+          { yes || true; } | $tools/sdkmanager --install emulator "$image" > sdk.log 2>&1 || { tail -c 2000 sdk.log; exit 1; }
           echo no | $tools/avdmanager create avd --name phone --package "$image" --device pixel_7
           nohup "$ANDROID_HOME/emulator/emulator" -avd phone -no-window -no-audio -no-boot-anim -no-snapshot \
             -gpu swiftshader_indirect -memory 4096 -cores 4 > emulator.log 2>&1 &

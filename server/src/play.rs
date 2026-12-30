@@ -8,7 +8,7 @@ use std::{
     process::Stdio,
     sync::{
         Arc, Mutex,
-        atomic::{AtomicBool, AtomicU64, Ordering},
+        atomic::{AtomicBool, AtomicI64, Ordering},
     },
     time::Duration,
 };
@@ -88,21 +88,7 @@ type Tickets = Arc<Mutex<HashMap<String, Arc<Reading>>>>;
 struct Reading {
     media: Media,
     /// How many bytes it may still read.
-    left: AtomicU64,
-}
-
-impl Reading {
-    /// Counts some bytes, and tells if ffmpeg may have them.
-    fn take(&self, count: usize) -> bool {
-        let less = |left: u64| left.checked_sub(count as u64);
-        let left = self
-            .left
-            .fetch_update(Ordering::Relaxed, Ordering::Relaxed, less);
-        if left.is_err() {
-            self.left.store(0, Ordering::Relaxed);
-        }
-        left.is_ok()
-    }
+    left: AtomicI64,
 }
 
 fn busy() -> ApiError {
@@ -122,11 +108,11 @@ impl Player {
         }
     }
 
-    fn ticket(&self, media: Media, most: u64) -> Ticket {
+    fn ticket(&self, media: Media, most: i64) -> Ticket {
         let key = new_token();
         let reading = Arc::new(Reading {
             media,
-            left: AtomicU64::new(most),
+            left: AtomicI64::new(most),
         });
         self.tickets
             .lock()
@@ -178,14 +164,14 @@ pub async fn source(
         .get(&key)
         .cloned()
         .ok_or_else(ApiError::not_found)?;
-    if reading.left.load(Ordering::Relaxed) == 0 {
+    if reading.left.load(Ordering::Relaxed) <= 0 {
         return Err(ApiError::not_found());
     }
     let response = reading.media.send_video(&app, &headers).await?;
     let (parts, body) = response.into_parts();
     let chunks = body.into_data_stream().take_while(move |chunk| {
-        let count = chunk.as_ref().map_or(0, Bytes::len);
-        future::ready(reading.take(count))
+        let count = chunk.as_ref().map_or(0, Bytes::len) as i64;
+        future::ready(reading.left.fetch_sub(count, Ordering::Relaxed) > 0)
     });
     Ok(Response::from_parts(parts, Body::from_stream(chunks)))
 }
@@ -297,7 +283,7 @@ pub async fn info(
     if let Some(saved) = saved.and_then(|text| serde_json::from_str(&text).ok()) {
         return Ok(Json(saved));
     }
-    let ticket = app.player.ticket(media, u64::MAX);
+    let ticket = app.player.ticket(media, i64::MAX);
     let show = ["-show_format", "-show_streams"];
     let probe = ffprobe(&app, &show, &ticket.url(&app)).await?;
     let info = summarise(&probe);
@@ -325,7 +311,7 @@ pub async fn start_point(
 ) -> ApiResult<Json<Value>> {
     let media = library::find(&app, &user, id)?;
     let at = at.max(0.0);
-    let ticket = app.player.ticket(media, u64::MAX);
+    let ticket = app.player.ticket(media, i64::MAX);
     let interval = format!("{at}%+#1");
     let args = [
         "-select_streams",
@@ -372,7 +358,7 @@ pub async fn convert(
         .await
         .map_err(|_| busy())?
         .map_err(ApiError::internal)?;
-    let ticket = app.player.ticket(media, u64::MAX);
+    let ticket = app.player.ticket(media, i64::MAX);
 
     let mut command = sandbox::command(&app, "ffmpeg");
     command.args(["-nostdin", "-v", "error"]).args(LIMITS);
@@ -476,7 +462,7 @@ pub async fn texts(
 /// How much of a file ffmpeg may read to find what is said in some seconds of
 /// it. It only knows that there is nothing more when it finds something later,
 /// so it would go on until the end of a film where nobody speaks any more.
-fn most_to_read(app: &App, id: i64, seconds: f64) -> ApiResult<u64> {
+fn most_to_read(app: &App, id: i64, seconds: f64) -> ApiResult<i64> {
     /// What it reads to find out what is in the file.
     const TO_OPEN: f64 = 64e6;
     /// Some parts of a film need more than others.
@@ -494,7 +480,7 @@ fn most_to_read(app: &App, id: i64, seconds: f64) -> ApiResult<u64> {
         Some(length) if length > 0.0 => size / length * seconds * MORE,
         _ => UNKNOWN,
     };
-    Ok((TO_OPEN + part) as u64)
+    Ok((TO_OPEN + part) as i64)
 }
 
 /// Some subtitles also draw shapes, which are left as "m 0 0 l 100 0 ...".

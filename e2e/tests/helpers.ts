@@ -1,4 +1,4 @@
-import { mkdirSync } from "node:fs";
+import { appendFileSync, existsSync, mkdirSync, readFileSync } from "node:fs";
 import AxeBuilder from "@axe-core/playwright";
 import { expect, type Page } from "@playwright/test";
 
@@ -10,6 +10,11 @@ export const env = (name: string) => {
 
 mkdirSync("screenshots", { recursive: true });
 
+const notes = "screenshots/findings.txt";
+/** Notes something that isn't right without stopping, so that one run shows everything. */
+export const note = (text: string) => appendFileSync(notes, `${text}\n`);
+export const findings = () => (existsSync(notes) ? readFileSync(notes, "utf8").trim().split("\n") : []);
+
 /** Takes a picture, and checks what a person would notice: the page fits, and everyone can use it. */
 export async function look(page: Page, name: string, { check = true } = {}) {
   await page.evaluate(() => document.fonts.ready);
@@ -17,21 +22,20 @@ export async function look(page: Page, name: string, { check = true } = {}) {
   await page.screenshot({ path: `screenshots/${name}.png` });
   if (!check) return;
   const wider = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
-  expect.soft(wider, `${name} scrolls sideways`).toBeLessThanOrEqual(0);
+  if (wider > 0) note(`${name}: scrolls sideways by ${wider}`);
   const { violations } = await new AxeBuilder({ page }).exclude(".xterm").analyze();
-  const found = violations.map((item) => `${item.id}: ${item.nodes.slice(0, 4).map((node) => `${node.target} ${node.any[0]?.message ?? ""}`).join(" | ")}`);
-  expect.soft(found, `${name} has accessibility problems`).toEqual([]);
+  for (const { id, nodes } of violations) {
+    note(`${name}: ${id}: ${nodes.slice(0, 5).map((node) => `${node.target} ${node.any[0]?.message ?? ""}`).join(" | ")}`);
+  }
 }
 
 /** Collects what goes wrong inside the page, which a person wouldn't see. */
 export function watchErrors(page: Page) {
-  const errors: string[] = [];
-  page.on("pageerror", (error) => errors.push(String(error)));
+  page.on("pageerror", (error) => note(`${page.url()}: ${error}`));
   page.on("console", (entry) => {
     // Refused requests are logged by the browser as well, and are often expected.
-    if (entry.type() === "error" && !entry.text().startsWith("Failed to load resource")) errors.push(entry.text());
+    if (entry.type() === "error" && !entry.text().startsWith("Failed to load resource")) note(`${page.url()}: ${entry.text().slice(0, 300)}`);
   });
-  return errors;
 }
 
 export async function createOwner(page: Page, link: string, password: string) {

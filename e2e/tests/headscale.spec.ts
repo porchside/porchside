@@ -1,6 +1,6 @@
 import { execFileSync } from "node:child_process";
 import { expect, test } from "@playwright/test";
-import { createOwner, env, look, signInToDevice, watchErrors } from "./helpers";
+import { createOwner, env, findings, look, signInToDevice, watchErrors } from "./helpers";
 
 const onDevice = (command: string) => execFileSync("docker", ["exec", "attic", "sh", "-c", command], { encoding: "utf8" });
 
@@ -8,7 +8,7 @@ test.use({ launchOptions: { args: ["--host-resolver-rules=MAP home.porchside.tes
 
 test("a computer somewhere else joins the network and is added", async ({ page }) => {
   test.setTimeout(120_000);
-  const errors = watchErrors(page);
+  watchErrors(page);
   await createOwner(page, env("SETUP_LINK"), env("OWNER_PASSWORD"));
   await expect(page.getByRole("heading", { name: "On your network" })).toBeVisible();
   await look(page, "20-network");
@@ -32,7 +32,7 @@ test("a computer somewhere else joins the network and is added", async ({ page }
   await page.goto("/settings/network");
   await expect(page.getByText("100.64.0.")).toBeVisible();
   await look(page, "22-network-settings");
-  expect(errors).toEqual([]);
+  expect(findings()).toEqual([]);
 });
 
 test("Headscale's admin side can't be reached from outside", async ({ page }) => {

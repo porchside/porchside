@@ -1,21 +1,25 @@
 import { devices as phones, expect, test, type Browser, type Page } from "@playwright/test";
-import { createOwner, env, look, signInToDevice, watchErrors } from "./helpers";
-
-test.describe.configure({ mode: "serial" });
+import { createOwner, env, findings, look, signInToDevice, watchErrors } from "./helpers";
 
 const password = env("OWNER_PASSWORD");
 const devicePassword = env("DEVICE_PASSWORD");
 const length = 60;
 
 let page: Page;
-let errors: string[];
 
 test.beforeAll(async ({ browser }) => {
   page = await (await browser.newContext()).newPage();
-  errors = watchErrors(page);
-});
-test.afterEach(() => {
-  expect.soft(errors.splice(0), "errors inside the page").toEqual([]);
+  watchErrors(page);
+  // After a failed test this runs again, in a new browser.
+  await page.goto("/");
+  const back = page.getByRole("heading", { name: "Welcome back" });
+  await expect(back.or(page.getByRole("heading", { name: "Make this place yours" }))).toBeVisible();
+  if (await back.isVisible()) {
+    await page.getByLabel("Name").fill("Alex");
+    await page.getByLabel("Password").fill(password);
+    await page.getByRole("button", { name: "Sign in" }).click();
+    await expect(page.getByRole("heading", { name: "Devices" })).toBeVisible();
+  }
 });
 
 const card = (name: string) => page.getByRole("listitem").filter({ hasText: name });
@@ -40,6 +44,7 @@ test("a new owner sets up Porchside and adds this computer", async () => {
 });
 
 test("a second device joins the grid", async () => {
+  await page.goto("/");
   await page.getByRole("button", { name: "Add device" }).click();
   await page.getByLabel("Address of the device").fill("attic");
   await page.getByRole("button", { name: "Find it" }).click();
@@ -50,6 +55,7 @@ test("a second device joins the grid", async () => {
 });
 
 test("files can be sent, opened, renamed, copied and deleted", async () => {
+  await page.goto("/");
   await card("Studio").getByRole("link", { name: "Files" }).click();
   await page.getByRole("button", { name: "New folder" }).click();
   await page.getByLabel("Name").fill("Letters & more");
@@ -317,4 +323,7 @@ test("every page looks right in the dark", async ({ browser }) => {
 });
 test("every page looks right on a dark phone", async ({ browser }) => {
   await tour(browser, "dark-phone", { ...phones["Pixel 7"], colorScheme: "dark" });
+});
+test("nothing looked wrong on the way", () => {
+  expect(findings()).toEqual([]);
 });

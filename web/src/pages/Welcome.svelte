@@ -8,15 +8,22 @@
 
   let name = $state("");
   let password = $state("");
-  const given = new URLSearchParams(location.hash.slice(1)).get("setup") ?? "";
-  let code = $state(given);
+  let code = $state("");
+  let fromLink = $state(false);
   let problem = $state("");
   let busy = $state(false);
   let owner = $state<User | null>(null);
   const setup = $derived(session.setupNeeded);
 
-  // Keep the code out of the address bar and the browser's history.
-  if (given) history.replaceState(null, "", location.pathname);
+  function readLink() {
+    const given = new URLSearchParams(location.hash.slice(1)).get("setup");
+    if (!given) return;
+    code = given;
+    fromLink = true;
+    // Keep the code out of the address bar and the browser's history.
+    history.replaceState(null, "", location.pathname);
+  }
+  readLink();
 
   async function submit(event: SubmitEvent) {
     event.preventDefault();
@@ -38,6 +45,9 @@
   }
 </script>
 
+<!-- Opening the link while this page is open doesn't load it again. -->
+<svelte:window onhashchange={readLink} />
+
 <main>
   <section>
     <Logo large />
@@ -53,7 +63,7 @@
         <h1>{setup ? "Make this place yours" : "Welcome back"}</h1>
         {#if setup}
           <p class="muted">Create the first account. It can add devices and invite other people.</p>
-          {#if !given}
+          {#if !fromLink}
             <label class="field">
               <span>Setup code</span>
               <input class="input mono" bind:value={code} required autocomplete="off" spellcheck="false" />

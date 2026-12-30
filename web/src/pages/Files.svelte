@@ -146,6 +146,7 @@
   onkeydown={(event) => { if (event.key === "Escape" && !dialog && !preview) chosen = []; }}
 />
 
+<h1 class="sr">Files on {device?.name ?? "this device"}</h1>
 <div class="page-head">
   <div class="title">
     <a class="back muted" href="/device/{id}"><ArrowLeft /> {device?.name ?? "Device"}</a>

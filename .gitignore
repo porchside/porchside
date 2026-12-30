@@ -3,6 +3,9 @@
 node_modules
 /web/dist
 .env
+.env.*
+/deploy/backups
+/deploy/compose.override.yaml*
 *.db
 *.db-shm
 *.db-wal

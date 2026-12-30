@@ -39,7 +39,7 @@ jobs:
           compression-level: 0
           retention-days: 1
 
-  # Until an image is published, everyone builds it from the source instead.
+  # What happens on a computer that there is no ready-made image for.
   from-source:
     runs-on: ubuntu-latest
     timeout-minutes: 30
@@ -51,6 +51,7 @@ jobs:
         with:
           persist-credentials: false
       - run: |
+          echo PORCHSIDE_VERSION=not-published > deploy/.env
           printf '2\n9000\n' | deploy/install.sh | sed 's/#setup=.*/#setup=(hidden)/'
           curl -fsS http://localhost:9000/api/status
           curl -fsS http://localhost:9000/ | grep '<title>Porchside'
@@ -60,6 +61,69 @@ jobs:
           printf '\n\n' | deploy/install.sh > /dev/null
           [ "$code" = "$(grep ^PORCHSIDE_SETUP_CODE= deploy/.env)" ]
           curl -fsS http://localhost:9000/api/status
+
+  # Someone who installed the version before this one, and now updates.
+  update:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    defaults:
+      run:
+        shell: bash
+    env:
+      PORCHSIDE_ADDRESS: http://localhost:8080
+      TREE: ${{ github.workspace }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Make up passwords
+        run: |
+          for name in OWNER_PASSWORD DEVICE_PASSWORD PORCHSIDE_SETUP_CODE; do
+            value="Aa1-$(openssl rand -hex 12)"
+            echo "::add-mask::$value"
+            echo "$name=$value" >> "$GITHUB_ENV"
+          done
+      - name: Install the version before this one
+        run: |
+          # Before the first release, that is the last one that kept its data the old way.
+          old=$(git describe --tags --abbrev=0 --match 'v*' HEAD^ 2> /dev/null || echo aa36e60)
+          echo "The old version is $old"
+          git clone -q --bare . "$RUNNER_TEMP/origin.git"
+          git -C "$RUNNER_TEMP/origin.git" update-ref refs/heads/main "$(git rev-parse "$old^{commit}")"
+          git clone -q -b main "$RUNNER_TEMP/origin.git" "$RUNNER_TEMP/porchside"
+          cd "$RUNNER_TEMP/porchside/deploy"
+          printf '%s\n' "PORCHSIDE_SETUP_CODE=$PORCHSIDE_SETUP_CODE" "PORCHSIDE_VERSION=${old#v}" > .env
+          printf '2\n8080\n' | ./install.sh | sed 's/#setup=.*/#setup=(hidden)/'
+      - name: Use it
+        run: |
+          docker build -q -t test-device e2e/device
+          docker run -d --name attic --network porchside_default -e DEVICE_PASSWORD test-device
+          docker exec attic sh -c 'mkdir Movies && echo film > "Movies/Old Film (1999).mp4" && echo text > "Movies/Old Film (1999).srt" && mv Movies /home/maya/ && chown -R maya /home/maya'
+          e2e/keeps.sh fill
+          e2e/keeps.sh remember
+          docker inspect -f '{{.Image}}' porchside-porchside-1 > "$RUNNER_TEMP/old-image"
+      - name: Update
+        run: |
+          git -C "$RUNNER_TEMP/origin.git" update-ref refs/heads/main "$(git rev-parse HEAD)"
+          cd "$RUNNER_TEMP/porchside/deploy"
+          # No image has this name, so it is built from the source being tested.
+          sed -i 's/^PORCHSIDE_VERSION=.*/PORCHSIDE_VERSION=being-tested/' .env
+          [ -x update.sh ] || git pull -q
+          ./update.sh
+          cmp update.sh "$TREE/deploy/update.sh"
+          docker inspect -f '{{.Image}}' porchside-porchside-1 | tee "$RUNNER_TEMP/new-image"
+          cmp -s "$RUNNER_TEMP/old-image" "$RUNNER_TEMP/new-image" && exit 1
+          "$TREE/e2e/keeps.sh" check
+      - name: The backup from before the update still works
+        run: |
+          cd "$RUNNER_TEMP/porchside/deploy"
+          curl -fsS -b "$RUNNER_TEMP/keeps/owner" -X DELETE "$PORCHSIDE_ADDRESS/api/devices/1"
+          "$TREE/e2e/keeps.sh" check > /dev/null && exit 1
+          echo yes | ./restore.sh backups/*.tar.gz
+          "$TREE/e2e/keeps.sh" check
+      - if: always()
+        run: docker logs --tail 60 porchside-porchside-1 2>&1 | sed 's/#setup=.*/#setup=(hidden)/'
 
   # Installs it with install.sh, the way a person would, and then uses it in Chrome.
   install:
@@ -76,6 +140,8 @@ jobs:
         shell: bash # Also stops when a part of a pipe fails.
     env:
       HOST_USER: porchtest
+      KIND: ${{ matrix.kind }}
+      TREE: ${{ github.workspace }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -168,6 +234,28 @@ jobs:
           echo "::add-mask::$password"
           jq -n --arg password "$password" '{name: "Alex", $password}' |
             curl -fsS -H 'Content-Type: application/json' -d @- http://localhost:8080/api/login
+          echo "OWNER_PASSWORD=$password" >> "$GITHUB_ENV"
+      - name: A backup undoes what happened after it
+        if: matrix.kind == 'standalone'
+        run: |
+          e2e/keeps.sh remember
+          # Something is being written the whole time.
+          position=$(curl -fsS -b "$RUNNER_TEMP/keeps/owner" http://localhost:8080/api/media | jq '.[] | select(.id == 1).position')
+          (while sleep 0.02; do curl -s -b "$RUNNER_TEMP/keeps/owner" -X PUT -H 'Content-Type: application/json' \
+            -d "{\"position\": $position, \"duration\": 60}" http://localhost:8080/api/media/1/progress; done) & busy=$!
+          sleep 1
+          deploy/backup.sh "$RUNNER_TEMP/backups"
+          kill $busy
+          [ "$(stat -c %a "$RUNNER_TEMP"/backups/*)" = 600 ]
+          curl -fsS -b "$RUNNER_TEMP/keeps/owner" -X DELETE http://localhost:8080/api/devices/1
+          echo no | deploy/restore.sh "$RUNNER_TEMP"/backups/*.tar.gz && exit 1
+          head -c 20000 "$RUNNER_TEMP"/backups/*.tar.gz > half.tar.gz
+          echo yes | deploy/restore.sh half.tar.gz && exit 1
+          e2e/keeps.sh check > /dev/null && exit 1
+          echo yes | deploy/restore.sh "$RUNNER_TEMP"/backups/*.tar.gz
+          e2e/keeps.sh check
+          sudo python3 -c 'import sqlite3, sys; print(sqlite3.connect(sys.argv[1]).execute("PRAGMA integrity_check").fetchone())' \
+            "$(docker volume inspect -f '{{.Mountpoint}}' porchside_data)/porchside.db" | grep ok
       - name: The relay works
         if: matrix.kind == 'headscale'
         run: |
@@ -186,6 +274,28 @@ jobs:
           curl -fsSk --resolve home.porchside.test:443:127.0.0.1 https://home.porchside.test/api/status | tee status.json
           jq -e '.setup_needed == false' status.json
           docker exec attic tailscale ping --until-direct=false --c 5 porchside
+      - name: A backup brings everything back on a new computer
+        env:
+          COMPOSE_FILE: ${{ matrix.kind == 'headscale' && 'compose.headscale.yaml:../e2e/compose.test.yaml' || 'compose.yaml' }}
+          PORCHSIDE_ADDRESS: ${{ matrix.kind == 'headscale' && 'https://home.porchside.test' || 'http://localhost:8080' }}
+          KEEPS_CURL: ${{ matrix.kind == 'headscale' && '-k --resolve home.porchside.test:443:127.0.0.1' || '' }}
+        run: |
+          e2e/keeps.sh remember
+          (cd / && "$TREE/deploy/backup.sh" "$RUNNER_TEMP/move")
+          # Nothing is left of the old one, except the device that was connected to it.
+          [ "$KIND" = headscale ] || docker network disconnect porchside_default attic
+          (cd deploy && docker compose down --volumes)
+          rm deploy/.env
+          [ -z "$(docker volume ls -q --filter name=porchside)" ]
+          git clone -q . "$RUNNER_TEMP/new"
+          cd "$RUNNER_TEMP/new/deploy"
+          ./restore.sh "$RUNNER_TEMP"/move/*.tar.gz
+          [ "$KIND" = headscale ] || docker network connect porchside_default attic
+          "$TREE/e2e/keeps.sh" check
+          if [ "$KIND" = headscale ]; then
+            docker exec attic tailscale status
+            docker exec attic tailscale ping --until-direct=false --c 5 porchside
+          fi
       - name: What the containers said
         if: always()
         run: |

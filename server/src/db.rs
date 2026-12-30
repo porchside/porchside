@@ -6,7 +6,8 @@ use std::{
 use rusqlite::Connection;
 
 /// Each entry runs once, in order. Never edit one that has been released.
-const MIGRATIONS: &[&str] = &["
+const MIGRATIONS: &[&str] = &[
+    "
     CREATE TABLE settings (
         key TEXT PRIMARY KEY,
         value TEXT NOT NULL
@@ -112,21 +113,24 @@ const MIGRATIONS: &[&str] = &["
         action TEXT NOT NULL,
         detail TEXT NOT NULL DEFAULT ''
     ) STRICT;
-"];
+    ",
+    // What is inside each video is read again, now with its subtitles.
+    "UPDATE media SET info = NULL;",
+];
 
 #[derive(Clone)]
 pub struct Db(Arc<Mutex<Connection>>);
 
 impl Db {
-    pub fn open(path: &Path) -> rusqlite::Result<Self> {
+    pub fn open(path: &Path) -> anyhow::Result<Self> {
         Self::prepare(Connection::open(path)?)
     }
 
-    pub fn in_memory() -> rusqlite::Result<Self> {
+    pub fn in_memory() -> anyhow::Result<Self> {
         Self::prepare(Connection::open_in_memory()?)
     }
 
-    fn prepare(mut connection: Connection) -> rusqlite::Result<Self> {
+    fn prepare(mut connection: Connection) -> anyhow::Result<Self> {
         connection.execute_batch(
             "PRAGMA journal_mode = WAL;
              PRAGMA foreign_keys = ON;
@@ -135,6 +139,11 @@ impl Db {
         let done: usize = connection.query_row("PRAGMA user_version", [], |row| {
             row.get::<_, i64>(0).map(|version| version as usize)
         })?;
+        anyhow::ensure!(
+            done <= MIGRATIONS.len(),
+            "This data was last used by a newer Porchside, and an older one could damage it. \
+             Use the newer one, or put back a backup from before you updated."
+        );
         for (index, migration) in MIGRATIONS.iter().enumerate().skip(done) {
             let step = connection.transaction()?;
             step.execute_batch(migration)?;
@@ -165,5 +174,38 @@ impl Db {
             )
         })?;
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn updates_old_data_and_refuses_newer_data() {
+        let old = Connection::open_in_memory().unwrap();
+        old.execute_batch(MIGRATIONS[0]).unwrap();
+        old.execute_batch(
+            "INSERT INTO settings VALUES ('kept', 'yes');
+             PRAGMA user_version = 1;",
+        )
+        .unwrap();
+        let db = Db::prepare(old).unwrap();
+        let (kept, version): (String, usize) = db
+            .with(|db| {
+                Ok((
+                    db.query_row("SELECT value FROM settings", [], |row| row.get(0))?,
+                    db.query_row("PRAGMA user_version", [], |row| row.get::<_, i64>(0))? as usize,
+                ))
+            })
+            .unwrap();
+        assert_eq!((kept.as_str(), version), ("yes", MIGRATIONS.len()));
+
+        let newer = Connection::open_in_memory().unwrap();
+        let version = MIGRATIONS.len() + 1;
+        newer
+            .execute_batch(&format!("PRAGMA user_version = {version}"))
+            .unwrap();
+        assert!(Db::prepare(newer).is_err());
     }
 }

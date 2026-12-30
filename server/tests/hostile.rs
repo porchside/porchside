@@ -148,7 +148,11 @@ impl russh_sftp::server::Handler for Files {
         }
         self.listed = true;
         let names: Vec<String> = match handle.as_bytes() {
-            b"/out" => vec!["../../.ssh/authorized_keys".into(), "..".into(), "fine".into()],
+            b"/out" => vec![
+                "../../.ssh/authorized_keys".into(),
+                "..".into(),
+                "fine".into(),
+            ],
             b"/out-windows" => vec!["fine".into(), "..\\..\\startup.bat".into()],
             b"/endless" => (0..1000).map(|number| number.to_string()).collect(),
             _ => Vec::new(),
@@ -173,13 +177,7 @@ impl russh_sftp::server::Handler for Files {
     }
 
     /// Never ends, whatever the size it told before.
-    async fn read(
-        &mut self,
-        id: u32,
-        _: SftpHandle,
-        _: u64,
-        length: u32,
-    ) -> Result<Data, Reply> {
+    async fn read(&mut self, id: u32, _: SftpHandle, _: u64, length: u32) -> Result<Data, Reply> {
         let data = vec![b'x'; length as usize];
         Ok(Data { id, data })
     }
@@ -207,22 +205,16 @@ impl russh_sftp::server::Handler for Files {
         self.changed(id, path)
     }
 
-    async fn rename(
-        &mut self,
-        id: u32,
-        _: SftpString,
-        path: SftpString,
-    ) -> Result<Status, Reply> {
+    async fn rename(&mut self, id: u32, _: SftpString, path: SftpString) -> Result<Status, Reply> {
         self.changed(id, path)
     }
 }
 
 async fn start_device() -> (u16, Changes) {
     let key = PrivateKey::random(&mut rand::rng(), Algorithm::Ed25519).unwrap();
-    let config = Arc::new(Config {
-        keys: vec![key],
-        ..Default::default()
-    });
+    let mut config = Config::default();
+    config.keys.push(key);
+    let config = Arc::new(config);
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let port = listener.local_addr().unwrap().port();
     let changes = Changes::default();
@@ -286,7 +278,10 @@ async fn a_device_can_not_choose_where_files_go() {
     assert_eq!(result["stage"], "done", "{result}");
     assert_eq!(changed[0], "/in/out");
     assert_eq!(changed.last().unwrap(), "/in/out/fine");
-    assert!(changed.iter().all(|path| !path.contains("..")), "{changed:?}");
+    assert!(
+        changed.iter().all(|path| !path.contains("..")),
+        "{changed:?}"
+    );
     assert!(changed.contains(&"5 bytes".into()), "{changed:?}");
 
     let (result, changed) = copy("/out-windows").await;

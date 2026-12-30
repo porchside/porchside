@@ -239,8 +239,16 @@ impl<'a> Texts<'a> {
     /// in "Subs/<video name>".
     fn collect(folders: &'a HashMap<String, Folder>) -> HashMap<&'a str, Self> {
         let mut found: HashMap<&str, Self> = HashMap::new();
-        for (path, folder) in folders.iter().filter(|(_, folder)| !folder.subtitles.is_empty()) {
-            let named = || folder.subtitles.iter().map(move |name| (name.as_str(), join(path, name)));
+        for (path, folder) in folders
+            .iter()
+            .filter(|(_, folder)| !folder.subtitles.is_empty())
+        {
+            let named = || {
+                folder
+                    .subtitles
+                    .iter()
+                    .map(move |name| (name.as_str(), join(path, name)))
+            };
             found.entry(path).or_default().all.extend(named());
             for (at, _) in path.match_indices('/') {
                 let mut below = path[at + 1..].split('/');
@@ -635,7 +643,10 @@ mod tests {
             pictures: Vec::new(),
         };
         let folders = HashMap::from([
-            ("/films".into(), folder(&["One.mkv", "Two.mkv"], &["One.srt", "One.fr.srt"])),
+            (
+                "/films".into(),
+                folder(&["One.mkv", "Two.mkv"], &["One.srt", "One.fr.srt"]),
+            ),
             ("/films/Subs/Two".into(), folder(&[], &["2_English.srt"])),
             ("/films/Three".into(), folder(&["Three.mkv"], &[])),
             ("/films/Three/subs".into(), folder(&[], &["any.srt"])),

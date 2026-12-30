@@ -235,7 +235,10 @@ impl Session {
         let result = loop {
             match folders.readdir(handle.clone()).await {
                 Ok(more) => {
-                    let usable = more.files.into_iter().filter(|file| is_name(&file.filename));
+                    let usable = more
+                        .files
+                        .into_iter()
+                        .filter(|file| is_name(&file.filename));
                     items.extend(usable.map(|file| Item {
                         name: file.filename,
                         details: file.attrs,
@@ -417,9 +420,7 @@ pub async fn open_at(sftp: &SftpSession, path: &str, offset: u64) -> Result<File
 
 /// Whether this can be the name of something in a folder.
 fn is_name(name: &str) -> bool {
-    !matches!(name, "" | "." | "..")
-        && name.len() <= MAX_NAME_BYTES
-        && !name.contains(['/', '\0'])
+    !matches!(name, "" | "." | "..") && name.len() <= MAX_NAME_BYTES && !name.contains(['/', '\0'])
 }
 
 fn system_name(uname: &str) -> String {

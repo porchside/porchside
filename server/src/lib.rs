@@ -28,8 +28,7 @@ use axum::{
 };
 
 use crate::{
-    auth::LoginGuard, config::Config, copies::Copies, db::Db, devices::Pool, key::Key,
-    play::Player,
+    auth::LoginGuard, config::Config, copies::Copies, db::Db, devices::Pool, key::Key, play::Player,
 };
 
 /// Everything a request handler can reach. Cloning is cheap.

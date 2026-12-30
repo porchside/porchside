@@ -114,7 +114,9 @@ impl FromRequestParts<App> for Client {
 
     async fn from_request_parts(parts: &mut Parts, app: &App) -> Result<Self, Infallible> {
         let peer = parts.extensions.get::<Peer>().map(|peer| peer.0.ip());
-        let mut address = peer.unwrap_or(IpAddr::V4(Ipv4Addr::UNSPECIFIED)).to_canonical();
+        let mut address = peer
+            .unwrap_or(IpAddr::V4(Ipv4Addr::UNSPECIFIED))
+            .to_canonical();
         if let Some(proxy) = &app.config.proxy
             && let Some(seen) = forwarded_for(&parts.headers)
             && is_proxy(proxy, address).await
@@ -644,7 +646,10 @@ mod tests {
         }
         assert!(guard.attempt(here, "owner").is_err());
         assert!(guard.attempt(here, "mum").is_ok(), "others can sign in");
-        assert!(guard.attempt(elsewhere, "owner").is_ok(), "nobody is locked out");
+        assert!(
+            guard.attempt(elsewhere, "owner").is_ok(),
+            "nobody is locked out"
+        );
         guard.succeeded(here, "owner");
         assert!(guard.attempt(here, "owner").is_ok());
     }

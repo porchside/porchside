@@ -155,7 +155,9 @@ async fn replace_everywhere(app: &App, user: &User) -> ApiResult<Json<Value>> {
     let sessions: Vec<Session> = added.into_iter().flatten().collect();
     let left = remove(devices.iter().zip(&sessions), &old).await;
     app.db.log(user.id, "replace key", "")?;
-    Ok(Json(json!({ "devices": devices.len(), "old_key_left_on": left })))
+    Ok(Json(
+        json!({ "devices": devices.len(), "old_key_left_on": left }),
+    ))
 }
 
 /// Removes a key from devices, and returns those where that didn't work.

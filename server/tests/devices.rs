@@ -247,9 +247,7 @@ async fn a_real_device() {
     };
     let mum_id = body["id"].as_i64().unwrap();
     mum.refused("GET", &at(&base)).await;
-    let access = |files: &str, folder: &str| {
-        json!({ "files": files, "terminal": false, "folder": format!("{base}/{folder}") })
-    };
+    let access = |files: &str, folder: &str| json!({ "files": files, "terminal": false, "folder": format!("{base}/{folder}") });
     let access_path = format!("/api/devices/{desk}/access/{mum_id}");
     owner
         .ok("PUT", &access_path, access("read", "shared"))
@@ -429,11 +427,7 @@ async fn a_real_device() {
 async fn make_link(session: &Session, link: &str, folder: &str) {
     if cfg!(windows) {
         let windows = |path: &str| path.trim_start_matches('/').replace('/', "\\");
-        let command = format!(
-            "mklink /J \"{}\" \"{}\"",
-            windows(link),
-            windows(folder)
-        );
+        let command = format!("mklink /J \"{}\" \"{}\"", windows(link), windows(folder));
         let output = session.run(&command).await.unwrap();
         assert_eq!(output.code, Some(0), "{}", output.text);
         return;

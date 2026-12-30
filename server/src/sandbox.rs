@@ -84,7 +84,10 @@ mod linux {
 
     /// Becomes another program, so this only returns if that didn't work.
     pub fn run(mut args: impl Iterator<Item = OsString>) -> anyhow::Result<()> {
-        let mut next = || args.next().context("porchside sandbox <port> <program> ...");
+        let mut next = || {
+            args.next()
+                .context("porchside sandbox <port> <program> ...")
+        };
         let port = next()?.to_string_lossy().parse()?;
         let name = next()?;
         if name == super::CHECK {

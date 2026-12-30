@@ -196,7 +196,10 @@ async fn run(
         // A copy can take hours, and what this person may do can change.
         from.check(app)?;
         to.check(app)?;
-        let folder = step.target.rsplit_once('/').map_or("/", |(folder, _)| folder);
+        let folder = step
+            .target
+            .rsplit_once('/')
+            .map_or("/", |(folder, _)| folder);
         if to.is_limited() {
             to.existing(folder).await?;
         }

@@ -167,9 +167,11 @@ pub fn find_any(app: &App, id: i64) -> ApiResult<Device> {
 /// Every device, without checking who is asking.
 pub fn all(app: &App) -> ApiResult<Vec<Device>> {
     Ok(app.db.with(|db| {
-        db.prepare(&format!("SELECT {COLUMNS} FROM devices ORDER BY devices.name"))?
-            .query_map([], Device::from_row)?
-            .collect()
+        db.prepare(&format!(
+            "SELECT {COLUMNS} FROM devices ORDER BY devices.name"
+        ))?
+        .query_map([], Device::from_row)?
+        .collect()
     })?)
 }
 

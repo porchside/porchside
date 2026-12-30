@@ -269,6 +269,26 @@ jobs:
           docker exec attic tailscale netcheck
           docker exec attic tailscale debug derp 999
           docker exec attic tailscale ping --c 3 porchside || true
+      - name: Porchside reaches every computer, but they can't reach each other
+        if: matrix.kind == 'headscale'
+        env:
+          PORCHSIDE_ADDRESS: https://home.porchside.test
+          KEEPS_CURL: -k --resolve home.porchside.test:443:127.0.0.1
+        run: |
+          e2e/keeps.sh remember > /dev/null
+          ask() { curl -fsS $KEEPS_CURL -b "$RUNNER_TEMP/keeps/owner" -H 'Content-Type: application/json' "$PORCHSIDE_ADDRESS/api/$1" -d "$2"; }
+          key=$(ask network/keys '{}' | jq -r .key)
+          echo "::add-mask::$key"
+          docker run -d --name cellar --network elsewhere --add-host home.porchside.test:host-gateway \
+            --cap-add NET_ADMIN --device /dev/net/tun -e DEVICE_PASSWORD \
+            -e SSL_CERT_FILE=/root.crt -v "$PWD/root.crt:/root.crt:ro" test-device
+          docker exec cellar tailscale up --login-server "$PORCHSIDE_ADDRESS" --auth-key "$key" --hostname cellar --timeout 40s
+          cellar=$(docker exec cellar tailscale ip -4)
+          ask devices/probe "{\"host\": \"$cellar\", \"port\": 22}" | jq -e .fingerprint
+          docker exec cellar nc -z -w 5 "$cellar" 22
+          docker exec attic nc -z -w 5 "$cellar" 22 && exit 1
+          docker exec attic nc -z -w 5 "$(docker exec attic tailscale ip -4 porchside)" 8080 && exit 1
+          docker rm -f cellar
       - name: Stopping and starting again keeps everything
         if: matrix.kind == 'headscale'
         env:

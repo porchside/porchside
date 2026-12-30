@@ -253,7 +253,11 @@ impl Fields {
     fn about(self, entry: &Entry) -> Self {
         let (day, time) = day_and_time(entry.modified);
         // The name is UTF-8, and a file's size comes after its content.
-        let flags = if entry.folder { 1 << 11 } else { 1 << 11 | 1 << 3 };
+        let flags = if entry.folder {
+            1 << 11
+        } else {
+            1 << 11 | 1 << 3
+        };
         let method = if entry.folder { 0 } else { 8 };
         self.u16(45).u16(flags).u16(method).u16(time).u16(day)
     }

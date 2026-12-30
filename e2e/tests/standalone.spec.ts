@@ -124,6 +124,12 @@ test("the terminal runs commands", async () => {
   await expect(page.locator(".xterm-rows")).toContainText("42 lamps");
   await expect(page.locator(".xterm-rows")).toContainText("Letters");
   await look(page, "08-terminal");
+  // The last row and column are inside the window, not cut off by its edge.
+  await page.keyboard.type("clear; seq 300; echo $((7 * 8)) steps\n");
+  await expect(page.locator(".xterm-rows")).toContainText("56 steps");
+  const [letters, window] = [await page.locator(".xterm-screen").boundingBox(), await page.locator(".terminal").boundingBox()];
+  expect(letters!.x + letters!.width).toBeLessThanOrEqual(window!.x + window!.width);
+  expect(letters!.y + letters!.height).toBeLessThanOrEqual(window!.y + window!.height);
   await page.keyboard.type("exit\n");
   await expect(page.getByText("The terminal was closed.")).toBeVisible();
   await page.getByRole("link", { name: "Back to Studio" }).click();

@@ -160,7 +160,7 @@
               <span class="muted small mono path">{item.path}</span>
             </div>
             <div class="row">
-              <button class="button" disabled={scanning > 0} onclick={() => scan(item)}><Refresh /> {scanning === item.id ? "Scanning…" : "Scan again"}</button>
+              <button class="button" disabled={scanning > 0} onclick={() => scan(item)}><Refresh /> {scanning === item.id ? "Scanning…" : "Scan"}</button>
               <button class="button" onclick={() => openSharing(item)}><Share /> Share</button>
               <button class="icon-button" aria-label="Remove {item.name}" onclick={() => (removing = {
                 title: `Remove ${item.name}?`,
@@ -218,7 +218,7 @@
       <div class="panel form">
         <h3>Appearance</h3>
         <div class="themes" role="group" aria-label="Appearance">
-          {#each [["auto", "Same as this device"], ["light", "Light"], ["dark", "Dark"]] as [value, name] (value)}
+          {#each [["auto", "Automatic"], ["light", "Light"], ["dark", "Dark"]] as [value, name] (value)}
             <button aria-pressed={theme.value === value} onclick={() => setTheme(value as typeof theme.value)}>{name}</button>
           {/each}
         </div>
@@ -354,8 +354,8 @@
   .lamp.on { background: var(--lamp); box-shadow: 0 0 0 5px var(--lamp-glow); }
   .panel { max-width: 34rem; }
   .content > .row { max-width: 34rem; }
-  .themes { display: grid; grid-template-columns: repeat(auto-fit, minmax(8rem, 1fr)); gap: 0.5rem; }
-  .themes button { padding: 0.75rem; border-radius: var(--round-small); border: 1.5px solid var(--line); text-align: center; font-weight: 540; }
+  .themes { display: grid; grid-template-columns: repeat(3, 1fr); gap: 0.5rem; }
+  .themes button { padding: 0.75rem 0.4rem; border-radius: var(--round-small); border: 1.5px solid var(--line); text-align: center; font-weight: 540; }
   .themes button[aria-pressed="true"] { border-color: var(--accent); background: var(--accent-soft); }
   .pair { display: grid; grid-template-columns: 1fr 1fr; gap: 0.8rem; }
   @media (max-width: 760px) {

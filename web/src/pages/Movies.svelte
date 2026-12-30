@@ -32,7 +32,9 @@
   const under = (title: Title) => {
     const [item] = title.copies;
     if (!item.online) return `${item.device} is off`;
-    return item.episode === null ? String(item.year ?? "") : label(item);
+    // On its show's own page, an episode is already named by its number.
+    if (item.episode !== null) return showName ? "" : label(item);
+    return String(item.year ?? "");
   };
 </script>
 
@@ -141,9 +143,10 @@
   .back { display: inline-flex; align-items: center; gap: 0.4rem; justify-self: start; font-weight: 560; }
   .back :global(svg) { width: 1.1rem; }
   .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(10.5rem, 1fr)); gap: 1.4rem 1.1rem; }
-  .strip { display: grid; grid-auto-flow: column; grid-auto-columns: 10.5rem; gap: 1.1rem; overflow-x: auto; padding: 0.3rem 0.3rem 0.8rem; margin: -0.3rem; scroll-snap-type: x proximity; }
+  .strip { display: grid; grid-auto-flow: column; grid-auto-columns: 10.5rem; gap: 1.1rem; overflow-x: auto; padding: 0.3rem 0.3rem 0.8rem; margin: -0.3rem; scroll-snap-type: x proximity; scroll-padding-inline: 0.3rem; }
   .strip .card { scroll-snap-align: start; }
   .card { display: grid; gap: 0.05rem; align-content: start; }
+  .card .small { text-wrap: balance; }
   .card.off { cursor: default; }
   .card.off .cover { opacity: 0.45; filter: saturate(0.4); }
   .card strong { font-weight: 580; line-height: 1.3; margin-top: 0.55rem; overflow-wrap: anywhere; }
@@ -153,13 +156,14 @@
   .play :global(svg) { width: 3.4rem; height: 3.4rem; padding: 0.95rem; border-radius: 50%; background: #ffc04d; color: #16211d; fill: currentColor; }
   .card:hover .play, .card:focus-visible .play { opacity: 1; }
   .progress { position: absolute; inset: auto 0.6rem 0.6rem; height: 5px; border-radius: 3px; background: rgb(0 0 0 / 0.55); overflow: hidden; }
+  .cover:has(.progress) :global(.made) { padding-bottom: 1.5rem; }
   .progress span { display: block; height: 100%; background: #ffc04d; }
   .seen { position: absolute; top: 0.6rem; left: 0.6rem; font-size: 0.78rem; font-weight: 600; padding: 0.15rem 0.6rem; border-radius: 999px; background: rgb(8 18 14 / 0.75); color: #fff; }
   .kinds { display: flex; padding: 0.22rem; border-radius: 999px; background: var(--surface); border: 1px solid var(--line); }
   .kinds button { padding: 0.35rem 0.95rem; border-radius: 999px; font-weight: 560; color: var(--muted); }
   .kinds button[aria-pressed="true"] { background: var(--accent-soft); color: var(--ink); }
   .search { position: relative; }
-  .search :global(svg) { position: absolute; left: 0.8rem; top: 0.8rem; width: 1.15rem; color: var(--muted); }
+  .search :global(svg) { position: absolute; left: 0.8rem; inset-block: 0; margin-block: auto; width: 1.15rem; height: 1.15rem; color: var(--muted); }
   .search .input { padding-left: 2.4rem; }
   .art { width: 11rem; }
   @media (max-width: 640px) {

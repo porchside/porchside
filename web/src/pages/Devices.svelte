@@ -145,7 +145,7 @@
   .hint { position: absolute; inset: 0; display: grid; place-items: center; text-align: center; padding: 1rem; background: color-mix(in srgb, var(--accent) 92%, transparent); color: var(--on-accent); font: 620 1.15rem var(--heading); pointer-events: none; }
   .art { width: 13rem; }
   .search { position: relative; }
-  .search :global(svg) { position: absolute; left: 0.8rem; top: 0.8rem; width: 1.15rem; color: var(--muted); }
+  .search :global(svg) { position: absolute; left: 0.8rem; inset-block: 0; margin-block: auto; width: 1.15rem; height: 1.15rem; color: var(--muted); }
   .search .input { padding-left: 2.4rem; }
   @media (max-width: 640px) {
     ul { grid-template-columns: 1fr 1fr; gap: 0.75rem; }

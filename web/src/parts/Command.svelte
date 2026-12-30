@@ -19,7 +19,8 @@
 </script>
 
 <div>
-  <code class="command">{text}</code>
+  <!-- svelte-ignore a11y_no_noninteractive_tabindex (so that a keyboard can scroll it) -->
+  <code class="command" tabindex="0">{text}</code>
   <button class="icon-button" type="button" aria-label="Copy" onclick={copy}>
     {#if copied}<Check />{:else}<Copy />{/if}
   </button>

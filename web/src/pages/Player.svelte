@@ -192,16 +192,33 @@
   }
   const controls = $derived(awake || paused || menu || !!problem);
 
-  /** Lifts the words above the controls, which would cover them otherwise. */
-  function place(event: Event) {
-    for (const cue of (event.currentTarget as HTMLTrackElement).track.cues ?? []) {
-      (cue as VTTCue).snapToLines = false;
-      (cue as VTTCue).line = 84;
+  /** Puts the words right above the controls, which would cover them otherwise. */
+  function place() {
+    const { clientWidth: width, clientHeight: height } = video;
+    if (!width || !height) return;
+    // Browsers make the letters a twentieth of the shorter side, and about half as wide.
+    const letter = Math.min(width, height) / 20;
+    const row = ((letter * 1.24) / height) * 100;
+    for (const track of video.textTracks) {
+      for (const cue of (track.cues ?? []) as Iterable<VTTCue>) {
+        const rows = cue.text.split("\n").reduce((sum, line) => sum + Math.max(1, Math.ceil((line.length * letter * 0.5) / width)), 0);
+        cue.snapToLines = false;
+        cue.line = Math.max(0, 86 - row * rows);
+      }
     }
   }
 
+  /** So that after dragging a slider, the arrows skip through the film again. */
+  function leaveSlider(event: PointerEvent) {
+    const slider = event.target;
+    // A moment later, because the slider still has to report where it was let go.
+    if (slider instanceof HTMLInputElement) setTimeout(() => slider.blur());
+  }
+
   function key(event: KeyboardEvent) {
-    if (event.metaKey || event.ctrlKey || event.altKey || (event.target as Element).matches("input, select")) return;
+    if (event.metaKey || event.ctrlKey || event.altKey) return;
+    // Arrows already move a slider that was reached with the keyboard.
+    if (event.key.startsWith("Arrow") && (event.target as Element).matches("input")) return;
     const actions: Record<string, () => unknown> = {
       " ": toggle, k: toggle,
       ArrowLeft: () => seek(time - 10), ArrowRight: () => seek(time + 10),
@@ -219,10 +236,10 @@
   }
 </script>
 
-<svelte:window onkeydown={key} onpagehide={save} />
+<svelte:window onkeydown={key} onpagehide={save} onresize={place} />
 <svelte:document onfullscreenchange={() => (fullscreen = !!document.fullscreenElement)} />
 
-<div class={["room", { quiet: !controls }]} bind:this={room} onpointermove={wake} onpointerdown={wake} role="presentation">
+<div class={["room", { quiet: !controls }]} bind:this={room} onpointermove={wake} onpointerdown={wake} onpointerup={leaveSlider} role="presentation">
   <!-- svelte-ignore a11y_media_has_caption, a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions -->
   <video
     bind:this={video} bind:muted src={source || undefined} playsinline preload="auto"
@@ -325,7 +342,7 @@
   .bottom { bottom: 0; padding: 3.5rem 1.2rem max(0.9rem, env(safe-area-inset-bottom)); background: linear-gradient(transparent, rgb(0 0 0 / 0.78)); }
   .line { display: flex; align-items: center; gap: 0.9rem; }
   .clock { font-variant-numeric: tabular-nums; font-size: 0.92rem; min-width: 3.2rem; text-align: center; }
-  .buttons { display: flex; align-items: center; gap: 0.35rem; }
+  .buttons { display: flex; align-items: center; gap: 0.35rem; margin-top: 0.3rem; }
   .big { width: 3.3rem; height: 3.3rem; background: #ffc04d; color: #16211d; }
   .big:hover { background: #ffd07a; }
   .big :global(svg) { fill: currentColor; width: 1.5rem; height: 1.5rem; }

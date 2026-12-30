@@ -297,7 +297,8 @@
   ul.loading { opacity: 0.5; }
   li { position: relative; }
   .nothing { grid-column: 1 / -1; }
-  .hidden-file { opacity: 0.62; }
+  .hidden-file .look { opacity: 0.55; }
+  .hidden-file .name { color: var(--muted); }
   .entry { width: 100%; }
   .look { display: grid; place-items: center; overflow: hidden; }
   .look img { width: 100%; height: 100%; object-fit: cover; }

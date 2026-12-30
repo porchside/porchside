@@ -111,6 +111,8 @@
           <p><strong>Mac.</strong> Open System Settings, General, Sharing, and turn on Remote Login.</p>
           <p><strong>Windows.</strong> Open PowerShell as an administrator and run:</p>
           <Command text="Add-WindowsCapability -Online -Name OpenSSH.Server~~~~0.0.1.0; Set-Service sshd -StartupType Automatic; Start-Service sshd" />
+          <p>Some versions only let administrators in. To allow another account, also run:</p>
+          <Command text='Add-LocalGroupMember -Group "OpenSSH Users" -Member "the account name"' />
           <p><strong>Ubuntu, Debian and Raspberry Pi.</strong> Run:</p>
           <Command text="sudo apt install openssh-server" />
           <p><strong>Fedora and similar.</strong> Run:</p>

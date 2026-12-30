@@ -4,7 +4,6 @@ on:
   workflow_dispatch:
   push:
     paths:
-      - server/src/ssh.rs
       - server/examples/stream_bench.rs
       - .github/workflows/streaming.yml
 

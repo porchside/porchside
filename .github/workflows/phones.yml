@@ -79,13 +79,15 @@ jobs:
           export PATH="$ANDROID_HOME/platform-tools:$PATH"
           echo "$ANDROID_HOME/platform-tools" >> "$GITHUB_PATH"
           tools=$ANDROID_HOME/cmdline-tools/latest/bin
+          # Otherwise one tool puts the phone where the other doesn't look.
+          export ANDROID_AVD_HOME="$HOME/.android/avd"
+          mkdir -p "$ANDROID_AVD_HOME"
           image="system-images;android-36;google_apis_playstore;x86_64"
           { yes || true; } | $tools/sdkmanager --install emulator platform-tools "$image" > sdk.log 2>&1 || { tail -c 2000 sdk.log; exit 1; }
           echo no | $tools/avdmanager create avd --name phone --package "$image" --device pixel_7
           nohup "$ANDROID_HOME/emulator/emulator" -avd phone -no-window -no-audio -no-boot-anim -no-snapshot \
             -gpu swiftshader_indirect -memory 4096 -cores 4 > emulator.log 2>&1 &
-          adb wait-for-device
-          for _ in $(seq 120); do [ "$(adb shell getprop sys.boot_completed | tr -d '\r')" = 1 ] && break; sleep 2; done
+          for _ in $(seq 200); do [ "$(adb shell getprop sys.boot_completed 2> /dev/null | tr -d '\r')" = 1 ] && break; sleep 2; done
           adb shell getprop sys.boot_completed | grep 1
           adb reverse tcp:8080 tcp:8080
           # So that Chrome doesn't begin with questions.
@@ -98,7 +100,7 @@ jobs:
         if: failure()
         run: |
           sed 's/#setup=.*/#setup=(hidden)/' porchside.log | tail -60
-          tail -20 emulator.log 2> /dev/null || true
+          tail -60 emulator.log 2> /dev/null || true
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:

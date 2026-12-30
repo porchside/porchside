@@ -102,7 +102,8 @@ For anything else, add your own `compose.override.yaml` and list both files in
 - Without a private network, Porchside uses plain http. That is fine at home,
   but put it behind a reverse proxy with https before opening it to the internet.
 - Videos that a browser can't play are converted while you watch, which needs a
-  reasonably fast computer. Converted videos may not play on iPhones yet.
+  reasonably fast computer. On iPhones that needs iOS 17.1 or newer, and nobody
+  has tried it there yet.
 
 ## Contributing
 

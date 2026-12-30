@@ -127,7 +127,7 @@ test("the terminal runs commands", async () => {
   // The last row and column are inside the window, not cut off by its edge.
   await page.keyboard.type("clear; seq 300; echo $((7 * 8)) steps\n");
   await expect(page.locator(".xterm-rows")).toContainText("56 steps");
-  const [letters, window] = [await page.locator(".xterm-screen").boundingBox(), await page.locator(".terminal").boundingBox()];
+  const [letters, window] = [await page.locator(".xterm-screen").boundingBox(), await page.locator(".terminal:has(> .xterm)").boundingBox()];
   expect(letters!.x + letters!.width).toBeLessThanOrEqual(window!.x + window!.width);
   expect(letters!.y + letters!.height).toBeLessThanOrEqual(window!.y + window!.height);
   await page.keyboard.type("exit\n");
@@ -193,10 +193,11 @@ for (const [title, year, way] of [
 ]) {
   test(`${title} plays, skips, and stays in step with its subtitles`, async () => {
     await page.goto("/movies");
+    const asked = page.waitForRequest((request) => request.url().includes(way));
     await page.getByRole("link", { name: title }).first().click();
     await expect(page.getByText(title)).toBeVisible();
     await playing();
-    expect(await page.locator("video").evaluate((video: HTMLVideoElement) => video.currentSrc)).toContain(way);
+    await asked;
     for (const to of [0, 41, 12, 47]) {
       if (to) {
         const started = Date.now();
@@ -211,11 +212,24 @@ for (const [title, year, way] of [
       const [real, clock, text] = [await onScreen(), await shown(), await subtitle()];
       console.log(`      ${title}: screen ${real.toFixed(1)}, clock ${clock}, subtitle “${text}”`);
       expect.soft(Math.abs(real - clock), "the clock is right").toBeLessThan(1);
+      expect.soft(Math.abs(real - to - 0.9), "it skipped to the right moment").toBeLessThan(1);
       const said = Number(/second ([\d.]+)/.exec(text)?.[1] ?? -100);
       expect.soft(Math.abs(real - said - 0.25), "the subtitle is right").toBeLessThan(0.7);
       if (to === 41) await look(page, `12-player-${title.toLowerCase().replace(" ", "-")}`);
       await page.keyboard.press("k");
       await playing();
+    }
+    // Skipping with the keyboard, to a part that is already loaded and one that isn't.
+    await page.getByLabel("Position").blur();
+    for (const [key, by] of [["ArrowLeft", -10], ["ArrowRight", 10], ["ArrowLeft", -10], ["ArrowLeft", -10]] as const) {
+      const before = await onScreen();
+      await page.keyboard.press(key);
+      await page.waitForTimeout(100);
+      await playing();
+      await page.waitForTimeout(300);
+      const after = await onScreen();
+      console.log(`      ${title}: ${key} went from ${before.toFixed(1)} to ${after.toFixed(1)}`);
+      expect.soft(Math.abs(after - before - by - 0.5), "the arrows skip ten seconds").toBeLessThan(1.5);
     }
     await page.getByRole("button", { name: "Subtitles and sound" }).click();
     await expect(page.getByRole("heading", { name: "Subtitles" })).toBeVisible();

@@ -67,7 +67,11 @@ async fn a_forgotten_password_can_be_replaced() {
 
     let password = reset_password(&app.db, "owner").await.unwrap();
     let (code, _, _) = call(&server, "GET", "/api/users", &cookie, Value::Null).await;
-    assert_eq!(code, StatusCode::UNAUTHORIZED, "old browsers are signed out");
+    assert_eq!(
+        code,
+        StatusCode::UNAUTHORIZED,
+        "old browsers are signed out"
+    );
     for (password, expected) in [
         (PASSWORD, StatusCode::UNAUTHORIZED),
         (password.as_str(), StatusCode::OK),

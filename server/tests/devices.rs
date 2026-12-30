@@ -498,6 +498,11 @@ async fn terminal(server: &Router, owner: &Person<'_>, mum: &Person<'_>, device:
     let (_, _, cookie) = call(server, "POST", "/api/login", "", login).await;
     let cookie = cookie.split(';').next().unwrap();
     let (mut socket, _) = connect(cookie, here).await.unwrap();
+    let first = tokio::time::timeout(Duration::from_secs(30), socket.next()).await;
+    assert!(
+        matches!(first, Ok(Some(Ok(Message::Binary(_))))),
+        "the terminal should be open first: {first:?}"
+    );
     call(server, "POST", "/api/logout", cookie, Value::Null).await;
     let closing = async {
         while let Some(Ok(message)) = socket.next().await {

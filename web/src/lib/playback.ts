@@ -17,6 +17,12 @@ const sounds: Record<string, string> = {
 };
 const inWebm = ["vp8", "vp9", "av1", "opus", "vorbis"];
 
+/** What the server sends for a video that isn't played as it is. */
+export function convertedType(info: Info, way: Way): string {
+  const picture = way === "copy" ? pictures[info.video!.codec] : pictures.h264;
+  return `video/mp4; codecs="${info.audio.length ? `${picture},${sounds.aac}` : picture}"`;
+}
+
 export function choose(info: Info, track: number, can: (type: string) => boolean): Way {
   const video = info.video;
   if (!video) return "direct";

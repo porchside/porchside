@@ -11,10 +11,11 @@
   import Forward from "@lucide/svelte/icons/redo-2";
   import Volume from "@lucide/svelte/icons/volume-2";
   import Muted from "@lucide/svelte/icons/volume-x";
-  import { api, message, query, type Media } from "../lib/api";
+  import { api, ApiError, message, query, type Media } from "../lib/api";
+  import { Converted } from "../lib/converted";
   import { clock } from "../lib/format";
   import { finished, gather, label } from "../lib/movies";
-  import { choose, type Info, type Way } from "../lib/playback";
+  import { choose, convertedType, type Info, type Way } from "../lib/playback";
   import { go } from "../lib/router.svelte";
 
   let { id }: { id: number } = $props();
@@ -26,8 +27,6 @@
   let info = $state<Info | null>(null);
   let way = $state<Way>("direct");
   let source = $state("");
-  /** Where a converted video begins, because it always starts at zero. */
-  let begin = $state(0);
   let time = $state(0);
   let length = $state(0);
   let paused = $state(true);
@@ -45,10 +44,11 @@
   let dragging = $state<number | null>(null);
   let goTo = 0;
   let tried = false;
+  let converted: Converted | null = null;
 
   const shownTime = $derived(dragging ?? time);
   const subtitles = $derived(
-    text ? `/api/media/${id}/subtitles/${text}?${query({ shift: Math.round(shift * 1000 - begin * 1000) })}` : "",
+    text ? `/api/media/${id}/subtitles/${text}?${query({ shift: Math.round(shift * 1000) })}` : "",
   );
   const languages = new Intl.DisplayNames(undefined, { type: "language" });
   function soundName(sound: Info["audio"][number], index: number) {
@@ -69,6 +69,7 @@
       clearTimeout(sleep);
       save();
       // Stops the download, and with it any converting on the server.
+      converted?.close();
       video.removeAttribute("src");
       video.load();
     };
@@ -97,21 +98,39 @@
   async function start(at: number) {
     waiting = true;
     problem = "";
+    time = goTo = at;
+    converted?.close();
+    converted = null;
+    const direct = `/api/media/${id}/stream`;
     if (way === "direct") {
-      begin = 0;
-      goTo = at;
-      source = `/api/media/${id}/stream`;
+      if (source === direct) video.load();
+      source = direct;
     } else {
-      const copy = way === "copy";
-      begin = copy && at > 0 ? (await api<{ start: number }>("GET", `/media/${id}/start?${query({ at })}`)).start : at;
-      goTo = at - begin;
-      source = `/api/media/${id}/convert?${query({ start: begin, copy, audio: track, codec: info?.video?.codec ?? "" })}`;
+      converted = new Converted(video, convertedType(info!, way), length, part, broken);
+      source = converted.address;
+      void converted.load(at);
     }
-    time = at;
     await tick();
-    video.load();
-    // Browsers may refuse to start with sound until someone taps the page.
-    await video.play().catch(() => (waiting = false));
+    await video.play().catch((error) => {
+      // Browsers may refuse to start with sound until someone taps the page.
+      if (error.name === "NotAllowedError") waiting = false;
+    });
+  }
+
+  /** The converted video that contains a moment. */
+  async function part(at: number) {
+    const copy = way === "copy";
+    const from = copy && at > 0 ? (await api<{ start: number }>("GET", `/media/${id}/start?${query({ at })}`)).start : at;
+    const wanted = query({ start: from, copy, audio: track, codec: info?.video?.codec ?? "" });
+    return { from, url: `/api/media/${id}/convert?${wanted}` };
+  }
+
+  function broken(error: unknown) {
+    // The video element reports what it can't play by itself.
+    if (video.error) return;
+    if (error instanceof DOMException) return void failed();
+    waiting = false;
+    problem = error instanceof ApiError ? error.message : "The connection was lost.";
   }
 
   function loaded() {
@@ -121,13 +140,10 @@
     video.volume = volume;
   }
 
-  async function seek(to: number) {
-    to = Math.min(Math.max(0, to), Math.max(0, length - 1));
-    time = to;
-    const inside = to - begin;
-    const ready = video.buffered.length ? video.buffered.end(video.buffered.length - 1) : 0;
-    if (way === "direct" || (inside >= 0 && inside < ready)) video.currentTime = inside;
-    else await start(to).catch((error) => (problem = message(error)));
+  function seek(to: number) {
+    time = Math.min(Math.max(0, to), Math.max(0, length - 1));
+    if (video.readyState > 0) video.currentTime = time;
+    else goTo = time;
   }
 
   async function failed() {
@@ -246,7 +262,7 @@
     onclick={() => { if (menu) menu = false; else if (matchMedia("(pointer: fine)").matches) toggle(); }}
     ondblclick={toggleFull} onloadedmetadata={loaded} onplay={() => (paused = false)}
     onpause={() => { paused = true; save(); }}
-    ontimeupdate={() => { if (!goTo) time = begin + video.currentTime; }}
+    ontimeupdate={() => { if (!goTo) time = video.currentTime; }} onseeking={() => converted?.skipped()}
     onwaiting={() => (waiting = true)} onplaying={() => (waiting = false)} oncanplay={() => (waiting = false)}
     onerror={failed} onended={ended}
   >
@@ -280,7 +296,7 @@
       <input type="range" min="0" max={Math.max(length, 1)} step="1" value={shownTime} aria-label="Position" aria-valuetext={clock(shownTime)}
         style:--done="{(shownTime / Math.max(length, 1)) * 100}%"
         oninput={(event) => (dragging = event.currentTarget.valueAsNumber)}
-        onchange={(event) => { dragging = null; void seek(event.currentTarget.valueAsNumber); }} />
+        onchange={(event) => { dragging = null; seek(event.currentTarget.valueAsNumber); }} />
       <span class="clock">{clock(length)}</span>
     </div>
     <div class="buttons">

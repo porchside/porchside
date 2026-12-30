@@ -1,0 +1,154 @@
+import { ApiError } from "./api";
+
+/** Seconds to load before pausing, so that the server doesn't convert what nobody may watch. */
+const AHEAD = 60;
+
+/** Part of a video, from some moment to its end. */
+export interface Part {
+  url: string;
+  from: number;
+}
+
+type Source = MediaSource & { streaming?: boolean };
+type SourceClass = new () => Source;
+
+const pause = (milliseconds: number) => new Promise((done) => setTimeout(done, milliseconds));
+
+/**
+ * Plays a video while the server converts it.
+ *
+ * It arrives as one long stream that can begin at any moment. Browsers can't
+ * skip inside such a stream, so this hands them the pieces itself. That also
+ * makes the player's clock the film's own, wherever the stream began.
+ */
+export class Converted {
+  /** What to use as the address of the video. */
+  readonly address: string;
+  private source: Source;
+  private opened: Promise<void>;
+  private buffer?: SourceBuffer;
+  private run = new AbortController();
+  /** Where the current stream begins, and what it was started for. */
+  private from = 0;
+  private wanted = 0;
+  /** If what is loaded belongs to the current stream. */
+  private fresh = false;
+
+  constructor(
+    private video: HTMLVideoElement,
+    private type: string,
+    length: number,
+    /** Finds the stream that contains a moment. */
+    private part: (at: number) => Promise<Part>,
+    private failed: (error: unknown) => void,
+  ) {
+    // iPhones only have the first one.
+    const { ManagedMediaSource, MediaSource } = window as { ManagedMediaSource?: SourceClass; MediaSource?: SourceClass };
+    const Kind = ManagedMediaSource ?? MediaSource;
+    if (!Kind) throw new Error("This browser is too old to play this video.");
+    if (ManagedMediaSource) video.disableRemotePlayback = true;
+    this.source = new Kind();
+    this.address = URL.createObjectURL(this.source);
+    this.opened = new Promise((done) => {
+      const open = () => {
+        this.source.duration = length > 0 ? length : Infinity;
+        done();
+      };
+      this.source.addEventListener("sourceopen", open, { once: true });
+    });
+  }
+
+  close() {
+    this.run.abort();
+    URL.revokeObjectURL(this.address);
+  }
+
+  /** To call whenever the player skips. */
+  skipped() {
+    if (!this.covers(this.video.currentTime)) void this.load(this.video.currentTime);
+  }
+
+  /** Whether a moment is loaded, or will be very soon. */
+  private covers(at: number) {
+    let end = this.from;
+    const { buffered } = this.video;
+    for (let index = 0; this.fresh && index < buffered.length; index++) {
+      if (at >= buffered.start(index) - 0.5 && at < buffered.end(index)) return true;
+      end = Math.max(end, buffered.end(index));
+    }
+    return at >= end && at <= Math.max(end, this.wanted) + 5;
+  }
+
+  async load(at: number) {
+    this.run.abort();
+    this.run = new AbortController();
+    const { signal } = this.run;
+    this.fresh = false;
+    this.from = this.wanted = at;
+    try {
+      const { url, from } = await this.part(at);
+      signal.throwIfAborted();
+      this.from = from;
+      const response = await fetch(url, { signal });
+      if (!response.ok || !response.body) {
+        const problem = await response.json().catch(() => null);
+        throw new ApiError(response.status, problem?.error ?? "This video can't be converted.");
+      }
+      await this.opened;
+      const buffer = (this.buffer ??= this.source.addSourceBuffer(this.type));
+      await this.settled(buffer, signal);
+      buffer.remove(0, Infinity);
+      await this.settled(buffer, signal);
+      // Forgets half a piece, if the last stream was stopped in the middle of one.
+      buffer.abort();
+      buffer.timestampOffset = from;
+      this.fresh = true;
+
+      const reader = response.body.getReader();
+      for (;;) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        await this.add(buffer, value, signal);
+        while (this.enough()) {
+          await pause(500);
+          signal.throwIfAborted();
+        }
+      }
+      if (this.source.readyState === "open") this.source.endOfStream();
+    } catch (error) {
+      if (!signal.aborted) this.failed(error);
+    }
+  }
+
+  private async settled(buffer: SourceBuffer, signal: AbortSignal) {
+    if (buffer.updating) await new Promise((done) => buffer.addEventListener("updateend", done, { once: true }));
+    signal.throwIfAborted();
+  }
+
+  private async add(buffer: SourceBuffer, piece: BufferSource, signal: AbortSignal) {
+    for (;;) {
+      try {
+        buffer.appendBuffer(piece);
+        break;
+      } catch (error) {
+        // Browsers drop what was watched by themselves, so there is room again soon.
+        if (!(error instanceof DOMException) || error.name !== "QuotaExceededError") throw error;
+        await pause(500);
+        signal.throwIfAborted();
+      }
+    }
+    await this.settled(buffer, signal);
+    // The first picture comes a fraction late, and some browsers would wait
+    // forever for what is missing before it.
+    const { buffered, currentTime } = this.video;
+    const first = buffered.length ? buffered.start(0) : 0;
+    if (first > currentTime && first - currentTime < 0.5) this.video.currentTime = first;
+  }
+
+  private enough() {
+    const { buffered, currentTime } = this.video;
+    const ahead = buffered.length ? buffered.end(buffered.length - 1) - currentTime : 0;
+    // iPhones say when they want to save power.
+    return ahead > AHEAD || (ahead > 10 && this.source.streaming === false);
+  }
+}

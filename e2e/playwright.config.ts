@@ -17,9 +17,10 @@ export default defineConfig({
   },
   projects: [
     // Playwright's own Chromium can't play the usual video formats.
-    { name: "chrome", testIgnore: "browsers.spec.ts", use: { channel: "chrome" } },
+    { name: "chrome", testIgnore: ["browsers.spec.ts", "phones.spec.ts"], use: { channel: "chrome" } },
     { name: "chrome-films", testMatch: "browsers.spec.ts", use: { channel: "chrome" } },
     { name: "firefox", testMatch: "browsers.spec.ts", use: { browserName: "firefox" } },
     { name: "webkit", testMatch: "browsers.spec.ts", use: { browserName: "webkit" } },
+    { name: "phones", testMatch: "phones.spec.ts" },
   ],
 });

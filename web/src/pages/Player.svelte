@@ -67,13 +67,16 @@
     if (!title || !name) return title || name || other;
     return title.toLowerCase().includes(name.toLowerCase()) ? title : `${name} (${title})`;
   }
-  const allTexts = $derived([
-    ...texts,
-    ...(info?.texts ?? []).map((found, place) => ({
-      id: -1 - found.index,
-      label: nameOf(found, found.forced ? "Foreign parts only" : `Subtitles ${place + 1}`),
-    })),
-  ]);
+  const allTexts = $derived.by(() => {
+    const all = [...texts];
+    for (const [place, found] of (info?.texts ?? []).entries()) {
+      const name = nameOf(found, found.forced ? "Foreign parts only" : `Subtitles ${place + 1}`);
+      let label = texts.some((other) => other.label === name) ? `${name}, inside the film` : name;
+      for (let copy = 2; all.some((other) => other.label === label); copy++) label = `${name} ${copy}`;
+      all.push({ id: -1 - found.index, label });
+    }
+    return all;
+  });
 
   onMount(() => {
     void prepare();
@@ -329,6 +332,7 @@
   <!-- svelte-ignore a11y_media_has_caption, a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions -->
   <video
     bind:this={video} bind:muted src={source || undefined} playsinline preload="auto"
+    disablepictureinpicture={menu && !document.pictureInPictureElement}
     onclick={() => { if (menu) menu = false; else if (matchMedia("(pointer: fine)").matches) toggle(); }}
     ondblclick={toggleFull} onloadedmetadata={loaded} onplay={() => (paused = false)}
     onpause={() => { paused = true; save(); }}
@@ -451,7 +455,8 @@
   @keyframes turn { to { rotate: 1turn; } }
   .trouble { position: absolute; inset: 0; display: grid; place-content: center; justify-items: center; gap: 1.1rem; text-align: center; padding: 1.5rem; background: rgb(0 0 0 / 0.7); }
   .trouble p { max-width: 42ch; }
-  .menu { position: absolute; right: 1.2rem; bottom: 7.4rem; width: min(17rem, calc(100vw - 2.4rem)); max-height: calc(100dvh - 11rem); overflow-y: auto; display: grid; gap: 0.15rem; padding: 0.9rem; border-radius: var(--round); background: rgb(23 33 30 / 0.96); }
+  /* If anything of the video shows through, Firefox's own Picture-in-Picture button takes the clicks. */
+  .menu { position: absolute; right: 1.2rem; bottom: 7.4rem; width: min(17rem, calc(100vw - 2.4rem)); max-height: calc(100dvh - 11rem); overflow-y: auto; display: grid; gap: 0.15rem; padding: 0.9rem; border-radius: var(--round); background: rgb(23 33 30); }
   .menu h2 { margin: 0.2rem 0.6rem 0.4rem; }
   .menu p { padding: 0.3rem 0.6rem; color: #b9c6c0; }
   .menu > button { padding: 0.5rem 0.75rem; border-radius: 10px; }

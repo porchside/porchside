@@ -196,9 +196,14 @@ jobs:
           # Asking for new ones too often would run into Let's Encrypt's limits.
           until bash certificate.sh > second; do sleep 1; done
           cmp first second
-          began=$(date -d "$(sed -n 's/notBefore=//p' first)" +%s)
-          sleep $((began + 340 - $(date +%s)))
-          cd deploy && docker compose restart caddy && cd ..
+          # As if the day had come that Let's Encrypt suggested for the next one.
+          cd deploy
+          docker compose exec -T caddy sh -c '
+            cd /data/caddy/certificates/*/'"$NAME"'
+            sed -i "s/\"_selectedTime\": *\"[^\"]*\"/\"_selectedTime\": \"2026-01-01T00:00:00Z\"/" *.json
+            grep "_selectedTime.*2026-01-01" *.json'
+          docker compose restart caddy
+          cd ..
           for _ in $(seq 60); do
             bash certificate.sh > third && ! cmp -s first third && break
             sleep 2

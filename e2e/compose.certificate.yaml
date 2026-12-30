@@ -35,7 +35,7 @@ configs:
           "httpPort": 80,
           "tlsPort": 443,
           "profiles": {
-            "default": { "description": "Eight minutes instead of 90 days", "validityPeriod": 480 }
+            "default": { "description": "90 days", "validityPeriod": 7776000 }
           }
         }
       }

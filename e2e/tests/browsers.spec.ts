@@ -83,7 +83,7 @@ for (const title of ["Paper Lanterns", "Night Garden"]) {
       await page.keyboard.press("k");
       await film.playing(page);
     };
-    const choose = async (name: string | RegExp) => {
+    const choose = async (name: string) => {
       const menu = page.getByRole("button", { name: "Subtitles and sound" });
       await menu.click();
       await page.getByRole("button", { name, exact: true }).click();
@@ -101,8 +101,8 @@ for (const title of ["Paper Lanterns", "Night Garden"]) {
     for (let step = 0; step < 4; step++) await page.getByRole("button", { name: "Show subtitles later" }).click();
     await page.getByRole("button", { name: "Subtitles and sound" }).click();
     await check("Im Film", 1);
-    // Only some kinds of file can say more about it, as in "English (Full)".
-    await choose(/^English/);
+    // There is a file with English ones next to the first film too.
+    await choose(title === "Night Garden" ? "English (Full)" : "English, inside the film");
     await check("In the film", 1);
     await choose("Off");
     await page.waitForTimeout(500);

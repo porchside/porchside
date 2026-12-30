@@ -38,7 +38,7 @@ services:
 
   # Puts Porchside on the private network.
   tailscale:
-    image: tailscale/tailscale:${TAILSCALE_VERSION:-v1.106.7}
+    image: tailscale/tailscale:${TAILSCALE_VERSION:-v1.104.7}
     restart: unless-stopped
     hostname: porchside
     extra_hosts:

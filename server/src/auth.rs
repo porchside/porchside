@@ -102,6 +102,23 @@ pub struct User {
 }
 
 impl User {
+    pub fn load(app: &App, id: i64) -> ApiResult<Option<Self>> {
+        Ok(app.db.with(|db| {
+            db.query_row(
+                "SELECT id, name, is_admin FROM users WHERE id = ?1",
+                [id],
+                |row| {
+                    Ok(Self {
+                        id: row.get(0)?,
+                        name: row.get(1)?,
+                        is_admin: row.get(2)?,
+                    })
+                },
+            )
+            .optional()
+        })?)
+    }
+
     pub fn require_admin(&self) -> ApiResult<()> {
         if self.is_admin {
             Ok(())

@@ -47,6 +47,64 @@ const MIGRATIONS: &[&str] = &["
         PRIMARY KEY (device_id, user_id)
     ) STRICT;
 
+    CREATE TABLE libraries (
+        id INTEGER PRIMARY KEY,
+        device_id INTEGER NOT NULL REFERENCES devices(id) ON DELETE CASCADE,
+        path TEXT NOT NULL,
+        name TEXT NOT NULL,
+        kind TEXT NOT NULL,
+        everyone INTEGER NOT NULL DEFAULT 0,
+        created_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+        scanned_at INTEGER,
+        UNIQUE (device_id, path)
+    ) STRICT;
+
+    CREATE TABLE library_access (
+        library_id INTEGER NOT NULL REFERENCES libraries(id) ON DELETE CASCADE,
+        user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        PRIMARY KEY (library_id, user_id)
+    ) STRICT;
+
+    CREATE TABLE media (
+        id INTEGER PRIMARY KEY,
+        library_id INTEGER NOT NULL REFERENCES libraries(id) ON DELETE CASCADE,
+        path TEXT NOT NULL,
+        title TEXT NOT NULL,
+        year INTEGER,
+        season INTEGER,
+        episode INTEGER,
+        size INTEGER NOT NULL,
+        poster TEXT,
+        info TEXT,
+        UNIQUE (library_id, path)
+    ) STRICT;
+
+    CREATE TABLE subtitles (
+        id INTEGER PRIMARY KEY,
+        media_id INTEGER NOT NULL REFERENCES media(id) ON DELETE CASCADE,
+        label TEXT NOT NULL,
+        path TEXT NOT NULL
+    ) STRICT;
+    CREATE INDEX subtitles_by_media ON subtitles (media_id);
+
+    CREATE TABLE progress (
+        user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        media_id INTEGER NOT NULL REFERENCES media(id) ON DELETE CASCADE,
+        position REAL NOT NULL,
+        duration REAL NOT NULL,
+        updated_at INTEGER NOT NULL DEFAULT (unixepoch()),
+        PRIMARY KEY (user_id, media_id)
+    ) STRICT;
+
+    CREATE TABLE tokens (
+        id INTEGER PRIMARY KEY,
+        user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        name TEXT NOT NULL,
+        token_hash TEXT NOT NULL UNIQUE,
+        created_at INTEGER NOT NULL DEFAULT (unixepoch()),
+        used_at INTEGER
+    ) STRICT;
+
     CREATE TABLE activity (
         id INTEGER PRIMARY KEY,
         at INTEGER NOT NULL DEFAULT (unixepoch()),

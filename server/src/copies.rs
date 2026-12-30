@@ -220,7 +220,7 @@ async fn plan(
             file: None,
         });
         for entry in sftp.read_dir(path.as_str()).await? {
-            let name = entry.file_name().to_string_lossy().into_owned();
+            let name = entry.file_name();
             let details = entry.metadata();
             if name == "." || name == ".." || details.is_symlink() {
                 continue;

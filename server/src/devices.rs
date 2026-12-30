@@ -133,6 +133,18 @@ pub fn find(app: &App, user: &User, id: i64) -> ApiResult<(Device, Access)> {
         .map_err(ApiError::from)
 }
 
+/// Finds a device without checking who is asking. Only for actions that have
+/// their own permission check, such as watching a shared movie.
+pub fn find_any(app: &App, id: i64) -> ApiResult<Device> {
+    Ok(app.db.with(|db| {
+        db.query_row(
+            &format!("SELECT {COLUMNS} FROM devices WHERE id = ?1"),
+            [id],
+            Device::from_row,
+        )
+    })?)
+}
+
 fn visible(app: &App, user: &User) -> ApiResult<Vec<(Device, Access)>> {
     Ok(app.db.with(|db| {
         if user.is_admin {
@@ -217,6 +229,19 @@ impl Pool {
         Ok(session)
     }
 
+    /// A connection that was just used, and the home folder on the device. One
+    /// that died while nobody was using it is replaced.
+    pub async fn ready(&self, app: &App, device: &Device) -> ApiResult<(Arc<Session>, String)> {
+        let session = self.session(app, device).await?;
+        if let Ok(home) = session.home().await {
+            return Ok((session, home));
+        }
+        self.forget(device.id);
+        let session = self.session(app, device).await?;
+        let home = session.home().await?;
+        Ok((session, home))
+    }
+
     fn remember(&self, id: i64, online: bool) {
         self.online
             .lock()
@@ -261,9 +286,14 @@ impl Pool {
 }
 
 pub async fn list(State(app): State<App>, user: User) -> ApiResult<Json<Vec<Value>>> {
-    let devices = visible(&app, &user)?;
+    Ok(Json(cards(&app, &user).await?))
+}
+
+/// The devices a person can use, with whether each is online.
+pub async fn cards(app: &App, user: &User) -> ApiResult<Vec<Value>> {
+    let devices = visible(app, user)?;
     let online = app.pool.check_online(&devices).await;
-    let cards = devices
+    Ok(devices
         .into_iter()
         .map(|(device, access)| {
             let online = online.get(&device.id).copied().unwrap_or(false);
@@ -272,8 +302,7 @@ pub async fn list(State(app): State<App>, user: User) -> ApiResult<Json<Vec<Valu
             card["access"] = json!(access);
             card
         })
-        .collect();
-    Ok(Json(cards))
+        .collect())
 }
 
 #[derive(Deserialize)]

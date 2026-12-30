@@ -15,6 +15,8 @@ pub struct Config {
     /// PORCHSIDE_SETUP_CODE: needed once, to create the first account. Without
     /// it, whoever opened a new server first could claim it.
     pub setup_code: String,
+    /// PORCHSIDE_CONVERSIONS: how many videos may be converted at once.
+    pub conversions: usize,
 }
 
 impl Config {
@@ -30,6 +32,10 @@ impl Config {
                 .context("PORCHSIDE_LISTEN must look like 0.0.0.0:8080")?,
             public_url: var("PORCHSIDE_URL").map(|url| url.trim_end_matches('/').to_owned()),
             setup_code: var("PORCHSIDE_SETUP_CODE").unwrap_or_else(crate::auth::new_token),
+            conversions: var("PORCHSIDE_CONVERSIONS")
+                .unwrap_or_else(|| "2".into())
+                .parse()
+                .context("PORCHSIDE_CONVERSIONS must be a number")?,
         })
     }
 

@@ -40,19 +40,12 @@ impl Place {
         if access.files < need {
             return Err(ApiError::forbidden());
         }
-        let mut session = app.pool.session(app, &device).await?;
-        let mut home = home_of(&session).await;
-        if home.is_err() {
-            // The connection may have died while idle, so try a fresh one once.
-            app.pool.forget(device.id);
-            session = app.pool.session(app, &device).await?;
-            home = home_of(&session).await;
-        }
+        let (session, home) = app.pool.ready(app, &device).await?;
         Ok(Self {
-            home: home?,
             device,
             access,
             session,
+            home,
         })
     }
 
@@ -104,16 +97,8 @@ impl Place {
     }
 }
 
-async fn home_of(session: &Session) -> Result<String, SshError> {
-    real_path(session.files().await?, ".").await
-}
-
 async fn real_path(sftp: &SftpSession, path: &str) -> Result<String, SshError> {
-    Ok(sftp
-        .canonicalize(path)
-        .await?
-        .to_string_lossy()
-        .into_owned())
+    Ok(sftp.canonicalize(path).await?)
 }
 
 pub fn join(folder: &str, name: &str) -> String {
@@ -162,17 +147,17 @@ pub async fn list(
     Query(at): Query<At>,
 ) -> ApiResult<Json<Value>> {
     let place = Place::open(&app, &user, id, Files::Read).await?;
-    let wanted = if at.path.is_empty() {
-        place.start()
-    } else {
-        &at.path
-    };
+    Ok(Json(listing(&place, &at.path).await?))
+}
+
+pub async fn listing(place: &Place, path: &str) -> ApiResult<Value> {
+    let wanted = if path.is_empty() { place.start() } else { path };
     let path = place.existing(wanted).await?;
     let sftp = place.sftp().await?;
 
     let mut entries = Vec::new();
     for entry in sftp.read_dir(path.as_str()).await.map_err(SshError::from)? {
-        let name = entry.file_name().to_string_lossy().into_owned();
+        let name = entry.file_name();
         if name == "." || name == ".." {
             continue;
         }
@@ -199,12 +184,12 @@ pub async fn list(
         Some(parent) => place.existing(parent).await.ok(),
         None => None,
     };
-    Ok(Json(json!({
+    Ok(json!({
         "path": path,
         "parent": parent,
         "writable": place.access.files == Files::Write,
         "entries": entries,
-    })))
+    }))
 }
 
 /// The first and last byte asked for, or None for the whole file.
@@ -492,7 +477,7 @@ async fn remove_tree(sftp: &SftpSession, path: &str) -> Result<(), SshError> {
         let folder = folders[next].clone();
         next += 1;
         for entry in sftp.read_dir(folder.as_str()).await? {
-            let name = entry.file_name().to_string_lossy().into_owned();
+            let name = entry.file_name();
             if name == "." || name == ".." {
                 continue;
             }

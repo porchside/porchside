@@ -3,7 +3,7 @@
 //! Binary messages are what is typed and shown. The only text message is a new
 //! size, sent as {"cols": 80, "rows": 24}.
 
-use std::sync::Arc;
+use std::{sync::Arc, time::Duration};
 
 use axum::{
     extract::{
@@ -15,14 +15,18 @@ use axum::{
 };
 use russh::{Channel, ChannelMsg, client::Msg};
 use serde::Deserialize;
+use tokio::time::{interval, timeout};
 
 use crate::{
     App,
     auth::User,
     devices,
     error::{ApiError, ApiResult},
-    ssh::Session,
+    ssh::{Session, SshError},
 };
+
+const OPEN_TIMEOUT: Duration = Duration::from_secs(5);
+const CHECK_ACCESS: Duration = Duration::from_secs(15);
 
 #[derive(Clone, Copy, Deserialize)]
 pub struct Size {
@@ -62,17 +66,40 @@ pub async fn open(
     if !access.terminal {
         return Err(ApiError::forbidden());
     }
-    let session = app.pool.session(&app, &device).await?;
     let (cols, rows) = size.limited();
-    let channel = session.terminal(cols, rows).await?;
+    let mut session = app.pool.session(&app, &device).await?;
+    let mut channel = timeout(OPEN_TIMEOUT, session.terminal(cols, rows)).await;
+    if !matches!(channel, Ok(Ok(_))) {
+        // The connection may have died while idle, so try a fresh one once.
+        app.pool.forget(device.id);
+        session = app.pool.session(&app, &device).await?;
+        channel = timeout(OPEN_TIMEOUT, session.terminal(cols, rows)).await;
+    }
+    let channel = channel.map_err(|_| SshError::Timeout)??;
     app.db.log(user.id, "open terminal", &device.name)?;
-    Ok(upgrade.on_upgrade(move |socket| carry(socket, channel, session)))
+    let allowed = move || still_allowed(&app, user.id, id);
+    Ok(upgrade.on_upgrade(move |socket| carry(socket, channel, session, allowed)))
+}
+
+fn still_allowed(app: &App, person: i64, device: i64) -> bool {
+    let Ok(Some(user)) = User::load(app, person) else {
+        return false;
+    };
+    devices::find(app, &user, device).is_ok_and(|(_, access)| access.terminal)
 }
 
 /// Holds the session so the connection stays open as long as the terminal.
-async fn carry(mut socket: WebSocket, mut channel: Channel<Msg>, _session: Arc<Session>) {
+async fn carry(
+    mut socket: WebSocket,
+    mut channel: Channel<Msg>,
+    _session: Arc<Session>,
+    allowed: impl Fn() -> bool,
+) {
+    let mut check = interval(CHECK_ACCESS);
     loop {
         let working = tokio::select! {
+            // Taking away someone's access also ends what they have open.
+            _ = check.tick() => allowed(),
             typed = socket.recv() => match typed {
                 Some(Ok(Message::Binary(data))) => channel.data_bytes(data).await.is_ok(),
                 Some(Ok(Message::Text(text))) => match serde_json::from_str::<Size>(&text) {

@@ -1,61 +1,8 @@
-use axum::{
-    Router,
-    body::Body,
-    http::{Request, StatusCode, header},
-};
-use http_body_util::BodyExt;
-use porchside::{App, config::Config, db::Db, router};
+mod common;
+
+use axum::http::StatusCode;
+use common::{PASSWORD, call, server, set_up};
 use serde_json::{Value, json};
-use tower::ServiceExt;
-
-const PASSWORD: &str = "a long enough password";
-
-fn server() -> Router {
-    let config = Config {
-        data_dir: "/nowhere".into(),
-        listen: "127.0.0.1:0".parse().unwrap(),
-        public_url: Some("https://home.example.com".into()),
-        setup_code: "the-code".into(),
-    };
-    router(App::with_db(config, Db::in_memory().unwrap()).unwrap())
-}
-
-/// Returns the status, the body and the session cookie, if one was set.
-async fn call(
-    server: &Router,
-    method: &str,
-    path: &str,
-    cookie: &str,
-    body: Value,
-) -> (StatusCode, Value, String) {
-    let request = Request::builder()
-        .method(method)
-        .uri(path)
-        .header(header::COOKIE, cookie)
-        .header(header::CONTENT_TYPE, "application/json")
-        .body(Body::from(body.to_string()))
-        .unwrap();
-    let response = server.clone().oneshot(request).await.unwrap();
-    let status = response.status();
-    let set_cookie = response
-        .headers()
-        .get(header::SET_COOKIE)
-        .map(|value| value.to_str().unwrap().to_owned())
-        .unwrap_or_default();
-    let bytes = response.into_body().collect().await.unwrap().to_bytes();
-    let body = serde_json::from_slice(&bytes).unwrap_or(Value::Null);
-    (status, body, set_cookie)
-}
-
-async fn set_up(server: &Router) -> String {
-    let form = json!({ "code": "the-code", "name": "Owner", "password": PASSWORD });
-    let (status, _, cookie) = call(server, "POST", "/api/setup", "", form).await;
-    assert_eq!(status, StatusCode::OK);
-    assert!(cookie.contains("HttpOnly"));
-    assert!(cookie.contains("SameSite=Lax"));
-    assert!(cookie.contains("Secure"));
-    cookie.split(';').next().unwrap().to_owned()
-}
 
 #[tokio::test]
 async fn setup_needs_the_code_and_works_once() {

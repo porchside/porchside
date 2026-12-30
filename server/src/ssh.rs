@@ -190,6 +190,10 @@ impl Session {
             .await
     }
 
+    pub async fn home(&self) -> Result<String, SshError> {
+        Ok(self.files().await?.canonicalize(".").await?)
+    }
+
     pub async fn terminal(&self, cols: u32, rows: u32) -> Result<Channel<client::Msg>, SshError> {
         let channel = self.handle.channel_open_session().await?;
         channel

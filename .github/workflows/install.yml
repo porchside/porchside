@@ -230,15 +230,14 @@ jobs:
           {
             echo 'CADDY_TLS="tls {\n    ca https://pebble:14000/dir\n  }"'
             echo "DUCKDNS_URL=http://duckdns-server"
+            # Some of GitHub's machines use this port on another address themselves.
+            echo "HTTPS_PORT=127.0.0.1:443"
             echo "RELAY_LIST="
           } > deploy/.env
           printf '1\n%s\n%s\n' "$NAME" "$TOKEN" | deploy/install.sh > install.log
           sed 's/#setup=.*/#setup=(hidden)/' install.log
           grep -q "no certificate yet" install.log && exit 1
           grep -q "https://$NAME/#setup=" install.log
-      - name: Who uses the ports
-        if: failure()
-        run: sudo ss -anptu '( sport = :80 or sport = :443 )'; docker version; docker ps -a
       - name: The certificate is right
         run: |
           cat > certificate.sh <<'END'
@@ -364,6 +363,8 @@ jobs:
           {
             echo "PORCHSIDE_SETUP_CODE=$PORCHSIDE_SETUP_CODE"
             echo "CADDY_TLS=tls internal"
+            # Some of GitHub's machines use this port on another address themselves.
+            echo "HTTPS_PORT=172.17.0.1:443"
             echo "RELAY_LIST="
           } > deploy/.env
           printf '1\nhttps://Home.Porchside.test/\n' | deploy/install.sh | tee install.log
@@ -452,7 +453,7 @@ jobs:
         if: matrix.kind == 'headscale'
         env:
           PORCHSIDE_ADDRESS: https://home.porchside.test
-          KEEPS_CURL: -k --resolve home.porchside.test:443:127.0.0.1
+          KEEPS_CURL: -k --resolve home.porchside.test:443:172.17.0.1
         run: |
           e2e/keeps.sh remember > /dev/null
           ask() { curl -fsS $KEEPS_CURL -b "$RUNNER_TEMP/keeps/owner" -H 'Content-Type: application/json' "$PORCHSIDE_ADDRESS/api/$1" -d "$2"; }
@@ -480,14 +481,14 @@ jobs:
         run: |
           docker compose down
           docker compose up -d --wait
-          curl -fsSk --resolve home.porchside.test:443:127.0.0.1 https://home.porchside.test/api/status | tee status.json
+          curl -fsSk --resolve home.porchside.test:443:172.17.0.1 https://home.porchside.test/api/status | tee status.json
           jq -e '.setup_needed == false' status.json
           docker exec attic tailscale ping --until-direct=false --c 5 porchside
       - name: A backup brings everything back on a new computer
         env:
           COMPOSE_FILE: ${{ matrix.kind == 'headscale' && 'compose.headscale.yaml:../e2e/compose.test.yaml' || 'compose.yaml' }}
           PORCHSIDE_ADDRESS: ${{ matrix.kind == 'headscale' && 'https://home.porchside.test' || 'http://localhost:8080' }}
-          KEEPS_CURL: ${{ matrix.kind == 'headscale' && '-k --resolve home.porchside.test:443:127.0.0.1' || '' }}
+          KEEPS_CURL: ${{ matrix.kind == 'headscale' && '-k --resolve home.porchside.test:443:172.17.0.1' || '' }}
         run: |
           e2e/keeps.sh remember
           (cd / && "$TREE/deploy/backup.sh" "$RUNNER_TEMP/move")

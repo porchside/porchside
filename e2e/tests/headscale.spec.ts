@@ -4,7 +4,7 @@ import { createOwner, env, findings, look, signInToDevice, watchErrors } from ".
 
 const onDevice = (command: string) => execFileSync("docker", ["exec", "attic", "sh", "-c", command], { encoding: "utf8" });
 
-test.use({ launchOptions: { args: ["--host-resolver-rules=MAP home.porchside.test 127.0.0.1"] } });
+test.use({ launchOptions: { args: ["--host-resolver-rules=MAP home.porchside.test 172.17.0.1"] } });
 
 test("a computer somewhere else joins the network and is added", async ({ page }) => {
   test.setTimeout(120_000);

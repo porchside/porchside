@@ -151,6 +151,12 @@ jobs:
         env:
           PORCHSIDE_ADDRESS: ${{ matrix.kind == 'headscale' && 'https://home.porchside.test' || 'http://localhost:8080' }}
 
+      - name: Films play in other browsers
+        if: matrix.kind == 'standalone'
+        working-directory: e2e
+        run: |
+          npx playwright install --with-deps firefox webkit > install-browsers.log 2>&1 || { tail -50 install-browsers.log; exit 1; }
+          npx playwright test browsers
       - name: A forgotten password can be replaced
         if: matrix.kind == 'standalone'
         working-directory: deploy

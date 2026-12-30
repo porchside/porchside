@@ -10,11 +10,15 @@ export default defineConfig({
   reporter: [["list"]],
   outputDir: "test-results",
   use: {
-    // Playwright's own browser can't play the usual video formats.
-    channel: "chrome",
     baseURL: process.env.PORCHSIDE_ADDRESS ?? "http://localhost:8080",
     viewport: { width: 1280, height: 800 },
     ignoreHTTPSErrors: true,
     screenshot: "only-on-failure",
   },
+  projects: [
+    // Playwright's own Chromium can't play the usual video formats.
+    { name: "chrome", testIgnore: "browsers.spec.ts", use: { channel: "chrome" } },
+    { name: "firefox", testMatch: "browsers.spec.ts", use: { browserName: "firefox" } },
+    { name: "webkit", testMatch: "browsers.spec.ts", use: { browserName: "webkit" } },
+  ],
 });

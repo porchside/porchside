@@ -49,6 +49,13 @@ export async function createOwner(page: Page, link: string, password: string) {
   await expect(page.getByRole("heading", { name: "Add your first device" })).toBeVisible();
 }
 
+export async function signIn(page: Page, password: string) {
+  await page.getByLabel("Name").fill("Alex");
+  await page.getByLabel("Password").fill(password);
+  await page.getByRole("button", { name: "Sign in" }).click();
+  await expect(page.getByRole("heading", { name: "Devices" })).toBeVisible();
+}
+
 export async function signInToDevice(page: Page, user: string, password: string, name: string, look = "Laptop", group = "Home") {
   await page.getByLabel("User name on the device").fill(user);
   await page.getByLabel("Password on the device").fill(password);

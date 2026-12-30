@@ -1,9 +1,9 @@
 import { devices as phones, expect, test, type Browser, type Page } from "@playwright/test";
-import { createOwner, env, findings, look, signInToDevice, watchErrors } from "./helpers";
+import * as film from "./film";
+import { createOwner, env, findings, look, signIn, signInToDevice, watchErrors } from "./helpers";
 
 const password = env("OWNER_PASSWORD");
 const devicePassword = env("DEVICE_PASSWORD");
-const length = 60;
 
 let page: Page;
 
@@ -14,12 +14,7 @@ test.beforeAll(async ({ browser }) => {
   await page.goto("/");
   const back = page.getByRole("heading", { name: "Welcome back" });
   await expect(back.or(page.getByRole("heading", { name: "Make this place yours" }))).toBeVisible();
-  if (await back.isVisible()) {
-    await page.getByLabel("Name").fill("Alex");
-    await page.getByLabel("Password").fill(password);
-    await page.getByRole("button", { name: "Sign in" }).click();
-    await expect(page.getByRole("heading", { name: "Devices" })).toBeVisible();
-  }
+  if (await back.isVisible()) await signIn(page, password);
 });
 
 const card = (name: string) => page.getByRole("listitem").filter({ hasText: name });
@@ -161,30 +156,10 @@ test("movies and shows are found", async () => {
   await look(page, "11-movies");
 });
 
-/** Which second is really on the screen, from where the white line is. */
-const onScreen = () =>
-  page.locator("video").evaluate((video: HTMLVideoElement, length) => {
-    const { videoWidth: width, videoHeight: height } = video;
-    const canvas = document.createElement("canvas");
-    canvas.width = width;
-    canvas.height = 1;
-    const context = canvas.getContext("2d")!;
-    context.drawImage(video, 0, height / 2, width, 1, 0, 0, width, 1);
-    const { data } = context.getImageData(0, 0, width, 1);
-    const bright = [...Array(width).keys()].filter((x) => data[x * 4] + data[x * 4 + 1] + data[x * 4 + 2] > 690);
-    if (!bright.length) return -1;
-    return ((bright[0] + bright.at(-1)! - 7) / 2 / (width - 8)) * length;
-  }, length);
-const subtitle = () =>
-  page.locator("video").evaluate((video: HTMLVideoElement) => {
-    const cue = [...video.textTracks].find((track) => track.mode === "showing")?.activeCues?.[0] as VTTCue | undefined;
-    return cue?.text ?? "";
-  });
+const onScreen = () => film.moment(page);
+const subtitle = () => film.subtitle(page);
+const playing = () => film.playing(page);
 const shown = async () => Number(await page.getByLabel("Position").inputValue());
-const playing = () => page.waitForFunction(() => {
-  const video = document.querySelector("video")!;
-  return !video.paused && video.readyState >= 3 && !video.seeking && video.currentTime > 0;
-}, undefined, { timeout: 40_000 });
 
 for (const [title, year, way] of [
   ["Paper Lanterns", "2021", "stream"],

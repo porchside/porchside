@@ -166,7 +166,7 @@
   .back { display: inline-flex; align-items: center; gap: 0.4rem; justify-self: start; font-weight: 560; }
   .back :global(svg) { width: 1.1rem; }
   .hero { display: grid; grid-template-columns: minmax(14rem, 22rem) 1fr; background: var(--surface); border: 1px solid var(--line); border-radius: 24px; overflow: hidden; }
-  .scene { background: var(--scene); padding: 1.75rem 2rem 1rem; }
+  .scene { overflow: hidden; background: var(--scene); padding: 1.75rem 2rem 1rem; }
   .about { padding: 1.75rem 2rem; display: grid; gap: 0.35rem; align-content: center; }
   .about .row { margin-top: 1rem; }
   .tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(15rem, 1fr)); gap: 1.1rem; }

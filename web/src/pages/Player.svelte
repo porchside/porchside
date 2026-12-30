@@ -252,7 +252,7 @@
   <div class="top">
     <a class="icon-button" href="/movies" aria-label="Back to movies"><ArrowLeft /></a>
     <div>
-      <strong>{item?.title ?? ""}</strong>
+      <h1>{item?.title ?? ""}</h1>
       <span class="small">{item ? label(item) || (item.year ?? "") : ""}</span>
     </div>
   </div>
@@ -284,7 +284,7 @@
 
   {#if menu}
     <div class="menu">
-      <h3>Subtitles</h3>
+      <h2 class="small-head">Subtitles</h2>
       {#if texts.length}
         <button aria-pressed={!text} onclick={() => setText(0)}>Off</button>
         {#each texts as option (option.id)}
@@ -302,7 +302,7 @@
         <p class="small">None found. Put an .srt file next to the movie, with the same name, and scan the folder again.</p>
       {/if}
       {#if info && info.audio.length > 1}
-        <h3>Sound</h3>
+        <h2 class="small-head">Sound</h2>
         {#each info.audio as sound, index (index)}
           <button aria-pressed={track === index} onclick={() => setTrack(index)}>{soundName(sound, index)}</button>
         {/each}
@@ -321,7 +321,7 @@
   .quiet .top, .quiet .bottom { opacity: 0; pointer-events: none; }
   .top { top: 0; display: flex; align-items: center; gap: 0.8rem; padding: max(0.9rem, env(safe-area-inset-top)) 1.2rem 3rem; background: linear-gradient(rgb(0 0 0 / 0.7), transparent); }
   .top div { display: grid; line-height: 1.25; }
-  .top strong { font: 620 1.2rem var(--heading); }
+  .top h1 { font-size: 1.2rem; letter-spacing: -0.01em; }
   .bottom { bottom: 0; padding: 3.5rem 1.2rem max(0.9rem, env(safe-area-inset-bottom)); background: linear-gradient(transparent, rgb(0 0 0 / 0.78)); }
   .line { display: flex; align-items: center; gap: 0.9rem; }
   .clock { font-variant-numeric: tabular-nums; font-size: 0.92rem; min-width: 3.2rem; text-align: center; }
@@ -343,7 +343,7 @@
   .trouble { position: absolute; inset: 0; display: grid; place-content: center; justify-items: center; gap: 1.1rem; text-align: center; padding: 1.5rem; background: rgb(0 0 0 / 0.7); }
   .trouble p { max-width: 42ch; }
   .menu { position: absolute; right: 1.2rem; bottom: 7.4rem; width: min(17rem, calc(100vw - 2.4rem)); max-height: calc(100dvh - 11rem); overflow-y: auto; display: grid; gap: 0.15rem; padding: 0.9rem; border-radius: var(--round); background: rgb(23 33 30 / 0.96); }
-  .menu h3 { margin: 0.2rem 0.6rem 0.4rem; }
+  .menu h2 { margin: 0.2rem 0.6rem 0.4rem; }
   .menu p { padding: 0.3rem 0.6rem; color: #b9c6c0; }
   .menu > button { padding: 0.5rem 0.75rem; border-radius: 10px; }
   .menu > button:hover { background: rgb(255 255 255 / 0.1); }

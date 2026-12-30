@@ -30,7 +30,7 @@
 {#if transfers.open}
   <section aria-label="Transfers" transition:fly={{ y: 24, duration: 200 }}>
     <div class="row spread">
-      <h3>{active.length ? `Sending ${active.length} ${active.length === 1 ? "item" : "items"}` : "Transfers"}</h3>
+      <h2 class="small-head">{active.length ? `Sending ${active.length} ${active.length === 1 ? "item" : "items"}` : "Transfers"}</h2>
       <button class="icon-button" aria-label="Hide transfers" onclick={() => (transfers.open = false)}><ChevronDown /></button>
     </div>
     <ul>

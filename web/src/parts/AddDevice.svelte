@@ -76,7 +76,7 @@
   {:else}
     {#if network?.enabled}
       <div class="form">
-        <h3>On your network</h3>
+        <h2 class="small-head">On your network</h2>
         <div class="nodes">
           {#each network.nodes as node (node.address)}
             <button type="button" class="node" disabled={!node.online || busy} onclick={() => choose(node)}>

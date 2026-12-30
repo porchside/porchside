@@ -133,7 +133,7 @@
   li:hover { transform: translateY(-3px); box-shadow: 0 14px 34px var(--shadow); }
   li.over { border-color: var(--accent); }
   .open { flex: 1; display: grid; grid-template-rows: auto auto 1fr; padding: 0 1.15rem 0.7rem; }
-  .scene { margin: 0 -1.15rem 0.95rem; padding: 1.1rem 2rem 0.4rem; background: var(--scene); display: grid; place-items: center; }
+  .scene { overflow: hidden; margin: 0 -1.15rem 0.95rem; padding: 1.1rem 2rem 0.4rem; background: var(--scene); display: grid; place-items: center; }
   .scene :global(svg) { width: min(100%, 13rem); }
   strong { font: 620 1.16rem/1.25 var(--heading); letter-spacing: -0.015em; overflow-wrap: anywhere; }
   .off strong { color: var(--muted); }

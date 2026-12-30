@@ -87,7 +87,7 @@
 <div class="screen">
   <div class="bar">
     <a class="icon-button" href="/device/{id}" aria-label="Back to {name}"><ArrowLeft /></a>
-    <strong>{name}</strong>
+    <h1>{name}</h1>
   </div>
   <div class="terminal" bind:this={element}></div>
   {#if ended}
@@ -108,6 +108,7 @@
   .screen { height: 100dvh; display: grid; grid-template-rows: auto minmax(0, 1fr) auto; background: #0f1715; color: #e8eeea; }
   .bar { display: flex; align-items: center; gap: 0.5rem; padding: 0.35rem 0.7rem; background: #17211e; }
   .bar .icon-button:hover { background: #2b3934; }
+  .bar h1 { font-size: 1.05rem; letter-spacing: 0; }
   .terminal { padding: 0.6rem 0 0.4rem 0.9rem; min-width: 0; overflow: hidden; }
   .ended { position: fixed; inset: auto 0 2.5rem; display: grid; justify-items: center; gap: 0.7rem; margin: auto; width: fit-content; padding: 1.1rem 1.6rem; border-radius: var(--round); background: #1f2b27; border: 1px solid #2b3934; }
   .keys { display: none; gap: 0.35rem; overflow-x: auto; padding: 0.45rem 0.6rem calc(0.45rem + env(safe-area-inset-bottom)); background: #17211e; }

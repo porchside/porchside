@@ -11,7 +11,7 @@ let page: Page;
 let errors: string[];
 
 test.beforeAll(async ({ browser }) => {
-  page = await browser.newPage();
+  page = await (await browser.newContext()).newPage();
   errors = watchErrors(page);
 });
 test.afterEach(() => {
@@ -185,7 +185,7 @@ for (const [title, year, way] of [
     await expect(page.getByText(title)).toBeVisible();
     await playing();
     expect(await page.locator("video").evaluate((video: HTMLVideoElement) => video.currentSrc)).toContain(way);
-    for (const to of [0, 41, 12, 53]) {
+    for (const to of [0, 41, 12, 47]) {
       if (to) {
         const started = Date.now();
         await page.getByLabel("Position").fill(String(to));

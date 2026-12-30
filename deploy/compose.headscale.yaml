@@ -50,7 +50,8 @@ services:
     environment:
       TS_AUTHKEY: file:/keys/join
       TS_AUTH_ONCE: "true"
-      TS_EXTRA_ARGS: --login-server=http://headscale:8080
+      # Porchside only connects to others, so it needs no firewall rules.
+      TS_EXTRA_ARGS: --login-server=http://headscale:8080 --netfilter-mode=off
       TS_STATE_DIR: /var/lib/tailscale
       TS_USERSPACE: "false"
       TS_ENABLE_HEALTH_CHECK: "true"

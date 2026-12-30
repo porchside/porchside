@@ -61,6 +61,8 @@ async function enter() {
   await field("Password").fill(env("OWNER_PASSWORD"));
   await button("Sign in").click();
   await shows("Garden shed");
+  // Until the browser has given up asking whether to save the password.
+  await page.waitForTimeout(15_000);
 }
 
 test("someone signs in and looks around", async () => {

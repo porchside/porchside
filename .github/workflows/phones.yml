@@ -90,7 +90,9 @@ jobs:
           for _ in $(seq 200); do [ "$(adb shell getprop sys.boot_completed 2> /dev/null | tr -d '\r')" = 1 ] && break; sleep 2; done
           adb shell getprop sys.boot_completed | grep 1
           adb reverse tcp:8080 tcp:8080
-          # So that Chrome doesn't begin with questions.
+          # So that Chrome and Android don't put questions and tips in front.
+          adb shell pm grant com.android.chrome android.permission.POST_NOTIFICATIONS
+          adb shell settings put secure immersive_mode_confirmations confirmed
           adb shell 'echo "_ --disable-fre --no-default-browser-check --no-first-run" > /data/local/tmp/chrome-command-line'
           adb shell am set-debug-app --persistent com.android.chrome
           adb shell dumpsys package com.android.chrome | grep versionName | head -1

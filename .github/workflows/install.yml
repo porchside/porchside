@@ -39,6 +39,28 @@ jobs:
           compression-level: 0
           retention-days: 1
 
+  # Until an image is published, everyone builds it from the source instead.
+  from-source:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - run: |
+          printf '2\n9000\n' | deploy/install.sh | sed 's/#setup=.*/#setup=(hidden)/'
+          curl -fsS http://localhost:9000/api/status
+          curl -fsS http://localhost:9000/ | grep '<title>Porchside'
+      - name: Running it again keeps the setup code and the port
+        run: |
+          code=$(grep ^PORCHSIDE_SETUP_CODE= deploy/.env)
+          printf '\n\n' | deploy/install.sh > /dev/null
+          [ "$code" = "$(grep ^PORCHSIDE_SETUP_CODE= deploy/.env)" ]
+          curl -fsS http://localhost:9000/api/status
+
   # Installs it with install.sh, the way a person would, and then uses it in Chrome.
   install:
     needs: image

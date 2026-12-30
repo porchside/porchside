@@ -12,7 +12,7 @@
 
   const all = $derived([
     ...transfers.uploads.map((item) => ({ ...item, key: `u${item.id}`, from: "this browser", cancel: item.cancel })),
-    ...transfers.copies.map((item) => ({ ...item, key: `c${item.id}`, cancel: () => void api("DELETE", `/copies/${item.id}`) })),
+    ...transfers.copies.map((item) => ({ ...item, key: `c${item.id}`, note: "", cancel: () => void api("DELETE", `/copies/${item.id}`) })),
   ]);
   const active = $derived(all.filter((item) => item.stage === "running" || item.stage === "waiting"));
   const total = $derived(active.reduce((sum, item) => sum + item.total, 0));
@@ -43,7 +43,7 @@
               <progress max={item.total || 1} value={item.copied}></progress>
               <span class="muted small">{size(item.copied)} of {size(item.total)}</span>
             {:else}
-              <span class={["small", { bad: item.stage === "failed" }]}>{item.error ?? words[item.stage]}</span>
+              <span class={["small", { bad: item.stage === "failed" }]}>{item.error ?? ((item.stage === "done" && item.note) || words[item.stage])}</span>
             {/if}
           </div>
           {#if item.stage === "running" || item.stage === "waiting"}

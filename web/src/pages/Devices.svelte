@@ -8,7 +8,8 @@
   import { api, message, type Device, type Library } from "../lib/api";
   import { systems } from "../lib/format";
   import { session, toast } from "../lib/session.svelte";
-  import { droppedFiles, uploadToDevice } from "../lib/transfers.svelte";
+  import { dropped } from "../lib/parcels";
+  import { uploadToDevice } from "../lib/transfers.svelte";
   import AddDevice from "../parts/AddDevice.svelte";
   import DeviceArt, { usual } from "../parts/DeviceArt.svelte";
   import Dialog from "../parts/Dialog.svelte";
@@ -42,11 +43,12 @@
   const movies = (device: Device) => libraries.some((library) => library.device_id === device.id);
   const canSend = (device: Device) => device.online && device.access.files === "write";
 
-  function drop(event: DragEvent, device: Device) {
+  async function drop(event: DragEvent, device: Device) {
     event.preventDefault();
     over = 0;
-    if (canSend(device)) void uploadToDevice(device, droppedFiles(event));
-    else toast(device.online ? `You can't send files to ${device.name}.` : `${device.name} is off.`, true);
+    if (canSend(device)) {
+      await dropped(event).then((parcels) => uploadToDevice(device, parcels), () => toast("That couldn't be read.", true));
+    } else toast(device.online ? `You can't send files to ${device.name}.` : `${device.name} is off.`, true);
   }
 </script>
 

@@ -220,6 +220,16 @@ jobs:
         env:
           PORCHSIDE_ADDRESS: ${{ matrix.kind == 'headscale' && 'https://home.porchside.test' || 'http://localhost:8080' }}
 
+      - name: A folder with a file that is too large for old ZIP programs
+        if: matrix.kind == 'standalone'
+        run: |
+          sudo -u "$HOST_USER" sh -c 'cd && mkdir large && truncate -s 4500M large/film.bin && echo end >> large/film.bin && echo after > large/note.txt'
+          e2e/keeps.sh remember > /dev/null
+          time curl -fsS -b "$RUNNER_TEMP/keeps/owner" -o large.zip "http://localhost:8080/api/devices/1/archive?folder=/home/$HOST_USER&names=large"
+          unzip -t large.zip & python3 -m zipfile -t large.zip
+          wait $!
+          unzip -p large.zip large/note.txt | grep -x after
+          rm large.zip && sudo rm -r "/home/$HOST_USER/large"
       - name: Films play in every browser
         if: matrix.kind == 'standalone'
         working-directory: e2e

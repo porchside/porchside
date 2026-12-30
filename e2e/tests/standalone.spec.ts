@@ -1,3 +1,7 @@
+import { execFileSync } from "node:child_process";
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { devices as phones, expect, test, type Browser, type Page } from "@playwright/test";
 import * as film from "./film";
 import { createOwner, env, findings, look, signIn, signInToDevice, watchErrors } from "./helpers";
@@ -58,7 +62,7 @@ test("files can be sent, opened, renamed, copied and deleted", async () => {
   await page.getByRole("button", { name: "Letters & more", exact: true }).click();
   await expect(page.getByText("This folder is empty")).toBeVisible();
 
-  await page.locator("input[type=file]").setInputFiles([
+  await page.locator("input[type=file][multiple]").setInputFiles([
     { name: "hello wörld.txt", mimeType: "text/plain", buffer: Buffer.from("Hello from the browser") },
     { name: "big.bin", mimeType: "application/octet-stream", buffer: Buffer.alloc(8_000_000, 7) },
   ]);
@@ -92,7 +96,40 @@ test("files can be sent, opened, renamed, copied and deleted", async () => {
   await expect(page.getByRole("button", { name: /^big\.bin/ })).toHaveCount(0);
 });
 
-test("a file dropped on a device goes there", async () => {
+test("whole folders can be sent and downloaded", async () => {
+  const folder = join(mkdtempSync(join(tmpdir(), "holiday-")), "Holiday");
+  mkdirSync(join(folder, "Beach", "Evening"), { recursive: true });
+  for (let number = 0; number < 30; number++) writeFileSync(join(folder, "Beach", `photo ${number}.txt`), `photo ${number}`);
+  writeFileSync(join(folder, "Beach", "Evening", "été.txt"), "warm");
+  writeFileSync(join(folder, "empty.txt"), "");
+
+  await page.goto("/");
+  await card("Studio").getByRole("link", { name: "Files" }).click();
+  await page.getByRole("button", { name: "Letters & more", exact: true }).click();
+  await expect(page.getByRole("button", { name: /^letter\.txt/ })).toBeVisible();
+  const transfers = page.getByLabel("Transfers");
+  const choose = () => page.locator("input[type=file][webkitdirectory]").setInputFiles(folder);
+  await choose();
+  await expect(transfers.getByRole("listitem").first()).toContainText(/Holiday[^]*Done\s*$/);
+  // The second time only sends what isn't there yet.
+  writeFileSync(join(folder, "new.txt"), "new");
+  await choose();
+  await expect(transfers.getByRole("listitem").first()).toContainText("Done, 32 files were already there");
+  await look(page, "07-folder-sent");
+  await page.getByRole("button", { name: "Hide transfers" }).click();
+
+  await page.getByRole("button", { name: "Select Holiday" }).click();
+  await page.getByRole("button", { name: "Select letter.txt" }).click();
+  const [download] = await Promise.all([page.waitForEvent("download"), page.getByRole("button", { name: "Download" }).click()]);
+  expect(download.suggestedFilename()).toBe("Letters & more.zip");
+  const out = mkdtempSync(join(tmpdir(), "download-"));
+  execFileSync("unzip", ["-q", await download.path(), "-d", out]);
+  execFileSync("diff", ["-r", folder, join(out, "Holiday")]);
+  expect(readFileSync(join(out, "letter.txt"), "utf8")).toBe("Hello from the browser");
+  await page.getByRole("button", { name: "Clear selection" }).click();
+});
+
+test("a file and a folder dropped on a device go there", async () => {
   await page.goto("/");
   const files = await page.evaluateHandle(() => {
     const transfer = new DataTransfer();
@@ -108,6 +145,29 @@ test("a file dropped on a device goes there", async () => {
   await page.getByRole("button", { name: "Hide transfers" }).click();
   await card("Attic server").getByRole("link", { name: "Files" }).click();
   await expect(page.getByRole("button", { name: /^dropped\.txt/ })).toBeVisible();
+
+  // A browser only gives a real folder to a real person, so this one is made up.
+  await page.evaluate(() => {
+    const file = (name: string) => ({ name, isDirectory: false, file: (found: (file: File) => void) => found(new File([name], name)) });
+    const directory = (name: string, parts: object[][]) => ({
+      name,
+      isDirectory: true,
+      createReader: () => ({ readEntries: (found: (part: object[]) => void) => found(parts.shift() ?? []) }),
+    });
+    const entry = directory("Garden", [[file("rose.txt")], [directory("Shed", [[file("rake.txt")]])]]);
+    const event = new DragEvent("drop", { bubbles: true, cancelable: true });
+    const items = [{ kind: "file", webkitGetAsEntry: () => entry, getAsFile: () => null }];
+    Object.defineProperty(event, "dataTransfer", { value: { items } });
+    window.dispatchEvent(event);
+  });
+  await expect(page.getByLabel("Transfers").getByRole("listitem").first()).toContainText(/Garden[^]*Done\s*$/);
+  await page.getByRole("button", { name: "Hide transfers" }).click();
+  await page.getByRole("button", { name: "Garden", exact: true }).click();
+  await expect(page.getByRole("button", { name: /^rose\.txt/ })).toBeVisible();
+  await page.getByRole("button", { name: "Shed", exact: true }).click();
+  await expect(page.getByRole("button", { name: /^rake\.txt/ })).toBeVisible();
+  await page.goBack();
+  await page.goBack();
   await expect(page.getByRole("button", { name: /^big\.bin/ })).toBeVisible();
 });
 

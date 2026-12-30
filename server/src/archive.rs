@@ -406,7 +406,8 @@ impl Zip {
 
     async fn finish(&mut self) -> Result<(), SshError> {
         let start = self.position;
-        self.send(std::mem::take(&mut self.list.0)).await?;
+        let list = std::mem::take(&mut self.list);
+        self.send(list.0).await?;
         let end = self.position;
         let (size, count) = (end - start, self.count as u64);
         let mut last = Fields::default();
@@ -455,7 +456,7 @@ fn day_and_time(seconds: u32) -> (u16, u16) {
     }
     let (hour, minute, second) = (seconds / 3600 % 24, seconds / 60 % 60, seconds % 60);
     let date = (year - 1980) << 9 | month << 5 | day;
-    let time = hour << 11 | minute << 5 | second / 2;
+    let time = hour << 11 | minute << 5 | (second / 2);
     (date as u16, time as u16)
 }
 

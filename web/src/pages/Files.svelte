@@ -3,6 +3,7 @@
   import Check from "@lucide/svelte/icons/check";
   import Download from "@lucide/svelte/icons/download";
   import FolderPlus from "@lucide/svelte/icons/folder-plus";
+  import FolderUp from "@lucide/svelte/icons/folder-up";
   import LayoutGrid from "@lucide/svelte/icons/layout-grid";
   import List from "@lucide/svelte/icons/list";
   import Pencil from "@lucide/svelte/icons/pencil";
@@ -12,13 +13,17 @@
   import X from "@lucide/svelte/icons/x";
   import { api, message, query, type Device, type Entry, type Listing } from "../lib/api";
   import { date, join, kindOf, nameOf, size } from "../lib/format";
+  import { chosen as parcelsOf, dropped, type Parcel } from "../lib/parcels";
   import { go, route } from "../lib/router.svelte";
   import { toast } from "../lib/session.svelte";
-  import { copy, droppedFiles, upload } from "../lib/transfers.svelte";
+  import { copy, upload } from "../lib/transfers.svelte";
   import Confirm from "../parts/Confirm.svelte";
   import Dialog from "../parts/Dialog.svelte";
   import FileIcon from "../parts/FileIcon.svelte";
   import FolderPicker from "../parts/FolderPicker.svelte";
+
+  /** Porchside doesn't take addresses that are any longer. */
+  const LONGEST_ADDRESS = 60_000;
 
   let { id }: { id: number } = $props();
   let devices = $state<Device[]>([]);
@@ -37,6 +42,7 @@
   let to = $state(0);
   let toFolder = $state("");
   let picker = $state<HTMLInputElement | null>(null);
+  let folderPicker = $state<HTMLInputElement | null>(null);
 
   const device = $derived(devices.find((item) => item.id === id));
   const wanted = $derived(route.query.get("path") ?? "");
@@ -94,16 +100,15 @@
     chosen = chosen.includes(entry.name) ? chosen.filter((name) => name !== entry.name) : [...chosen, entry.name];
   }
 
+  /** One file as it is, and anything else as one ZIP file. */
   function save(entries: Entry[]) {
-    entries.forEach((entry, index) => {
-      // Browsers skip downloads that all start at the same moment.
-      setTimeout(() => {
-        const link = document.createElement("a");
-        link.href = url(full(entry));
-        link.download = entry.name;
-        link.click();
-      }, index * 400);
-    });
+    const names = entries.map((entry) => entry.name).join("/");
+    const link = document.createElement("a");
+    const single = entries.length === 1 && !entries[0].folder;
+    link.href = single ? url(full(entries[0])) : `/api/devices/${id}/archive?${query({ folder: listing!.path, names })}`;
+    if (link.href.length > LONGEST_ADDRESS) return toast("That's too many at once. Download the folder they're in instead.", true);
+    link.download = single ? entries[0].name : "";
+    link.click();
   }
 
   function start(which: typeof dialog) {
@@ -131,10 +136,18 @@
     busy = false;
   }
 
-  function drop(event: DragEvent) {
+  const sendHere = (parcels: Parcel[]) => upload(device!, listing!.path, parcels, refresh);
+
+  function sendPicked(event: Event & { currentTarget: HTMLInputElement }) {
+    sendHere(parcelsOf([...(event.currentTarget.files ?? [])]));
+    // So that the same files can be chosen again.
+    event.currentTarget.value = "";
+  }
+
+  async function drop(event: DragEvent) {
     event.preventDefault();
     dragging = false;
-    if (listing?.writable && device) upload(device, listing.path, droppedFiles(event), refresh);
+    if (listing?.writable && device) await dropped(event).then(sendHere, () => toast("That couldn't be read.", true));
     else toast("You can't send files here.", true);
   }
 </script>
@@ -165,9 +178,10 @@
     </div>
     {#if listing?.writable}
       <button class="button" onclick={() => start("folder")}><FolderPlus /> New folder</button>
+      <button class="button" onclick={() => folderPicker?.click()}><FolderUp /> Send a folder</button>
       <button class="button main" onclick={() => picker?.click()}><Upload /> Send files here</button>
-      <input class="sr" type="file" multiple bind:this={picker} tabindex="-1" aria-hidden="true"
-        onchange={({ currentTarget: input }) => { upload(device!, listing!.path, [...(input.files ?? [])], refresh); input.value = ""; }} />
+      <input class="sr" type="file" multiple bind:this={picker} tabindex="-1" aria-hidden="true" onchange={sendPicked} />
+      <input class="sr" type="file" webkitdirectory bind:this={folderPicker} tabindex="-1" aria-hidden="true" onchange={sendPicked} />
     {/if}
   </div>
 </div>
@@ -197,7 +211,7 @@
       <li class="nothing">
         <div class="empty">
           <h2>This folder is empty</h2>
-          {#if listing.writable}<p>Drop files here, or choose “Send files here”.</p>{/if}
+          {#if listing.writable}<p>Drop files or folders here, or choose “Send files here”.</p>{/if}
         </div>
       </li>
     {/each}
@@ -208,8 +222,7 @@
   <div class="bar" role="toolbar" aria-label="Selected files">
     <button class="icon-button" aria-label="Clear selection" onclick={() => (chosen = [])}><X /></button>
     <strong>{picked.length} selected</strong>
-    <button class="button quiet" disabled={picked.some((entry) => entry.folder)} title={picked.some((entry) => entry.folder) ? "Folders can't be downloaded yet" : ""}
-      onclick={() => save(picked)}><Download /> <span>Download</span></button>
+    <button class="button quiet" onclick={() => save(picked)}><Download /> <span>Download</span></button>
     <button class="button quiet" onclick={() => { to = 0; start("send"); }}><Send /> <span>Send to a device</span></button>
     {#if listing?.writable}
       {#if picked.length === 1}<button class="button quiet" onclick={() => start("rename")}><Pencil /> <span>Rename</span></button>{/if}

@@ -66,6 +66,7 @@ export class Converted {
   /** To call whenever the player skips. */
   skipped() {
     if (!this.covers(this.video.currentTime)) void this.load(this.video.currentTime);
+    else this.reach();
   }
 
   /** Whether a moment is loaded, or will be very soon. */
@@ -138,11 +139,19 @@ export class Converted {
       }
     }
     await this.settled(buffer, signal);
-    // The first picture comes a fraction late, and some browsers would wait
-    // forever for what is missing before it.
+    this.reach();
+  }
+
+  /**
+   * Skips to the first picture. It comes a fraction late, and some browsers
+   * would wait forever for what is missing before it.
+   */
+  private reach() {
     const { buffered, currentTime } = this.video;
-    const first = buffered.length ? buffered.start(0) : 0;
-    if (first > currentTime && first - currentTime < 0.5) this.video.currentTime = first;
+    const first = this.fresh && buffered.length ? buffered.start(0) : 0;
+    // Browsers round the clock. Exactly the first picture could end up just
+    // before it, and this would skip again with every piece that arrives.
+    if (first > currentTime && first - currentTime < 0.5) this.video.currentTime = first + 0.001;
   }
 
   private enough() {

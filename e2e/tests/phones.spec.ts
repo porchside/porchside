@@ -51,9 +51,9 @@ async function look(name: string) {
 /** Goes to the start page, and signs in if that is needed. */
 async function enter() {
   await page.goto(home);
-  await shows("Porchside");
-  await page.waitForTimeout(1000);
-  if (!(await page.evaluate(() => document.body.innerText.includes("Welcome back")))) return;
+  const text = () => page.evaluate(() => document.body.innerText);
+  await expect.poll(text, { timeout: 30_000 }).toMatch(/Welcome back|Garden shed/);
+  if ((await text()).includes("Garden shed")) return;
   await page.locator("h1").click();
   await page.waitForTimeout(1000);
   await look("sign-in");

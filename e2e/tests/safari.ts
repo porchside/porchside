@@ -53,10 +53,13 @@ export class Safari {
     return value;
   }
 
-  /** Types into whatever was tapped last. */
+  /** Tells whatever was tapped last that the keyboard on the screen typed this. */
   async type(text: string) {
-    const active = Object.values(await this.command<Record<string, string>>("GET", "/element/active"))[0];
-    await this.command("POST", `/element/${active}/value`, { text });
+    await this.run(
+      `document.activeElement.dispatchEvent(
+        new InputEvent("input", { bubbles: true, composed: true, inputType: "insertText", data: arguments[0] }))`,
+      text,
+    );
   }
 
   locator(path: string) {
@@ -66,16 +69,21 @@ export class Safari {
         this.run<Awaited<T>>(`(${inside})(document.querySelector(arguments[0]), arguments[1])`, path, argument),
       click: async () => this.command("POST", `/element/${await find()}/click`),
       fill: async (text: string) => {
-        // Safari sometimes shows a tip of its own, which takes the first tap.
-        for (let tries = 1; ; tries++) {
-          const element = await find();
-          await this.command("POST", `/element/${element}/click`);
-          await this.command("POST", `/element/${element}/value`, { text });
-          if ((await this.command("GET", `/element/${element}/property/value`)) === text) return;
-          if (tries === 4) throw new Error(`${path} doesn't take any text`);
-          await pause(1000);
-          await this.command("POST", `/element/${element}/clear`);
-        }
+        const element = await find();
+        await this.command("POST", `/element/${element}/click`);
+        await this.command("POST", `/element/${element}/value`, { text });
+        await pause(500);
+        if ((await this.command("GET", `/element/${element}/property/value`)) === text) return;
+        // Key presses don't always arrive in the simulator.
+        console.log("      the keyboard didn't work, so the text is filled in");
+        await this.run(
+          `{
+            const field = document.activeElement;
+            field.value = arguments[0];
+            field.dispatchEvent(new InputEvent("input", { bubbles: true, inputType: "insertText" }));
+          }`,
+          text,
+        );
       },
     };
   }

@@ -85,7 +85,7 @@ test("the terminal fits above the keyboard", async () => {
   await expect.poll(rows, { timeout: 30_000 }).toMatch(/[$%#]/);
   await page.locator(".xterm").click();
   await page.waitForTimeout(1500);
-  if (isPhone) await (page as unknown as Safari).type("seq 3 5\n");
+  if (isPhone) await (page as unknown as Safari).type("seq 3 5\r");
   else execFileSync("adb", ["shell", "input text seq%s3%s5; input keyevent 66"]);
   await expect.poll(rows, { timeout: 20_000 }).toMatch(/^\s*4\s*$/m);
   await look("terminal");

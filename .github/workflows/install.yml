@@ -236,6 +236,9 @@ jobs:
           sed 's/#setup=.*/#setup=(hidden)/' install.log
           grep -q "no certificate yet" install.log && exit 1
           grep -q "https://$NAME/#setup=" install.log
+      - name: Who uses the ports
+        if: failure()
+        run: sudo ss -anptu '( sport = :80 or sport = :443 )'; docker version; docker ps -a
       - name: The certificate is right
         run: |
           cat > certificate.sh <<'END'

@@ -87,7 +87,9 @@ mv "$new" .env
 
 say ""
 say "Starting. The first time takes a few minutes."
-docker compose up -d --wait || stop "Something didn't start. To see why, run: docker compose logs"
+docker compose up -d --wait || stop "Something didn't start. If it says above that an address is already in use,
+another program on this computer uses that port. Otherwise, to see why, run:
+docker compose logs"
 
 if [ "$choice" = 1 ]; then
   say "Checking that $address works. Getting a certificate can take a minute."

@@ -58,9 +58,7 @@ const MAX_PART: f64 = 300.0;
 const EARLIER: f64 = 10.0;
 /// Subtitles that are text. Those on discs are pictures, which browsers can't
 /// show and which nobody could read out.
-const TEXT_KINDS: [&str; 7] = [
-    "subrip", "srt", "ass", "ssa", "mov_text", "webvtt", "text",
-];
+const TEXT_KINDS: [&str; 7] = ["subrip", "srt", "ass", "ssa", "mov_text", "webvtt", "text"];
 /// The only kinds of file ffmpeg may open. Others, such as playlists, could
 /// make it fetch things from addresses that are written inside the file.
 const KINDS: &str = "matroska,webm,mov,mp4,avi,mpegts,mpeg,mpegvideo,asf,flv,ogg";
@@ -449,7 +447,9 @@ pub async fn texts(
         .map_err(ApiError::internal)?;
     // It is stopped on purpose where there is nothing for a long time.
     if !status.success() && text.is_empty() {
-        return Err(ApiError::bad("The subtitles in this file couldn't be read."));
+        return Err(ApiError::bad(
+            "The subtitles in this file couldn't be read.",
+        ));
     }
     let lines: Vec<Value> = subtitles::read(&String::from_utf8_lossy(&text))
         .into_iter()

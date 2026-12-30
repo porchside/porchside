@@ -77,6 +77,7 @@
 
   onMount(() => {
     void prepare();
+    video.textTracks.addEventListener("addtrack", () => setTimeout(showChosen));
     const saving = setInterval(() => !paused && save(), 10_000);
     return () => {
       clearInterval(saving);
@@ -149,7 +150,6 @@
   }
 
   function loaded() {
-    onlyOurs();
     if (way === "direct" && Number.isFinite(video.duration)) length = video.duration;
     video.volume = volume;
     // This goes there by itself, once that part has arrived.
@@ -256,15 +256,22 @@
   }
   const controls = $derived(awake || paused || menu || !!problem);
 
-  function show(element: HTMLTrackElement) {
-    element.track.mode = "showing";
+  /**
+   * Shows what was chosen and nothing else. Browsers have ideas of their own:
+   * Safari picks from what is inside the file, and Firefox goes on with
+   * subtitles that were taken away.
+   */
+  function showChosen() {
+    const chosen = text > 0 ? video.querySelector("track")?.track : text < 0 ? insideTrack : null;
+    for (const track of video.textTracks) {
+      const mode = track === chosen ? "showing" : "disabled";
+      if (track.mode !== mode) track.mode = mode;
+    }
   }
-
-  /** Safari also shows some of the subtitles inside a file by itself, which would be twice then. */
-  function onlyOurs() {
-    const ours = [insideTrack, video.querySelector("track")?.track];
-    for (const track of video.textTracks) if (!ours.includes(track)) track.mode = "disabled";
-  }
+  $effect(() => {
+    void subtitles;
+    showChosen();
+  });
 
   /** Puts the words right above the controls, which would cover them otherwise. */
   function place() {
@@ -326,12 +333,11 @@
     ondblclick={toggleFull} onloadedmetadata={loaded} onplay={() => (paused = false)}
     onpause={() => { paused = true; save(); }}
     ontimeupdate={() => { if (!goTo) time = video.currentTime; inside?.follow(time); }} onseeking={skipped}
-    onwaiting={() => (waiting = true)} onplaying={() => (waiting = false)} oncanplay={() => (waiting = false)}
+    onwaiting={() => (waiting = true)} onplaying={() => { waiting = false; showChosen(); }} oncanplay={() => (waiting = false)}
     onerror={failed} onended={ended}
   >
     {#if subtitles}
-      <!-- Safari doesn't always show a track just because it is the default one. -->
-      {#key subtitles}<track kind="subtitles" label="Subtitles" src={subtitles} onload={place} {@attach show} />{/key}
+      {#key subtitles}<track kind="subtitles" label="Subtitles" src={subtitles} onload={place} />{/key}
     {/if}
   </video>
 

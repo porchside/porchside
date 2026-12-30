@@ -125,6 +125,97 @@ jobs:
       - if: always()
         run: docker logs --tail 60 porchside-porchside-1 2>&1 | sed 's/#setup=.*/#setup=(hidden)/'
 
+  # Gets a certificate for a DuckDNS name, and renews it.
+  certificate:
+    needs: image
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        shell: bash
+    env:
+      NAME: porchtest.duckdns.org
+      TRUSTED: ${{ github.workspace }}/trusted.pem
+      COMPOSE_FILE: compose.headscale.yaml:../e2e/compose.certificate.yaml
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v8
+        with:
+          name: image
+      - run: zstd -dc porchside.tar.zst | docker load
+      - name: Start what stands in for Let's Encrypt and DuckDNS
+        working-directory: deploy
+        run: |
+          token=$(openssl rand -hex 16)
+          echo "::add-mask::$token"
+          echo "TOKEN=$token" >> "$GITHUB_ENV"
+          DOMAIN=$NAME docker compose up -d pebble duckdns-server
+          DOMAIN=$NAME docker compose cp pebble:/test/certs/pebble.minica.pem own.pem
+          curl -fsSk --retry 10 --retry-all-errors --retry-delay 1 https://localhost:15000/roots/0 -o issued.pem
+          cat /etc/ssl/certs/ca-certificates.crt own.pem issued.pem > "$TRUSTED"
+          chmod 644 "$TRUSTED"
+      - name: Install with a DuckDNS name
+        run: |
+          {
+            echo 'CADDY_TLS="tls {\n    ca https://pebble:14000/dir\n  }"'
+            echo "DUCKDNS_URL=http://duckdns-server"
+            echo "RELAY_LIST="
+          } > deploy/.env
+          printf '1\n%s\n%s\n' "$NAME" "$TOKEN" | deploy/install.sh > install.log
+          sed 's/#setup=.*/#setup=(hidden)/' install.log
+          grep -q "no certificate yet" install.log && exit 1
+          grep -q "https://$NAME/#setup=" install.log
+      - name: The certificate is right
+        run: |
+          cat > certificate.sh <<'END'
+          openssl s_client -connect localhost:443 -servername "$NAME" < /dev/null 2> /dev/null | openssl x509 -noout -serial -issuer -dates
+          END
+          bash certificate.sh | tee first
+          grep Pebble first
+          curl -fsS --cacert "$TRUSTED" --resolve "$NAME:443:127.0.0.1" -D headers "https://$NAME/api/status"
+          grep -i '^strict-transport-security: max-age=31536000' headers
+          curl -sSI --resolve "$NAME:80:127.0.0.1" "http://$NAME/" | tee headers
+          grep -i "^location: https://$NAME/" headers
+      - name: DuckDNS is told about this computer
+        working-directory: deploy
+        run: |
+          docker compose logs duckdns | grep "porchtest points here"
+          docker compose logs duckdns-server | grep "domains=porchtest" | grep -qF "token=$TOKEN"
+          DUCKDNS_ANSWER=KO docker compose up -d duckdns-server
+          docker compose restart duckdns
+          for _ in $(seq 20); do docker compose logs duckdns | grep "doesn't accept" && break; sleep 1; done
+          docker compose logs duckdns | grep -q "doesn't accept"
+      - name: The certificate is kept, and replaced in time
+        run: |
+          cd deploy
+          docker compose rm -sf caddy
+          docker compose up -d --wait
+          cd ..
+          # Asking for new ones too often would run into Let's Encrypt's limits.
+          until bash certificate.sh > second; do sleep 1; done
+          cmp first second
+          began=$(date -d "$(sed -n 's/notBefore=//p' first)" +%s)
+          sleep $((began + 340 - $(date +%s)))
+          cd deploy && docker compose restart caddy && cd ..
+          for _ in $(seq 60); do
+            bash certificate.sh > third && ! cmp -s first third && break
+            sleep 2
+          done
+          cat third
+          grep Pebble third
+          cmp -s first third && exit 1
+          curl -fsS --cacert "$TRUSTED" --resolve "$NAME:443:127.0.0.1" "https://$NAME/api/status"
+      - name: What the containers said
+        if: always()
+        run: |
+          for name in $(docker ps -a --format '{{.Names}}'); do
+            echo "::group::$name"
+            docker logs --tail 80 "$name" 2>&1 | sed 's/#setup=.*/#setup=(hidden)/'
+            echo "::endgroup::"
+          done
+
   # Installs it with install.sh, the way a person would, and then uses it in Chrome.
   install:
     needs: image

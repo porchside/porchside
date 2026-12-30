@@ -73,6 +73,7 @@ for (const title of ["Paper Lanterns", "Night Garden"]) {
     /** How far the subtitle is from the picture, in seconds. */
     const check = async (words: string, late = 0) => {
       await expect.poll(() => film.subtitle(page), { timeout: 20_000 }).toContain(words);
+      await page.waitForTimeout(500);
       await page.locator("video").evaluate((video: HTMLVideoElement) => video.pause());
       await page.waitForTimeout(250);
       const [real, text] = [await film.moment(page), await film.subtitle(page)];
@@ -82,7 +83,7 @@ for (const title of ["Paper Lanterns", "Night Garden"]) {
       await page.keyboard.press("k");
       await film.playing(page);
     };
-    const choose = async (name: string) => {
+    const choose = async (name: string | RegExp) => {
       const menu = page.getByRole("button", { name: "Subtitles and sound" });
       await menu.click();
       await page.getByRole("button", { name, exact: true }).click();
@@ -100,7 +101,8 @@ for (const title of ["Paper Lanterns", "Night Garden"]) {
     for (let step = 0; step < 4; step++) await page.getByRole("button", { name: "Show subtitles later" }).click();
     await page.getByRole("button", { name: "Subtitles and sound" }).click();
     await check("Im Film", 1);
-    await choose("English (Full)");
+    // Only some kinds of file can say more about it, as in "English (Full)".
+    await choose(/^English/);
     await check("In the film", 1);
     await choose("Off");
     await page.waitForTimeout(500);

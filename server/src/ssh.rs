@@ -74,12 +74,10 @@ async fn open(
     target: &Target,
     expected: Option<String>,
 ) -> (Result<client::Handle<HostKeyCheck>, SshError>, Option<String>) {
-    let config = client::Config {
-        window_size: WINDOW_SIZE,
-        nodelay: true,
-        keepalive_interval: Some(Duration::from_secs(20)),
-        ..Default::default()
-    };
+    let mut config = client::Config::default();
+    config.window_size = WINDOW_SIZE;
+    config.nodelay = true;
+    config.keepalive_interval = Some(Duration::from_secs(20));
     let seen = Arc::new(Mutex::new(None));
     let check = HostKeyCheck {
         expected,

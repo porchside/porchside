@@ -1,0 +1,15 @@
+[package]
+name = "porchside"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+russh = "0.67.1"
+russh-sftp = "4.0.0"
+thiserror = "2"
+tokio = { version = "1", features = ["io-util", "macros", "net", "rt-multi-thread", "sync", "time"] }
+
+[dev-dependencies]
+anyhow = "1"

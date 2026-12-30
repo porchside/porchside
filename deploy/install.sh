@@ -47,7 +47,7 @@ case "$choice" in
   say "If you don't have one, make a free one at https://www.duckdns.org"
   domain=$(ask "Name" "$(saved DOMAIN)")
   domain=$(printf '%s' "$domain" | sed -e 's|^https*://||' -e 's|/.*$||' | tr 'A-Z' 'a-z')
-  printf '%s' "$domain" | grep -qE '^[a-z0-9-]+(\.[a-z0-9-]+)+$' || stop "“$domain” doesn't look like a name such as home.example.com."
+  printf '%s' "$domain" | grep -qE '^[a-z0-9-]+(\.[a-z0-9-]+)+$' || stop "“${domain}” doesn't look like a name such as home.example.com."
   {
     echo "COMPOSE_FILE=compose.headscale.yaml"
     echo "DOMAIN=$domain"
@@ -83,7 +83,7 @@ mv "$new" .env
 
 say ""
 say "Starting. The first time takes a few minutes."
-docker compose up -d --build --wait || stop "Something didn't start. To see why, run: docker compose logs"
+docker compose up -d --wait || stop "Something didn't start. To see why, run: docker compose logs"
 
 if [ "$choice" = 1 ]; then
   say "Checking that $address works. Getting a certificate can take a minute."

@@ -92,7 +92,10 @@ async fn a_device_that_asks_questions() {
     let session = Session::connect(&target, &right, &fingerprint)
         .await
         .unwrap();
-    assert_eq!(session.run("echo hello").await.unwrap().text.trim(), "hello");
+    assert_eq!(
+        session.run("echo hello").await.unwrap().text.trim(),
+        "hello"
+    );
     let wrong = Credential::Password("not the password".into());
     let result = Session::connect(&target, &wrong, &fingerprint).await;
     assert!(matches!(result, Err(SshError::AuthRejected)));

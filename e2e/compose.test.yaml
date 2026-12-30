@@ -1,0 +1,16 @@
+# Added to compose.headscale.yaml in the tests. A made-up name can't get a real
+# certificate, so Caddy makes its own and Porchside's network trusts it.
+services:
+  tailscale:
+    environment:
+      SSL_CERT_FILE: /caddy/caddy/pki/authorities/local/root.crt
+    volumes:
+      - caddy:/caddy:ro
+    depends_on:
+      caddy:
+        condition: service_healthy
+  caddy:
+    healthcheck:
+      test: [CMD, test, -s, /data/caddy/pki/authorities/local/root.crt]
+      interval: 1s
+      retries: 60

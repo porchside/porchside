@@ -254,10 +254,7 @@ impl Pool {
         self.online.lock().expect("device pool").remove(&id);
     }
 
-    pub async fn check_online(
-        &self,
-        devices: impl Iterator<Item = &Device>,
-    ) -> HashMap<i64, bool> {
+    pub async fn check_online(&self, devices: impl Iterator<Item = &Device>) -> HashMap<i64, bool> {
         let mut result = HashMap::new();
         let mut checks = JoinSet::new();
         for device in devices {
@@ -295,7 +292,10 @@ pub async fn list(State(app): State<App>, user: User) -> ApiResult<Json<Vec<Valu
 /// The devices a person can use, with whether each is online.
 pub async fn cards(app: &App, user: &User) -> ApiResult<Vec<Value>> {
     let devices = visible(app, user)?;
-    let online = app.pool.check_online(devices.iter().map(|(device, _)| device)).await;
+    let online = app
+        .pool
+        .check_online(devices.iter().map(|(device, _)| device))
+        .await;
     Ok(devices
         .into_iter()
         .map(|(device, access)| {

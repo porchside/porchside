@@ -30,7 +30,9 @@ jobs:
         run: |
           cargo fmt --all
           cargo metadata --format-version 1 > /dev/null
-          (cd web && npm install --package-lock-only --ignore-scripts --no-audit --no-fund)
+          for folder in web e2e; do
+            (cd $folder && npm install --package-lock-only --ignore-scripts --no-audit --no-fund)
+          done
           git add -AN && git diff > tidy.patch
       - uses: actions/upload-artifact@v7
         with:
@@ -58,3 +60,4 @@ jobs:
       - run: npm install --no-audit --no-fund
       - run: npm run check
       - run: npm run build
+        if: ${{ !cancelled() }}

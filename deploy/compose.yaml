@@ -1,7 +1,7 @@
 # Porchside on its own. Use this if your devices are on your home network, or
 # if this computer is already on a Headscale or Tailscale network.
 #
-#   docker compose up -d --build
+#   docker compose up -d
 #   docker compose logs porchside     # shows the link to finish setting up
 #
 # Every setting below can go in a file called .env next to this one.

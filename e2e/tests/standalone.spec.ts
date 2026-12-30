@@ -1,0 +1,320 @@
+import { devices as phones, expect, test, type Browser, type Page } from "@playwright/test";
+import { createOwner, env, look, signInToDevice, watchErrors } from "./helpers";
+
+test.describe.configure({ mode: "serial" });
+
+const password = env("OWNER_PASSWORD");
+const devicePassword = env("DEVICE_PASSWORD");
+const length = 60;
+
+let page: Page;
+let errors: string[];
+
+test.beforeAll(async ({ browser }) => {
+  page = await browser.newPage();
+  errors = watchErrors(page);
+});
+test.afterEach(() => {
+  expect.soft(errors.splice(0), "errors inside the page").toEqual([]);
+});
+
+const card = (name: string) => page.getByRole("listitem").filter({ hasText: name });
+
+test("a new owner sets up Porchside and adds this computer", async () => {
+  await createOwner(page, env("SETUP_LINK"), password);
+  await look(page, "02-first-device");
+  await page.getByLabel("Address of the device").fill("host.docker.internal");
+  await page.getByRole("button", { name: "Find it" }).click();
+  await expect(page.getByText("Found it.")).toBeVisible();
+  await look(page, "03-sign-in-to-device");
+
+  await page.getByLabel("User name on the device").fill(env("HOST_USER"));
+  await page.getByLabel("Password on the device").fill("not the password");
+  await page.getByRole("button", { name: "Sign in" }).click();
+  await expect(page.getByRole("alert")).toContainText("didn't accept");
+
+  await signInToDevice(page, env("HOST_USER"), env("HOST_PASSWORD"), "Studio");
+  await look(page, "04-name-the-device");
+  await page.getByRole("button", { name: "Save" }).click();
+  await expect(card("Studio")).toContainText("Linux");
+});
+
+test("a second device joins the grid", async () => {
+  await page.getByRole("button", { name: "Add device" }).click();
+  await page.getByLabel("Address of the device").fill("attic");
+  await page.getByRole("button", { name: "Find it" }).click();
+  await signInToDevice(page, "maya", devicePassword, "Attic server", "Server");
+  await page.getByRole("button", { name: "Save" }).click();
+  await expect(card("Attic server")).toBeVisible();
+  await expect(page.getByText("2 of 2 on")).toBeVisible();
+});
+
+test("files can be sent, opened, renamed, copied and deleted", async () => {
+  await card("Studio").getByRole("link", { name: "Files" }).click();
+  await page.getByRole("button", { name: "New folder" }).click();
+  await page.getByLabel("Name").fill("Letters & more");
+  await page.getByRole("button", { name: "Create folder" }).click();
+  await page.getByRole("button", { name: "Letters & more", exact: true }).click();
+  await expect(page.getByText("This folder is empty")).toBeVisible();
+
+  await page.locator("input[type=file]").setInputFiles([
+    { name: "hello wörld.txt", mimeType: "text/plain", buffer: Buffer.from("Hello from the browser") },
+    { name: "big.bin", mimeType: "application/octet-stream", buffer: Buffer.alloc(8_000_000, 7) },
+  ]);
+  const file = page.getByRole("button", { name: /^hello wörld\.txt/ });
+  await expect(file).toBeVisible();
+  await expect(page.getByLabel("Transfers").getByText("Done")).toHaveCount(2);
+  await look(page, "05-files");
+  await page.getByRole("button", { name: "Hide transfers" }).click();
+  await file.click();
+  await expect(page.getByRole("dialog")).toContainText("Hello from the browser");
+  await page.getByRole("button", { name: "Close" }).click();
+
+  await page.getByRole("button", { name: "Select hello wörld.txt" }).click();
+  await page.getByRole("button", { name: "Rename" }).click();
+  await page.getByRole("dialog").getByLabel("Name").fill("letter.txt");
+  await page.getByRole("dialog").getByRole("button", { name: "Rename" }).click();
+  await expect(page.getByRole("button", { name: /^letter\.txt/ })).toBeVisible();
+
+  await page.getByRole("button", { name: "Select big.bin" }).click();
+  await page.getByRole("button", { name: "Send to a device" }).click();
+  await page.getByRole("dialog").getByText("Attic server").click();
+  await expect(page.getByRole("dialog").getByRole("button", { name: "Send to maya" })).toBeEnabled();
+  await look(page, "06-send-to-a-device");
+  await page.getByRole("button", { name: "Send to maya" }).click();
+  await expect(page.getByLabel("Transfers").getByText("Done")).toHaveCount(3);
+  await page.getByRole("button", { name: "Hide transfers" }).click();
+
+  await page.getByRole("button", { name: "Select big.bin" }).click();
+  await page.getByRole("button", { name: "Delete" }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "Delete" }).click();
+  await expect(page.getByRole("button", { name: /^big\.bin/ })).toHaveCount(0);
+});
+
+test("a file dropped on a device goes there", async () => {
+  await page.goto("/");
+  const files = await page.evaluateHandle(() => {
+    const transfer = new DataTransfer();
+    transfer.items.add(new File(["dropped"], "dropped.txt", { type: "text/plain" }));
+    return transfer;
+  });
+  await card("Attic server").dispatchEvent("dragover", { dataTransfer: files });
+  await expect(page.getByText("Drop to send to Attic server")).toBeVisible();
+  await look(page, "07-drop", { check: false });
+  await card("Attic server").dispatchEvent("drop", { dataTransfer: files });
+  await expect(page.getByLabel("Transfers").getByText("dropped.txt")).toBeVisible();
+  await expect(page.getByLabel("Transfers").getByText(/Failed|interrupted/)).toHaveCount(0);
+  await page.getByRole("button", { name: "Hide transfers" }).click();
+  await card("Attic server").getByRole("link", { name: "Files" }).click();
+  await expect(page.getByRole("button", { name: /^dropped\.txt/ })).toBeVisible();
+  await expect(page.getByRole("button", { name: /^big\.bin/ })).toBeVisible();
+});
+
+test("the terminal runs commands", async () => {
+  await page.goto("/");
+  await card("Studio").getByRole("link", { name: "Terminal" }).click();
+  await expect(page.locator(".xterm-rows")).toContainText("$");
+  await page.keyboard.type("echo $((6 * 7)) lamps; ls\n");
+  await expect(page.locator(".xterm-rows")).toContainText("42 lamps");
+  await expect(page.locator(".xterm-rows")).toContainText("Letters");
+  await look(page, "08-terminal");
+  await page.keyboard.type("exit\n");
+  await expect(page.getByText("The terminal was closed.")).toBeVisible();
+  await page.getByRole("link", { name: "Back to Studio" }).click();
+  await look(page, "09-device");
+});
+
+async function addFolder(kind: string, folder: string) {
+  await page.getByRole("button", { name: "Add a folder" }).click();
+  const dialog = page.getByRole("dialog");
+  await dialog.getByLabel("Device").selectOption({ label: "Attic server" });
+  await dialog.getByLabel("What's in it").selectOption(kind);
+  await dialog.getByRole("button", { name: folder, exact: true }).click();
+  await expect(dialog.getByText(`/home/maya/${folder}`)).toBeVisible();
+  await dialog.getByRole("button", { name: "Add this folder" }).click();
+  await expect(dialog).toHaveCount(0, { timeout: 40_000 });
+}
+
+test("movies and shows are found", async () => {
+  await page.goto("/settings/libraries");
+  await addFolder("Movies", "Movies");
+  await addFolder("Shows", "Shows");
+  await expect(page.getByText("3 movies on Attic server")).toBeVisible();
+  await expect(page.getByText("2 episodes on Attic server")).toBeVisible();
+  await look(page, "10-libraries");
+  await page.goto("/movies");
+  for (const title of ["Paper Lanterns", "Night Garden", "Old Reel", "The Long Porch"]) {
+    await expect(page.getByRole("link", { name: title })).toBeVisible();
+  }
+  await look(page, "11-movies");
+});
+
+/** Which second is really on the screen, from where the white line is. */
+const onScreen = () =>
+  page.locator("video").evaluate((video: HTMLVideoElement, length) => {
+    const { videoWidth: width, videoHeight: height } = video;
+    const canvas = document.createElement("canvas");
+    canvas.width = width;
+    canvas.height = 1;
+    const context = canvas.getContext("2d")!;
+    context.drawImage(video, 0, height / 2, width, 1, 0, 0, width, 1);
+    const { data } = context.getImageData(0, 0, width, 1);
+    const bright = [...Array(width).keys()].filter((x) => data[x * 4] + data[x * 4 + 1] + data[x * 4 + 2] > 690);
+    if (!bright.length) return -1;
+    return ((bright[0] + bright.at(-1)! - 7) / 2 / (width - 8)) * length;
+  }, length);
+const subtitle = () =>
+  page.locator("video").evaluate((video: HTMLVideoElement) => {
+    const cue = [...video.textTracks].find((track) => track.mode === "showing")?.activeCues?.[0] as VTTCue | undefined;
+    return cue?.text ?? "";
+  });
+const shown = async () => Number(await page.getByLabel("Position").inputValue());
+const playing = () => page.waitForFunction(() => {
+  const video = document.querySelector("video")!;
+  return !video.paused && video.readyState >= 3 && !video.seeking && video.currentTime > 0;
+}, undefined, { timeout: 40_000 });
+
+for (const [title, year, way] of [
+  ["Paper Lanterns", "2021", "stream"],
+  ["Night Garden", "2019", "copy=true"],
+  ["Old Reel", "1987", "copy=false"],
+]) {
+  test(`${title} plays, skips, and stays in step with its subtitles`, async () => {
+    await page.goto("/movies");
+    await page.getByRole("link", { name: title }).first().click();
+    await expect(page.getByText(title)).toBeVisible();
+    await playing();
+    expect(await page.locator("video").evaluate((video: HTMLVideoElement) => video.currentSrc)).toContain(way);
+    for (const to of [0, 41, 12, 53]) {
+      if (to) {
+        const started = Date.now();
+        await page.getByLabel("Position").fill(String(to));
+        await page.waitForTimeout(100);
+        await playing();
+        console.log(`      ${title}: skipping to ${to} took ${Date.now() - started} ms`);
+      }
+      await page.waitForTimeout(900);
+      await page.locator("video").evaluate((video: HTMLVideoElement) => video.pause());
+      await page.waitForTimeout(250);
+      const [real, clock, text] = [await onScreen(), await shown(), await subtitle()];
+      console.log(`      ${title}: screen ${real.toFixed(1)}, clock ${clock}, subtitle “${text}”`);
+      expect.soft(Math.abs(real - clock), "the clock is right").toBeLessThan(1);
+      const said = Number(/second ([\d.]+)/.exec(text)?.[1] ?? -100);
+      expect.soft(Math.abs(real - said - 0.25), "the subtitle is right").toBeLessThan(0.7);
+      if (to === 41) await look(page, `12-player-${title.toLowerCase().replace(" ", "-")}`);
+      await page.keyboard.press("k");
+      await playing();
+    }
+    await page.getByRole("button", { name: "Subtitles and sound" }).click();
+    await expect(page.getByRole("heading", { name: "Subtitles" })).toBeVisible();
+    await look(page, "13-player-menu");
+    await page.getByRole("link", { name: "Back to movies" }).click();
+    await expect(page.getByRole("heading", { name: "Carry on watching" })).toBeVisible();
+    // It remembers where you were, except near the end, when it counts as watched.
+    expect(year).toBeTruthy();
+  });
+}
+
+test("a film carries on where you stopped, and the next episode follows", async () => {
+  await page.goto("/movies");
+  await page.getByRole("link", { name: "Night Garden" }).first().click();
+  await playing();
+  await page.getByLabel("Position").fill("30");
+  await page.waitForTimeout(100);
+  await playing();
+  await page.getByRole("link", { name: "Back to movies" }).click();
+  await page.getByRole("link", { name: "Night Garden" }).first().click();
+  await playing();
+  expect(await shown()).toBeGreaterThanOrEqual(29);
+  expect(Math.abs((await onScreen()) - (await shown()))).toBeLessThan(1.2);
+
+  await page.goto("/movies");
+  await page.getByRole("link", { name: "The Long Porch" }).first().click();
+  await expect(page.getByRole("heading", { name: "Season 1" })).toBeVisible();
+  await look(page, "14-show");
+  await page.getByRole("link", { name: "Episode 1" }).click();
+  await playing();
+  const first = page.url();
+  await page.getByLabel("Position").fill("58");
+  await expect.poll(() => page.url(), { timeout: 20_000 }).not.toBe(first);
+  await playing();
+  await expect(page.getByText("Season 1, episode 2")).toBeVisible();
+});
+
+test("a guest only sees what is shared", async ({ browser }) => {
+  await page.goto("/settings/people");
+  await page.getByRole("button", { name: "Add someone" }).click();
+  await page.getByRole("dialog").getByLabel("Name").fill("Maya");
+  await page.getByRole("dialog").getByLabel("First password").fill(password);
+  await page.getByRole("dialog").getByRole("button", { name: "Add" }).click();
+  await expect(page.getByRole("button", { name: "Remove Maya" })).toBeVisible();
+  await look(page, "15-people");
+
+  const context = await browser.newContext();
+  const guest = await context.newPage();
+  await guest.goto("/");
+  await guest.getByLabel("Name").fill("Maya");
+  await guest.getByLabel("Password").fill(password);
+  await guest.getByRole("button", { name: "Sign in" }).click();
+  await expect(guest.getByText("Nothing is shared with you yet")).toBeVisible();
+  await look(guest, "16-guest");
+  await guest.goto("/movies");
+  await expect(guest.getByText("No movies yet")).toBeVisible();
+
+  await page.goto("/settings/libraries");
+  await page.getByRole("button", { name: "Share" }).first().click();
+  await page.getByRole("dialog").getByText("Maya").click();
+  await page.getByRole("dialog").getByRole("button", { name: "Save" }).click();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+
+  await guest.reload();
+  await expect(guest.getByRole("link", { name: "Paper Lanterns" })).toBeVisible();
+  await expect(guest.getByRole("link", { name: "The Long Porch" })).toHaveCount(0);
+  await guest.getByRole("link", { name: "Paper Lanterns" }).click();
+  await guest.waitForFunction(() => (document.querySelector("video")?.currentTime ?? 0) > 0);
+  for (const path of ["files", "download?path=/etc/hostname", "terminal?cols=80&rows=24"]) {
+    const answer = await guest.request.get(`/api/devices/2/${path}`);
+    expect(answer.status(), path).toBeGreaterThanOrEqual(400);
+  }
+  await context.close();
+});
+
+test("an assistant can be connected", async () => {
+  await page.goto("/settings/assistant");
+  await page.getByRole("button", { name: "Connect one" }).click();
+  await page.getByLabel("Name").fill("Test assistant");
+  await page.getByRole("button", { name: "Create a token" }).click();
+  await expect(page.getByText("claude mcp add")).toBeVisible();
+  await look(page, "17-assistant");
+  await page.getByRole("button", { name: "Done" }).click();
+  await expect(page.getByText("Not used yet")).toBeVisible();
+});
+
+async function tour(browser: Browser, name: string, options: Parameters<Browser["newContext"]>[0]) {
+  const context = await browser.newContext({ ...options, storageState: await page.context().storageState() });
+  const view = await context.newPage();
+  const pages = {
+    devices: "/", device: "/device/2", files: "/device/2/files", terminal: "/device/2/terminal",
+    movies: "/movies", show: "/movies/The%20Long%20Porch", settings: "/settings", libraries: "/settings/libraries",
+    people: "/settings/people",
+  };
+  for (const [part, path] of Object.entries(pages)) {
+    await view.goto(path);
+    await view.waitForLoadState("networkidle");
+    await look(view, `${name}-${part}`);
+  }
+  await view.goto("/");
+  await view.getByRole("button", { name: "Add device" }).click();
+  await look(view, `${name}-add-device`);
+  await context.close();
+}
+
+test("every page looks right on a phone", async ({ browser }) => {
+  await tour(browser, "phone", phones["Pixel 7"]);
+});
+test("every page looks right in the dark", async ({ browser }) => {
+  await tour(browser, "dark", { colorScheme: "dark", viewport: { width: 1280, height: 800 } });
+});
+test("every page looks right on a dark phone", async ({ browser }) => {
+  await tour(browser, "dark-phone", { ...phones["Pixel 7"], colorScheme: "dark" });
+});

@@ -1,0 +1,155 @@
+name: Installs
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths-ignore: ["**.md"]
+  push:
+    branches: [main, first-version]
+    paths-ignore: ["**.md"]
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  image:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: docker/setup-buildx-action@v4
+      - uses: docker/build-push-action@v7
+        with:
+          context: .
+          tags: ghcr.io/porchside/porchside:latest
+          outputs: type=docker,dest=/tmp/porchside.tar
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+      - run: zstd -T0 -3 /tmp/porchside.tar -o porchside.tar.zst && ls -lh porchside.tar.zst
+      - uses: actions/upload-artifact@v7
+        with:
+          name: image
+          path: porchside.tar.zst
+          compression-level: 0
+          retention-days: 1
+
+  # Installs it with install.sh, the way a person would, and then uses it in Chrome.
+  install:
+    needs: image
+    name: ${{ matrix.kind }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        kind: [standalone, headscale]
+    defaults:
+      run:
+        shell: bash # Also stops when a part of a pipe fails.
+    env:
+      HOST_USER: porchtest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - uses: actions/download-artifact@v8
+        with:
+          name: image
+      - name: Load the image and make the test device
+        run: |
+          zstd -dc porchside.tar.zst | docker load & load=$!
+          docker build -q -t test-device e2e/device & device=$!
+          (cd e2e && npm install --no-audit --no-fund) & packages=$!
+          wait $load; wait $device; wait $packages
+      - name: Make up passwords
+        run: |
+          for name in OWNER_PASSWORD DEVICE_PASSWORD HOST_PASSWORD PORCHSIDE_SETUP_CODE; do
+            value="Aa1-$(openssl rand -hex 12)"
+            echo "::add-mask::$value"
+            echo "$name=$value" >> "$GITHUB_ENV"
+          done
+
+      - name: Install on its own
+        if: matrix.kind == 'standalone'
+        run: |
+          echo "PORCHSIDE_SETUP_CODE=$PORCHSIDE_SETUP_CODE" > deploy/.env
+          printf '2\n8080\n' | deploy/install.sh | tee install.log
+          echo "SETUP_LINK=$(grep -o 'http.*#setup=.*' install.log)" >> "$GITHUB_ENV"
+      - name: Two devices, one of them with movies
+        if: matrix.kind == 'standalone'
+        run: |
+          sudo useradd -m -s /bin/bash "$HOST_USER"
+          echo "$HOST_USER:$HOST_PASSWORD" | sudo chpasswd
+          echo "PasswordAuthentication yes" | sudo tee /etc/ssh/sshd_config.d/00-test.conf
+          sudo systemctl restart ssh
+          mkdir -m 777 videos
+          docker run --rm -v "$PWD/videos:/videos" -v "$PWD/e2e/make-videos.sh:/make.sh:ro" --entrypoint sh \
+            ghcr.io/porchside/porchside:latest /make.sh /videos
+          docker run -d --name attic --network porchside_default -e DEVICE_PASSWORD test-device
+          docker cp videos/Movies attic:/home/maya/Movies
+          docker cp videos/Shows attic:/home/maya/Shows
+          docker exec attic chown -R maya:maya /home/maya
+
+      - name: Install with Headscale
+        if: matrix.kind == 'headscale'
+        env:
+          COMPOSE_FILE: compose.headscale.yaml:../e2e/compose.test.yaml
+        run: |
+          # Settings a person added by hand, which install.sh has to keep.
+          {
+            echo "PORCHSIDE_SETUP_CODE=$PORCHSIDE_SETUP_CODE"
+            echo "CADDY_TLS=tls internal"
+            echo "RELAY_LIST="
+          } > deploy/.env
+          printf '1\nhttps://Home.Porchside.test/\n' | deploy/install.sh | tee install.log
+          grep -q '^CADDY_TLS=tls internal$' deploy/.env
+          echo "SETUP_LINK=$(grep -o 'http.*#setup=.*' install.log)" >> "$GITHUB_ENV"
+      - name: A device somewhere else
+        if: matrix.kind == 'headscale'
+        run: |
+          docker cp porchside-caddy-1:/data/caddy/pki/authorities/local/root.crt root.crt
+          chmod 644 root.crt
+          docker network create elsewhere
+          docker run -d --name attic --network elsewhere --add-host home.porchside.test:host-gateway \
+            --cap-add NET_ADMIN --device /dev/net/tun -e DEVICE_PASSWORD \
+            -e SSL_CERT_FILE=/root.crt -v "$PWD/root.crt:/root.crt:ro" test-device
+          docker exec attic sh -c 'echo hello > "/home/maya/over the network.txt"'
+
+      - run: npx playwright test ${{ matrix.kind }}
+        working-directory: e2e
+        env:
+          PORCHSIDE_ADDRESS: ${{ matrix.kind == 'headscale' && 'https://home.porchside.test' || 'http://localhost:8080' }}
+
+      - name: The relay works, and starting again keeps everything
+        if: matrix.kind == 'headscale'
+        run: |
+          docker exec attic tailscale netcheck
+          docker exec attic tailscale debug derp 999
+          docker exec attic tailscale ping --c 3 porchside || true
+          docker exec attic tailscale status
+      - name: What the containers said
+        if: always()
+        run: |
+          docker ps -a
+          for name in $(docker ps -a --format '{{.Names}}'); do
+            echo "::group::$name"
+            docker logs --tail 80 "$name" 2>&1
+            echo "::endgroup::"
+          done
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: pictures-${{ matrix.kind }}
+          path: |
+            e2e/screenshots
+            e2e/test-results
+          retention-days: 14

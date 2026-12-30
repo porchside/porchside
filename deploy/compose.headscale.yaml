@@ -5,7 +5,7 @@
 # writes the .env file. To do it by hand:
 #
 #   echo "DOMAIN=home.example.com" > .env
-#   docker compose -f compose.headscale.yaml up -d --build
+#   docker compose -f compose.headscale.yaml up -d
 #   docker compose -f compose.headscale.yaml logs porchside
 #
 # Only DOMAIN is needed. Every other setting has a default that works.
@@ -41,6 +41,9 @@ services:
     image: tailscale/tailscale:${TAILSCALE_VERSION:-v1.106.7}
     restart: unless-stopped
     hostname: porchside
+    extra_hosts:
+      # Add this computer itself as a device with the address host.docker.internal
+      - "host.docker.internal:host-gateway"
     depends_on:
       network-setup:
         condition: service_completed_successfully
@@ -103,7 +106,7 @@ services:
         export PATH="$$PATH:/busybox:/ko-app"
         [ -s /keys/join ] && exit 0
         headscale users create "$$NETWORK_USER" || true
-        id=$$(headscale users list --name "$$NETWORK_USER" -o json | tr -d ' \n' | sed 's/.*"id":"\{0,1\}\([0-9]*\).*/\1/')
+        id=$$(headscale users list --name "$$NETWORK_USER" -o json | tr -d ' \t\n' | sed 's/.*"id":"\{0,1\}\([0-9]*\).*/\1/')
         headscale apikeys create --expiration 87600h > /keys/api
         headscale preauthkeys create --user "$$id" --expiration 24h > /keys/join
         chmod 644 /keys/api /keys/join

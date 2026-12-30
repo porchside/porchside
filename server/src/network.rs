@@ -83,7 +83,9 @@ fn nodes(reply: &Value) -> Vec<Value> {
 pub async fn show(State(app): State<App>, user: User) -> ApiResult<Json<Value>> {
     user.require_admin()?;
     let Some(headscale) = &app.config.headscale else {
-        return Ok(Json(json!({ "enabled": false, "address": "", "nodes": [] })));
+        return Ok(Json(
+            json!({ "enabled": false, "address": "", "nodes": [] }),
+        ));
     };
     let reply = headscale.ask(Method::GET, "node", None).await?;
     Ok(Json(json!({
@@ -114,7 +116,9 @@ pub async fn add_key(State(app): State<App>, user: User) -> ApiResult<Json<Value
         "ephemeral": false,
         "expiration": expiration,
     });
-    let made = headscale.ask(Method::POST, "preauthkey", Some(form)).await?;
+    let made = headscale
+        .ask(Method::POST, "preauthkey", Some(form))
+        .await?;
     app.db.log(user.id, "add network key", "")?;
     Ok(Json(json!({
         "address": headscale.login_server,

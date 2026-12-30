@@ -5,7 +5,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 
 (cd web && npm ci --no-audit --no-fund && npm run build) > web.log 2>&1 & web=$!
-(cd e2e && npm install --no-audit --no-fund) > e2e.log 2>&1 & e2e=$!
+(cd e2e && npm ci --no-audit --no-fund) > e2e.log 2>&1 & e2e=$!
 if [ "$(uname)" = Darwin ]; then
   HOMEBREW_NO_AUTO_UPDATE=1 brew install --quiet ffmpeg > ffmpeg.log 2>&1 & ffmpeg=$!
 else

@@ -34,20 +34,20 @@ jobs:
       PORCHSIDE_ADDRESS: http://localhost:8080
       TEST_USER: porchtest
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/setup-node@v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
       - run: rustup toolchain install stable --profile minimal && rustup default stable
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           cache-on-failure: true
       - name: Build Porchside, and get what the test needs
         run: |
           (cd web && npm ci --no-audit --no-fund && npm run build) > web.log 2>&1 & web=$!
-          (cd e2e && npm install --no-audit --no-fund && npx playwright install webkit) > e2e.log 2>&1 & e2e=$!
+          (cd e2e && npm ci --no-audit --no-fund && npx playwright install webkit) > e2e.log 2>&1 & e2e=$!
           HOMEBREW_NO_AUTO_UPDATE=1 brew install --quiet ffmpeg > brew.log 2>&1 & brew=$!
           wait $web || { tail -40 web.log; exit 1; }
           cargo build
@@ -92,7 +92,7 @@ jobs:
       - name: What Porchside said
         if: failure()
         run: sed 's/#setup=.*/#setup=(hidden)/' porchside.log | tail -60
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
           name: pictures-mac

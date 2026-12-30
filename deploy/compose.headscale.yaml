@@ -14,7 +14,7 @@ name: porchside
 
 services:
   porchside:
-    image: ghcr.io/porchside/porchside:${PORCHSIDE_VERSION:-latest}
+    image: ghcr.io/porchside/porchside:${PORCHSIDE_VERSION:-0.1.0}
     build: ..
     restart: unless-stopped
     # Shares the network of the container below, so it can reach your devices.

@@ -14,10 +14,45 @@ const VIDEO: &[&str] = &[
 
 /// Words that come after the title in release names.
 const AFTER_TITLE: &[&str] = &[
-    "2160p", "1080p", "1080i", "720p", "576p", "480p", "4k", "uhd", "hdr", "hdr10", "bluray",
-    "blu-ray", "bdrip", "brrip", "dvdrip", "dvd", "webrip", "web-dl", "web", "hdtv", "remux",
-    "x264", "x265", "h264", "h265", "hevc", "avc", "av1", "xvid", "divx", "aac", "ac3", "dts",
-    "proper", "repack", "extended", "unrated", "remastered", "multi",
+    "2160p",
+    "1080p",
+    "1080i",
+    "720p",
+    "576p",
+    "480p",
+    "4k",
+    "uhd",
+    "hdr",
+    "hdr10",
+    "bluray",
+    "blu-ray",
+    "bdrip",
+    "brrip",
+    "dvdrip",
+    "dvd",
+    "webrip",
+    "web-dl",
+    "web",
+    "hdtv",
+    "remux",
+    "x264",
+    "x265",
+    "h264",
+    "h265",
+    "hevc",
+    "avc",
+    "av1",
+    "xvid",
+    "divx",
+    "aac",
+    "ac3",
+    "dts",
+    "proper",
+    "repack",
+    "extended",
+    "unrated",
+    "remastered",
+    "multi",
 ];
 
 const LANGUAGES: &[(&str, &[&str])] = &[
@@ -105,15 +140,16 @@ pub fn parse(file_name: &str) -> Title {
     }
     // The last year wins, so "2012 (2009)" and "Blade Runner 2049 2017" work.
     // A year that is the first word is part of the title.
-    if let Some((index, found)) = words[..end]
-        .iter()
-        .enumerate()
-        .skip(1)
-        .rev()
-        .find_map(|(index, word)| {
-            let found = number(word)?;
-            (1900..=2099).contains(&found).then_some((index, found))
-        })
+    if let Some((index, found)) =
+        words[..end]
+            .iter()
+            .enumerate()
+            .skip(1)
+            .rev()
+            .find_map(|(index, word)| {
+                let found = number(word)?;
+                (1900..=2099).contains(&found).then_some((index, found))
+            })
     {
         year = Some(found);
         end = index;
@@ -170,7 +206,11 @@ mod tests {
     #[test]
     fn films() {
         for (name, title, year) in [
-            ("Quiet.Harbour.2019.1080p.BluRay.x264.mkv", "Quiet Harbour", Some(2019)),
+            (
+                "Quiet.Harbour.2019.1080p.BluRay.x264.mkv",
+                "Quiet Harbour",
+                Some(2019),
+            ),
             ("Quiet Harbour (2019).mp4", "Quiet Harbour", Some(2019)),
             ("Quiet_Harbour.mkv", "Quiet Harbour", None),
             ("Station 2049 2017 2160p.mkv", "Station 2049", Some(2017)),

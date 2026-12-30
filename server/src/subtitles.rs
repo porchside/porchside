@@ -58,7 +58,10 @@ pub fn to_vtt(text: &str, shift: i64) -> String {
         while let Some(line) = lines.peek() {
             if line.contains("-->") {
                 // A missing blank line: the last line was the next number.
-                if words.last().is_some_and(|word: &&str| word.trim().parse::<u32>().is_ok()) {
+                if words
+                    .last()
+                    .is_some_and(|word: &&str| word.trim().parse::<u32>().is_ok())
+                {
                     words.pop();
                 }
                 break;

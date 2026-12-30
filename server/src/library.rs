@@ -175,9 +175,11 @@ pub async fn sharing(
     user.require_admin()?;
     Ok(Json(app.db.with(|db| {
         Ok(Sharing {
-            everyone: db.query_row("SELECT everyone FROM libraries WHERE id = ?1", [id], |row| {
-                row.get(0)
-            })?,
+            everyone: db.query_row(
+                "SELECT everyone FROM libraries WHERE id = ?1",
+                [id],
+                |row| row.get(0),
+            )?,
             people: db
                 .prepare("SELECT user_id FROM library_access WHERE library_id = ?1")?
                 .query_map([id], |row| row.get(0))?
@@ -548,7 +550,12 @@ pub async fn save_progress(
              ON CONFLICT (user_id, media_id) DO UPDATE SET
                 position = excluded.position, duration = excluded.duration,
                 updated_at = unixepoch()",
-            (user.id, media.id, form.position.max(0.0), form.duration.max(0.0)),
+            (
+                user.id,
+                media.id,
+                form.position.max(0.0),
+                form.duration.max(0.0),
+            ),
         )
     })?;
     Ok(StatusCode::NO_CONTENT)

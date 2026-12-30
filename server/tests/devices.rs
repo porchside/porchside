@@ -126,7 +126,11 @@ async fn a_real_device() {
     assert_eq!(status, StatusCode::BAD_REQUEST, "no key yet: {body}");
 
     let desk = owner
-        .ok("POST", "/api/devices", form("Desk", &fingerprint, &password))
+        .ok(
+            "POST",
+            "/api/devices",
+            form("Desk", &fingerprint, &password),
+        )
         .await;
     assert_eq!(desk["os"], std::env::consts::OS);
     let desk = desk["id"].as_i64().unwrap();
@@ -166,7 +170,12 @@ async fn a_real_device() {
     let disposition = headers[header::CONTENT_DISPOSITION].to_str().unwrap();
     assert!(disposition.starts_with("attachment"), "{disposition}");
     let (status, headers, bytes) = owner
-        .raw("GET", &download(&file), Some("bytes=1000000-1999999"), vec![])
+        .raw(
+            "GET",
+            &download(&file),
+            Some("bytes=1000000-1999999"),
+            vec![],
+        )
         .await;
     assert_eq!(status, StatusCode::PARTIAL_CONTENT);
     assert_eq!(
@@ -178,7 +187,10 @@ async fn a_real_device() {
     let (status, _, _) = owner
         .raw(
             "PUT",
-            &format!("/api/devices/{desk}/upload?replace=true&path={}", encode(&file)),
+            &format!(
+                "/api/devices/{desk}/upload?replace=true&path={}",
+                encode(&file)
+            ),
             None,
             b"short".to_vec(),
         )
@@ -198,7 +210,11 @@ async fn a_real_device() {
 
     // Someone limited to reading one folder.
     owner
-        .ok("POST", "/api/users", json!({ "name": "Mum", "password": PASSWORD }))
+        .ok(
+            "POST",
+            "/api/users",
+            json!({ "name": "Mum", "password": PASSWORD }),
+        )
         .await;
     let login = json!({ "name": "Mum", "password": PASSWORD });
     let (_, body, cookie) = call(&server, "POST", "/api/login", "", login).await;
@@ -216,9 +232,12 @@ async fn a_real_device() {
     assert_eq!(start["parent"], Value::Null);
     assert_eq!(start["writable"], false);
     mum.refused("GET", &at(&base)).await;
-    mum.refused("GET", &at(&format!("{base}/shared/../films"))).await;
-    mum.refused("DELETE", &at(&format!("{base}/shared/notes.txt"))).await;
-    mum.refused("GET", &format!("/api/devices/{shelf}/files")).await;
+    mum.refused("GET", &at(&format!("{base}/shared/../films")))
+        .await;
+    mum.refused("DELETE", &at(&format!("{base}/shared/notes.txt")))
+        .await;
+    mum.refused("GET", &format!("/api/devices/{shelf}/files"))
+        .await;
     let refused = mum.upload(desk, &format!("{base}/shared/new"), b"x").await;
     assert_eq!(refused, StatusCode::FORBIDDEN);
     if cfg!(unix) {
@@ -228,7 +247,9 @@ async fn a_real_device() {
             user: username.clone(),
         };
         let login = Credential::Password(password.clone());
-        let session = Session::connect(&target, &login, &fingerprint).await.unwrap();
+        let session = Session::connect(&target, &login, &fingerprint)
+            .await
+            .unwrap();
         let sftp = session.files().await.unwrap();
         let link = format!("{base}/shared/way out");
         // OpenSSH reads these two the other way round from the standard, so
@@ -280,11 +301,17 @@ async fn a_real_device() {
         ("Tide S01E02.mkv", b"episode"),
     ] {
         let path = format!("{films}/{name}");
-        assert_eq!(owner.upload(desk, &path, content).await, StatusCode::CREATED);
+        assert_eq!(
+            owner.upload(desk, &path, content).await,
+            StatusCode::CREATED
+        );
     }
     let library = json!({ "device_id": desk, "path": films, "name": "", "kind": "movies" });
     let library = owner.ok("POST", "/api/libraries", library).await;
-    assert_eq!((&library["items"], &library["name"]), (&json!(2), &json!("films")));
+    assert_eq!(
+        (&library["items"], &library["name"]),
+        (&json!(2), &json!("films"))
+    );
     let library = library["id"].as_i64().unwrap();
     let items = owner.get("/api/media").await;
     assert_eq!(items[0]["title"], "Quiet Harbour");
@@ -304,7 +331,11 @@ async fn a_real_device() {
     let watched = json!({ "position": 61.5, "duration": 5400 });
     owner.ok("PUT", &format!("{film}/progress"), watched).await;
     owner
-        .ok("POST", &format!("/api/libraries/{library}/scan"), Value::Null)
+        .ok(
+            "POST",
+            &format!("/api/libraries/{library}/scan"),
+            Value::Null,
+        )
         .await;
     assert_eq!(owner.get("/api/media").await[0]["position"], 61.5);
 
@@ -322,7 +353,8 @@ async fn a_real_device() {
     assert_eq!(status, StatusCode::PARTIAL_CONTENT);
     assert_eq!(headers[header::CONTENT_TYPE], "video/mp4");
     assert!(bytes == data[data.len() - 1000..]);
-    mum.refused("GET", &download(&format!("{films}/Tide S01E02.mkv"))).await;
+    mum.refused("GET", &download(&format!("{films}/Tide S01E02.mkv")))
+        .await;
     assert_eq!(mum.get("/api/devices").await, json!([]));
     println!("movies work");
 
@@ -387,7 +419,11 @@ async fn assistant(server: &Router, owner: &Person<'_>, device: i64, path: &str)
 
     let tokens = owner.get("/api/tokens").await;
     owner
-        .ok("DELETE", &format!("/api/tokens/{}", tokens[0]["id"]), Value::Null)
+        .ok(
+            "DELETE",
+            &format!("/api/tokens/{}", tokens[0]["id"]),
+            Value::Null,
+        )
         .await;
     let (status, _) = ask(token, "tools/list", json!({})).await;
     assert_eq!(status, StatusCode::UNAUTHORIZED);

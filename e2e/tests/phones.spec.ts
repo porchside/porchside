@@ -13,8 +13,6 @@ const isPhone = kind === "iphone";
 const home = env("PORCHSIDE_ADDRESS");
 let page: Page;
 
-test.describe.configure({ mode: "serial" });
-
 test.beforeAll(async () => {
   test.setTimeout(600_000);
   if (isPhone) {
@@ -25,6 +23,12 @@ test.beforeAll(async () => {
   phone.setDefaultTimeout(60_000);
   await phone.shell("am force-stop com.android.chrome");
   page = await (await phone.launchBrowser()).newPage();
+});
+
+test.afterAll(() => (isPhone && page ? (page as unknown as Safari).close() : page?.close()));
+
+test.afterEach(async ({}, { status, title }) => {
+  if (status !== "passed") await look(`failed-${title.toLowerCase().replaceAll(/[^a-z]+/g, "-")}`).catch(() => {});
 });
 
 const say = (text: string) => console.log(`      ${kind}: ${text}`);
@@ -44,15 +48,24 @@ async function look(name: string) {
   if (wider > 0) note(`${kind} ${name}: scrolls sideways by ${wider}`);
 }
 
-test("someone signs in and looks around", async () => {
-  test.setTimeout(240_000);
+/** Goes to the start page, and signs in if that is needed. */
+async function enter() {
   await page.goto(home);
-  await shows("Welcome back");
+  await shows("Porchside");
+  await page.waitForTimeout(1000);
+  if (!(await page.evaluate(() => document.body.innerText.includes("Welcome back")))) return;
+  await page.locator("h1").click();
+  await page.waitForTimeout(1000);
   await look("sign-in");
   await field("Name").fill("Alex");
   await field("Password").fill(env("OWNER_PASSWORD"));
   await button("Sign in").click();
-  await shows("Devices");
+  await shows("Garden shed");
+}
+
+test("someone signs in and looks around", async () => {
+  test.setTimeout(240_000);
+  await enter();
   say(await page.evaluate(() => `${navigator.userAgent}, ${innerWidth} x ${innerHeight}`));
   for (const [name, path, text] of [
     ["devices", "/", "Attic"], ["device", "/device/1", "Attic"], ["files", "/device/1/files", "Movies"],
@@ -66,6 +79,7 @@ test("someone signs in and looks around", async () => {
 
 test("the terminal fits above the keyboard", async () => {
   test.setTimeout(120_000);
+  await enter();
   await page.goto(`${home}/device/1/terminal`);
   const rows = () => page.evaluate(() => document.querySelector<HTMLElement>(".xterm-rows")?.innerText ?? "");
   await expect.poll(rows, { timeout: 30_000 }).toMatch(/[$%#]/);
@@ -99,23 +113,31 @@ async function check(title: string, to: number, words: string) {
   await film.playing(page);
 }
 
+/** Opens a film as if someone had stopped in the middle, and starts it. */
+async function open(title: string) {
+  await enter();
+  const id = await page.evaluate(async (title) => {
+    const all: { id: number; title: string }[] = await (await fetch("/api/media")).json();
+    const { id } = all.find((media) => media.title === title)!;
+    const body = JSON.stringify({ position: 30, duration: 60 });
+    await fetch(`/api/media/${id}/progress`, { method: "PUT", headers: { "Content-Type": "application/json" }, body });
+    return id;
+  }, title);
+  await page.goto(`${home}/watch/${id}`);
+  await page.waitForFunction(() => (document.querySelector("video")?.readyState ?? 0) >= 2, undefined, { timeout: 60_000 }).catch(() => {});
+  const state = await page.locator("video").evaluate((video: HTMLVideoElement) => ({
+    ready: video.readyState, paused: video.paused, error: video.error?.message ?? "",
+  }));
+  say(`${title}: ${JSON.stringify(state)}`);
+  if (state.paused) await button("Play").click();
+  await film.playing(page);
+}
+
 for (const title of ["Paper Lanterns", "Night Garden", "Old Reel"]) {
   test(`${title} plays`, async () => {
     test.setTimeout(240_000);
-    await page.goto(`${home}/movies`);
-    await shows(title);
-    const id = await page.evaluate(async (title) => {
-      const all: { id: number; title: string }[] = await (await fetch("/api/media")).json();
-      const { id } = all.find((media) => media.title === title)!;
-      const body = JSON.stringify({ position: 30, duration: 60 });
-      await fetch(`/api/media/${id}/progress`, { method: "PUT", headers: { "Content-Type": "application/json" }, body });
-      return id;
-    }, title);
-    await page.goto(`${home}/watch/${id}`);
-    await page.waitForFunction(() => (document.querySelector("video")?.readyState ?? 0) >= 2, undefined, { timeout: 60_000 }).catch(() => {});
-    say(`${title}: ${await page.locator("video").evaluate((video: HTMLVideoElement) => `ready ${video.readyState}, paused ${video.paused}, error ${video.error?.message}`)}`);
-    if (await page.locator("video").evaluate((video: HTMLVideoElement) => video.paused)) await button("Play").click();
-    await film.playing(page);
+    const name = title.toLowerCase().replace(" ", "-");
+    await open(title);
     await check(title, 30, "This is second");
     for (const to of [45, 8]) {
       await skip(to);
@@ -123,11 +145,11 @@ for (const title of ["Paper Lanterns", "Night Garden", "Old Reel"]) {
       await film.playing(page);
       await check(title, to, "This is second");
     }
-    await look(title.toLowerCase().replace(" ", "-"));
+    await look(name);
     if (title === "Old Reel") return;
 
     await button("Subtitles and sound").click();
-    await look(`${title.toLowerCase().replace(" ", "-")}-menu`);
+    await look(`${name}-menu`);
     await button("German").click();
     await button("Subtitles and sound").click();
     await skip(20);
@@ -142,6 +164,7 @@ test("a film fills the whole screen", async () => {
   type Native = HTMLVideoElement & { webkitDisplayingFullscreen?: boolean; webkitExitFullscreen?: () => void };
   const isFull = () =>
     page.locator("video").evaluate((video: Native) => !!document.fullscreenElement || !!video.webkitDisplayingFullscreen);
+  await open("Night Garden");
   await button("Full screen").click();
   await expect.poll(isFull, { timeout: 15_000 }).toBe(true);
   await page.waitForTimeout(2500);

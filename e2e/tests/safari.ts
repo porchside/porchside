@@ -65,7 +65,18 @@ export class Safari {
       evaluate: <T, A>(inside: (element: never, argument: A) => T, argument?: A) =>
         this.run<Awaited<T>>(`(${inside})(document.querySelector(arguments[0]), arguments[1])`, path, argument),
       click: async () => this.command("POST", `/element/${await find()}/click`),
-      fill: async (text: string) => this.command("POST", `/element/${await find()}/value`, { text }),
+      fill: async (text: string) => {
+        // Safari sometimes shows a tip of its own, which takes the first tap.
+        for (let tries = 1; ; tries++) {
+          const element = await find();
+          await this.command("POST", `/element/${element}/click`);
+          await this.command("POST", `/element/${element}/value`, { text });
+          if ((await this.command("GET", `/element/${element}/property/value`)) === text) return;
+          if (tries === 4) throw new Error(`${path} doesn't take any text`);
+          await pause(1000);
+          await this.command("POST", `/element/${element}/clear`);
+        }
+      },
     };
   }
 

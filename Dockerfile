@@ -23,7 +23,7 @@ RUN apt-get update \
     && apt-get install -y --no-install-recommends ca-certificates ffmpeg \
     && rm -rf /var/lib/apt/lists/* \
     && useradd --uid 10001 --home-dir /data --no-create-home porchside \
-    && install -d -o porchside -g porchside /data
+    && install -d -m 700 -o porchside -g porchside /data
 COPY --from=server /src/target/release/porchside /usr/local/bin/porchside
 USER porchside
 VOLUME /data

@@ -124,6 +124,10 @@
 {:else if step === "sign-in"}
   <form class="form" onsubmit={(event) => { event.preventDefault(); void signIn(); }}>
     <p>Found it. Sign in with the name and password you use on that device.</p>
+    <p class="small help">
+      Its identity is <code class="finger">{fingerprint}</code>, and Porchside will refuse to connect if that ever changes. On a network you
+      don't fully trust, first check that it's the right device: <code>ssh-keyscan localhost | ssh-keygen -lf -</code> on the device shows the same.
+    </p>
     <label class="field">
       <span>User name on the device</span>
       <input class="input" bind:value={username} required autocapitalize="off" autocomplete="off" spellcheck="false" />
@@ -141,13 +145,6 @@
       </label>
     {/if}
     <label class="check"><input type="checkbox" bind:checked={hasKey} /> I'd rather add Porchside's key myself</label>
-    <details>
-      <summary>Check that it's the right device</summary>
-      <p class="small help">
-        Its identity is <code class="finger">{fingerprint}</code>. Porchside will refuse to connect if this ever changes. To compare,
-        run <code>ssh-keyscan localhost | ssh-keygen -lf -</code> on the device.
-      </p>
-    </details>
     {#if problem}<p class="problem" role="alert">{problem}</p>{/if}
     <div class="row">
       <button class="button main" disabled={busy}>{busy ? "Signing in…" : "Sign in"}</button>

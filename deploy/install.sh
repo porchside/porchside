@@ -2,6 +2,7 @@
 # Sets up Porchside with a few questions. Run it again to change your answers;
 # nothing you have added is lost.
 set -eu
+umask 077
 cd "$(dirname "$0")"
 
 say() { printf '%s\n' "$*"; }
@@ -32,7 +33,9 @@ choice=$(ask "Choose 1 or 2" "$([ "$before" = compose.yaml ] && echo 2 || echo 1
 
 code=$(saved PORCHSIDE_SETUP_CODE)
 code=${code:-$(random)}
-[ -f .env ] && cp .env .env.before
+# Made new, because an old one keeps who could read it.
+rm -f .env.before
+[ ! -f .env ] || cp .env .env.before
 new=$(mktemp ./.env.XXXXXX)
 trap 'rm -f "$new"' EXIT
 # Keep settings that were added by hand.
@@ -65,6 +68,7 @@ case "$choice" in
     ;;
   esac
   address="https://$domain"
+  say "Everyone on the internet can open the sign-in page there, so choose a good password."
   ;;
 2)
   port=$(saved PORCHSIDE_PORT)
@@ -106,3 +110,8 @@ fi
 say ""
 say "Open this to finish:"
 say "  $address/#setup=$code"
+if [ "$choice" = 2 ]; then
+  say ""
+  say "Others on your network can open it too, with this computer's address instead of localhost."
+  say "Passwords aren't encrypted on the way, so only do that on a network you trust."
+fi

@@ -17,6 +17,12 @@ pub struct Config {
     pub setup_code: String,
     /// PORCHSIDE_CONVERSIONS: how many videos may be converted at once.
     pub conversions: usize,
+    /// PORCHSIDE_PROXY: the address or name of a proxy in front of Porchside.
+    /// Only what this one says about who is asking is believed. "any" is for
+    /// when nothing else can reach Porchside.
+    pub proxy: Option<String>,
+    /// Porchside itself, if it can keep ffmpeg away from other files here.
+    pub sandbox: Option<PathBuf>,
     pub headscale: Option<Headscale>,
 }
 
@@ -93,6 +99,10 @@ impl Config {
                 .unwrap_or_else(|| "2".into())
                 .parse()
                 .context("PORCHSIDE_CONVERSIONS must be a number")?,
+            proxy: var("PORCHSIDE_PROXY"),
+            sandbox: std::env::current_exe()
+                .ok()
+                .filter(|_| cfg!(target_os = "linux")),
             headscale: Headscale::from_env(var)?,
         })
     }

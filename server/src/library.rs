@@ -1,6 +1,9 @@
 //! Movie and show libraries: folders on any device, shown as one collection.
 
-use std::collections::{HashMap, HashSet};
+use std::{
+    collections::{BTreeSet, HashMap, HashSet},
+    sync::Arc,
+};
 
 use axum::{
     Json,
@@ -9,7 +12,6 @@ use axum::{
     response::{IntoResponse, Response},
 };
 use rusqlite::{OptionalExtension, Row};
-use russh_sftp::client::SftpSession;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use tokio::io::AsyncReadExt;
@@ -21,12 +23,13 @@ use crate::{
     error::{ApiError, ApiResult},
     files::{self, Place, join, name_of},
     names,
-    ssh::SshError,
+    ssh::{MAX_ITEMS, Session, SshError},
     subtitles,
 };
 
 const MAX_DEPTH: usize = 8;
 const MAX_SUBTITLE: u64 = 10 * 1024 * 1024;
+const MAX_SUBTITLES: usize = 200;
 
 #[derive(Debug, Clone, Serialize)]
 pub struct Library {
@@ -215,53 +218,84 @@ pub async fn share(
     Ok(StatusCode::NO_CONTENT)
 }
 
+#[derive(Default)]
 struct Folder {
     videos: Vec<(String, u64)>,
     subtitles: Vec<String>,
     pictures: Vec<String>,
 }
 
+/// The subtitle files that may belong to the videos in one folder.
+#[derive(Default)]
+struct Texts<'a> {
+    /// Name and path, sorted by name.
+    all: Vec<(&'a str, String)>,
+    /// Those in "Subs/<video name>".
+    by_video: HashMap<&'a str, Vec<String>>,
+}
+
+impl<'a> Texts<'a> {
+    /// Finds them for every folder. Releases often keep subtitles in "Subs", or
+    /// in "Subs/<video name>".
+    fn collect(folders: &'a HashMap<String, Folder>) -> HashMap<&'a str, Self> {
+        let mut found: HashMap<&str, Self> = HashMap::new();
+        for (path, folder) in folders.iter().filter(|(_, folder)| !folder.subtitles.is_empty()) {
+            let named = || folder.subtitles.iter().map(move |name| (name.as_str(), join(path, name)));
+            found.entry(path).or_default().all.extend(named());
+            for (at, _) in path.match_indices('/') {
+                let mut below = path[at + 1..].split('/');
+                let first = below.next().unwrap_or("").to_lowercase();
+                if !matches!(first.as_str(), "subs" | "sub" | "subtitles") {
+                    continue;
+                }
+                let texts = found.entry(&path[..at]).or_default();
+                texts.all.extend(named());
+                if let Some(video) = below.next() {
+                    let own = texts.by_video.entry(video).or_default();
+                    own.extend(named().map(|(_, path)| path));
+                }
+            }
+        }
+        for texts in found.values_mut() {
+            texts.all.sort();
+        }
+        found
+    }
+
+    /// Label and path of those that belong to a video.
+    fn of(&self, stem: &str, alone: bool) -> Vec<(String, String)> {
+        let first = if alone {
+            0
+        } else {
+            self.all.partition_point(|(name, _)| *name < stem)
+        };
+        let own = self.by_video.get(stem).into_iter().flatten();
+        let found: BTreeSet<_> = self.all[first..]
+            .iter()
+            .take_while(|(name, _)| alone || name.starts_with(stem))
+            .map(|(_, path)| path)
+            .chain(own)
+            .take(MAX_SUBTITLES)
+            .map(|path| (names::subtitle_label(name_of(path), stem), path.clone()))
+            .collect();
+        found.into_iter().collect()
+    }
+}
+
 /// Finds every video under a folder and remembers it. Watching progress is
 /// kept for files that are still there.
 async fn scan(app: &App, id: i64, place: &Place, root: &str) -> ApiResult<usize> {
-    let folders = walk(place.sftp().await?, root).await?;
+    let folders = walk(place.session(), root).await?;
+    let nearby = Texts::collect(&folders);
     let mut found = Vec::new();
     for (path, folder) in &folders {
         let alone = folder.videos.len() == 1;
         for (name, size) in &folder.videos {
             let stem = names::split_extension(name).0;
-            let mut texts = Vec::new();
-            let mut candidates: Vec<(String, bool)> = folder
-                .subtitles
-                .iter()
-                .map(|text| (join(path, text), alone || text.starts_with(stem)))
-                .collect();
-            // Releases often keep subtitles in "Subs", or "Subs/<video name>".
-            for (other, inside) in &folders {
-                let Some(rest) = other.strip_prefix(&format!("{}/", path.trim_end_matches('/')))
-                else {
-                    continue;
-                };
-                let mut parts = rest.split('/');
-                let first = parts.next().unwrap_or("").to_lowercase();
-                if !matches!(first.as_str(), "subs" | "sub" | "subtitles") {
-                    continue;
-                }
-                let own = parts.next().is_some_and(|part| part == stem);
-                candidates.extend(
-                    inside
-                        .subtitles
-                        .iter()
-                        .map(|text| (join(other, text), alone || own || text.starts_with(stem))),
-                );
-            }
-            for (path, belongs) in candidates {
-                if belongs {
-                    let label = names::subtitle_label(name_of(&path), stem);
-                    texts.push((label, path));
-                }
-            }
-            texts.sort();
+            let texts = nearby
+                .get(path.trim_end_matches('/'))
+                .map(|texts| texts.of(stem, alone))
+                .unwrap_or_default();
 
             let poster = folder.pictures.iter().find(|picture| {
                 let picture = names::split_extension(picture).0;
@@ -331,33 +365,31 @@ async fn scan(app: &App, id: i64, place: &Place, root: &str) -> ApiResult<usize>
     Ok(found.len())
 }
 
-async fn walk(sftp: &SftpSession, root: &str) -> Result<HashMap<String, Folder>, SshError> {
+async fn walk(session: &Session, root: &str) -> Result<HashMap<String, Folder>, SshError> {
     let mut folders = HashMap::new();
-    let mut waiting = vec![(root.to_owned(), 0)];
+    let mut kept = 0;
+    let mut waiting = vec![(root.trim_end_matches('/').to_owned(), 0)];
     while let Some((path, depth)) = waiting.pop() {
-        let entries = match sftp.read_dir(path.as_str()).await {
-            Ok(entries) => entries,
+        let folder = if depth == 0 { root } else { &path };
+        let items = match session.read_folder(folder).await {
+            Ok(items) => items,
             // One locked folder shouldn't stop the rest from being found.
-            Err(error) if depth > 0 => {
+            Err(error) if depth > 0 && error.status().is_some() => {
                 tracing::warn!(path, %error, "skipped a folder while scanning");
                 continue;
             }
-            Err(error) => return Err(error.into()),
+            Err(error) => return Err(error),
         };
-        let mut folder = Folder {
-            videos: Vec::new(),
-            subtitles: Vec::new(),
-            pictures: Vec::new(),
-        };
-        for entry in entries {
-            let name = entry.file_name();
-            let details = entry.metadata();
+        let mut folder = Folder::default();
+        for item in items {
+            let (name, details) = (item.name, item.details);
             if name.starts_with('.') || details.is_symlink() {
                 continue;
             }
             if details.is_dir() {
-                if depth < MAX_DEPTH {
-                    waiting.push((join(&path, &name), depth + 1));
+                let inside = join(&path, &name);
+                if depth < MAX_DEPTH && !session.is_hidden_link(&inside).await? {
+                    waiting.push((inside, depth + 1));
                 }
             } else if names::is_video(&name) {
                 folder.videos.push((name, details.size.unwrap_or(0)));
@@ -370,7 +402,11 @@ async fn walk(sftp: &SftpSession, root: &str) -> Result<HashMap<String, Folder>,
                 folder.pictures.push(name);
             }
         }
+        kept += folder.videos.len() + folder.subtitles.len() + folder.pictures.len();
         folders.insert(path, folder);
+        if kept > MAX_ITEMS || folders.len() + waiting.len() > MAX_ITEMS {
+            return Err(SshError::TooMany);
+        }
     }
     Ok(folders)
 }
@@ -430,16 +466,39 @@ pub async fn items(app: &App, user: &User) -> ApiResult<Vec<Value>> {
 /// One film or episode, once we know this person may watch it.
 pub struct Media {
     pub id: i64,
-    pub device: i64,
-    pub path: String,
-    pub poster: Option<String>,
+    device: i64,
+    /// The folder of its library.
+    root: String,
+    path: String,
+    poster: Option<String>,
+}
+
+impl Media {
+    /// Being allowed to watch something doesn't give access to the device's
+    /// files, so this connects without checking file permissions.
+    async fn session(&self, app: &App) -> ApiResult<Arc<Session>> {
+        let device = devices::find_any(app, self.device)?;
+        Ok(app.pool.ready(app, &device).await?.0)
+    }
+
+    /// Someone who can change files there could have replaced one with a link
+    /// since the last scan, so it has to be inside the library still.
+    async fn send(&self, app: &App, path: &str, headers: &HeaderMap) -> ApiResult<Response> {
+        let session = self.session(app).await?;
+        let path = files::real_path_inside(&session, &self.root, path).await?;
+        files::send(&session, &path, headers, true).await
+    }
+
+    pub async fn send_video(&self, app: &App, headers: &HeaderMap) -> ApiResult<Response> {
+        self.send(app, &self.path, headers).await
+    }
 }
 
 pub fn find(app: &App, user: &User, id: i64) -> ApiResult<Media> {
     Ok(app.db.with(|db| {
         db.query_row(
             &format!(
-                "SELECT media.id, device_id, media.path, poster FROM media
+                "SELECT media.id, device_id, libraries.path, media.path, poster FROM media
                  JOIN libraries ON libraries.id = library_id
                  WHERE media.id = ?2 AND {CAN_WATCH}"
             ),
@@ -448,22 +507,13 @@ pub fn find(app: &App, user: &User, id: i64) -> ApiResult<Media> {
                 Ok(Media {
                     id: row.get(0)?,
                     device: row.get(1)?,
-                    path: row.get(2)?,
-                    poster: row.get(3)?,
+                    root: row.get(2)?,
+                    path: row.get(3)?,
+                    poster: row.get(4)?,
                 })
             },
         )
     })?)
-}
-
-/// Being allowed to watch something doesn't give access to the device's files,
-/// so this connects without checking file permissions.
-pub async fn session_for(
-    app: &App,
-    media: &Media,
-) -> ApiResult<std::sync::Arc<crate::ssh::Session>> {
-    let device = devices::find_any(app, media.device)?;
-    Ok(app.pool.ready(app, &device).await?.0)
 }
 
 pub async fn stream(
@@ -472,9 +522,7 @@ pub async fn stream(
     Path(id): Path<i64>,
     headers: HeaderMap,
 ) -> ApiResult<Response> {
-    let media = find(&app, &user, id)?;
-    let session = session_for(&app, &media).await?;
-    files::send(&session, &media.path, &headers, true).await
+    find(&app, &user, id)?.send_video(&app, &headers).await
 }
 
 pub async fn poster(
@@ -487,8 +535,7 @@ pub async fn poster(
     let Some(poster) = &media.poster else {
         return Err(ApiError::not_found());
     };
-    let session = session_for(&app, &media).await?;
-    files::send(&session, poster, &headers, true).await
+    media.send(&app, poster, &headers).await
 }
 
 pub async fn list_subtitles(
@@ -530,7 +577,8 @@ pub async fn subtitle(
         .optional()
     })?;
     let path = path.ok_or_else(ApiError::not_found)?;
-    let session = session_for(&app, &media).await?;
+    let session = media.session(&app).await?;
+    let path = files::real_path_inside(&session, &media.root, &path).await?;
     let file = crate::ssh::open_at(session.files().await?, &path, 0).await?;
     let mut bytes = Vec::new();
     file.take(MAX_SUBTITLE)
@@ -573,4 +621,37 @@ pub async fn save_progress(
         )
     })?;
     Ok(StatusCode::NO_CONTENT)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn finds_the_subtitles_of_each_video() {
+        let folder = |videos: &[&str], subtitles: &[&str]| Folder {
+            videos: videos.iter().map(|name| (name.to_string(), 1)).collect(),
+            subtitles: subtitles.iter().map(|name| name.to_string()).collect(),
+            pictures: Vec::new(),
+        };
+        let folders = HashMap::from([
+            ("/films".into(), folder(&["One.mkv", "Two.mkv"], &["One.srt", "One.fr.srt"])),
+            ("/films/Subs/Two".into(), folder(&[], &["2_English.srt"])),
+            ("/films/Three".into(), folder(&["Three.mkv"], &[])),
+            ("/films/Three/subs".into(), folder(&[], &["any.srt"])),
+        ]);
+        let nearby = Texts::collect(&folders);
+        let paths = |folder: &str, stem, alone| -> Vec<String> {
+            let texts = nearby[folder].of(stem, alone).into_iter();
+            texts.map(|(_, path)| path).collect()
+        };
+        let mut one = paths("/films", "One", false);
+        one.sort();
+        assert_eq!(one, ["/films/One.fr.srt", "/films/One.srt"]);
+        let two = paths("/films", "Two", false);
+        assert_eq!(two, ["/films/Subs/Two/2_English.srt"]);
+        let three = paths("/films/Three", "Three", true);
+        assert_eq!(three, ["/films/Three/subs/any.srt"]);
+        assert_eq!(paths("/films", "Three", false), [""; 0]);
+    }
 }

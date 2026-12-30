@@ -247,9 +247,13 @@ async fn a_real_device() {
     };
     let mum_id = body["id"].as_i64().unwrap();
     mum.refused("GET", &at(&base)).await;
-    let access = json!({ "files": "read", "terminal": false, "folder": format!("{base}/shared") });
+    let access = |files: &str, folder: &str| {
+        json!({ "files": files, "terminal": false, "folder": format!("{base}/{folder}") })
+    };
     let access_path = format!("/api/devices/{desk}/access/{mum_id}");
-    owner.ok("PUT", &access_path, access).await;
+    owner
+        .ok("PUT", &access_path, access("read", "shared"))
+        .await;
     let start = mum.get(&format!("/api/devices/{desk}/files")).await;
     assert_eq!(names(&start), ["notes.txt"]);
     assert_eq!(start["parent"], Value::Null);
@@ -263,28 +267,39 @@ async fn a_real_device() {
         .await;
     let refused = mum.upload(desk, &format!("{base}/shared/new"), b"x").await;
     assert_eq!(refused, StatusCode::FORBIDDEN);
-    if cfg!(unix) {
-        let target = Target {
-            host: "127.0.0.1".into(),
-            port: 22,
-            user: username.clone(),
-        };
-        let login = Credential::Password(password.clone());
-        let session = Session::connect(&target, &login, &fingerprint)
-            .await
-            .unwrap();
-        let sftp = session.files().await.unwrap();
-        let link = format!("{base}/shared/way out");
-        // OpenSSH reads these two the other way round from the standard, so
-        // this makes `link`, pointing at "films".
-        sftp.symlink(format!("{base}/films"), link.as_str())
-            .await
-            .unwrap();
-        mum.refused("GET", &at(&link)).await;
-        owner.get(&at(&link)).await;
-        owner.ok("DELETE", &at(&link), Value::Null).await;
-        assert!(names(&owner.get(&at(&base)).await).contains(&"films"));
-    }
+
+    // A link must not lead out of that folder, or be followed when deleting.
+    let target = Target {
+        host: "127.0.0.1".into(),
+        port: 22,
+        user: username.clone(),
+    };
+    let login = Credential::Password(password.clone());
+    let session = Session::connect(&target, &login, &fingerprint)
+        .await
+        .unwrap();
+    let (films, link) = (format!("{base}/films"), format!("{base}/shared/way out"));
+    let keep = format!("{films}/keep.txt");
+    assert_eq!(owner.upload(desk, &keep, b"x").await, StatusCode::CREATED);
+    owner
+        .ok("PUT", &access_path, access("write", "shared"))
+        .await;
+    make_link(&session, &link, &films).await;
+    mum.refused("GET", &at(&link)).await;
+    mum.refused("GET", &download(&format!("{link}/keep.txt")))
+        .await;
+    mum.refused("DELETE", &at(&format!("{link}/keep.txt")))
+        .await;
+    assert_eq!(names(&owner.get(&at(&link)).await), ["keep.txt"]);
+    mum.ok("DELETE", &at(&link), Value::Null).await;
+    assert_eq!(names(&owner.get(&at(&films)).await), ["keep.txt"]);
+    let outer = format!("{base}/shared/outer");
+    owner.ok("POST", &folder, json!({ "path": outer })).await;
+    make_link(&session, &format!("{outer}/way out"), &films).await;
+    mum.ok("DELETE", &at(&outer), Value::Null).await;
+    assert_eq!(names(&owner.get(&at(&films)).await), ["keep.txt"]);
+    // It stays there for the next part, which must not copy it.
+    make_link(&session, &link, &films).await;
     println!("limits hold");
 
     // Copying between devices.
@@ -307,6 +322,7 @@ async fn a_real_device() {
         let copied = owner.get(&at(&format!("{base}/copies/{expected}"))).await;
         assert_eq!(names(&copied), ["notes.txt"]);
     }
+    owner.ok("DELETE", &at(&link), Value::Null).await;
     let inside = json!({
         "from_device": desk, "paths": [base], "to_device": desk,
         "to_folder": format!("{base}/copies"),
@@ -316,7 +332,6 @@ async fn a_real_device() {
     println!("copying works");
 
     // Movies. Not a real video, because this only checks finding and sending.
-    let films = format!("{base}/films");
     for (name, content) in [
         ("Quiet.Harbour.2019.1080p.mp4", data.as_slice()),
         ("Quiet.Harbour.2019.1080p.fr.srt", SRT.as_bytes()),
@@ -388,10 +403,44 @@ async fn a_real_device() {
 
     owner.ok("DELETE", &at(&base), Value::Null).await;
     owner.refused("GET", &at(&base)).await;
-    owner
+
+    // Both entries are the same account, so its key is replaced once.
+    let replaced = owner.ok("POST", "/api/key", Value::Null).await;
+    assert_eq!(replaced, json!({ "devices": 1, "old_key_left_on": [] }));
+    let removed = owner
         .ok("DELETE", &format!("/api/devices/{desk}"), Value::Null)
         .await;
+    assert_eq!(removed["key_removed"], true);
     assert_eq!(owner.get("/api/media").await, json!([]));
+    // The other entry still works, with the new key.
+    owner.get(&format!("/api/devices/{shelf}/files")).await;
+    let removed = owner
+        .ok("DELETE", &format!("/api/devices/{shelf}"), Value::Null)
+        .await;
+    assert_eq!(removed["key_removed"], true);
+    let (status, body) = owner
+        .json("POST", "/api/devices", form("Desk", &fingerprint, ""))
+        .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "the key is gone: {body}");
+    println!("keys work");
+}
+
+/// Makes a folder on the device that is really a link to another one.
+async fn make_link(session: &Session, link: &str, folder: &str) {
+    if cfg!(windows) {
+        let windows = |path: &str| path.trim_start_matches('/').replace('/', "\\");
+        let command = format!(
+            "mklink /J \"{}\" \"{}\"",
+            windows(link),
+            windows(folder)
+        );
+        let output = session.run(&command).await.unwrap();
+        assert_eq!(output.code, Some(0), "{}", output.text);
+        return;
+    }
+    // OpenSSH reads these two the other way round from the standard.
+    let sftp = session.files().await.unwrap();
+    sftp.symlink(folder, link).await.unwrap();
 }
 
 async fn assistant(server: &Router, owner: &Person<'_>, device: i64, path: &str) {

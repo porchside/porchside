@@ -118,7 +118,7 @@ jobs:
       - name: The backup from before the update still works
         run: |
           cd "$RUNNER_TEMP/porchside/deploy"
-          curl -fsS -b "$RUNNER_TEMP/keeps/owner" -X DELETE "$PORCHSIDE_ADDRESS/api/devices/1"
+          curl -fsS -b "$RUNNER_TEMP/keeps/owner" -X DELETE "$PORCHSIDE_ADDRESS/api/libraries/1"
           "$TREE/e2e/keeps.sh" check > /dev/null && exit 1
           echo yes | ./restore.sh backups/*.tar.gz
           "$TREE/e2e/keeps.sh" check
@@ -226,6 +226,12 @@ jobs:
         run: |
           npx playwright install --with-deps firefox webkit > install-browsers.log 2>&1 || { tail -50 install-browsers.log; exit 1; }
           npx playwright test browsers
+      - name: What keeps it safe is really there
+        run: |
+          inside() { docker exec porchside-porchside-1 "$@"; }
+          inside porchside sandbox 8080 --check | tee /dev/stderr | grep -q ^yes
+          [ "$(inside stat -c '%a %U' /data/porchside.db)" = '600 porchside' ]
+          inside sh -c 'grep -E "^(CapEff|NoNewPrivs)" /proc/1/status' | tee /dev/stderr | tr -d '\t' | grep -qx CapEff:0000000000000000
       - name: A forgotten password can be replaced
         if: matrix.kind == 'standalone'
         working-directory: deploy
@@ -247,9 +253,9 @@ jobs:
           deploy/backup.sh "$RUNNER_TEMP/backups"
           kill $busy
           [ "$(stat -c %a "$RUNNER_TEMP"/backups/*)" = 600 ]
-          curl -fsS -b "$RUNNER_TEMP/keeps/owner" -X DELETE http://localhost:8080/api/devices/1
+          curl -fsS -b "$RUNNER_TEMP/keeps/owner" -X DELETE http://localhost:8080/api/libraries/1
           echo no | deploy/restore.sh "$RUNNER_TEMP"/backups/*.tar.gz && exit 1
-          head -c 20000 "$RUNNER_TEMP"/backups/*.tar.gz > half.tar.gz
+          head -c $(($(stat -c %s "$RUNNER_TEMP"/backups/*.tar.gz) / 2)) "$RUNNER_TEMP"/backups/*.tar.gz > half.tar.gz
           echo yes | deploy/restore.sh half.tar.gz && exit 1
           e2e/keeps.sh check > /dev/null && exit 1
           echo yes | deploy/restore.sh "$RUNNER_TEMP"/backups/*.tar.gz

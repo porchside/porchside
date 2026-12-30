@@ -27,5 +27,5 @@ export function toast(text: string, bad = false) {
   setTimeout(() => {
     const index = toasts.findIndex((item) => item.id === id);
     if (index >= 0) toasts.splice(index, 1);
-  }, bad ? 7000 : 3500);
+  }, Math.max(bad ? 7000 : 3500, text.length * 70));
 }

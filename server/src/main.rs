@@ -1,9 +1,20 @@
 use anyhow::Context;
-use porchside::{App, auth, config::Config, db::Db, router};
+use porchside::{App, auth, config::Config, db::Db, sandbox, serve::serve};
 use tracing_subscriber::EnvFilter;
 
+fn main() -> anyhow::Result<()> {
+    let mut args = std::env::args_os().skip(1);
+    if args.next().is_some_and(|command| command == "sandbox") {
+        return sandbox::run(args);
+    }
+    // What Porchside saves is only for the account it runs as.
+    #[cfg(unix)]
+    nix::sys::stat::umask(nix::sys::stat::Mode::from_bits_truncate(0o077));
+    start()
+}
+
 #[tokio::main]
-async fn main() -> anyhow::Result<()> {
+async fn start() -> anyhow::Result<()> {
     let mut args = std::env::args().skip(1);
     match args.next().as_deref() {
         Some("health") => return check_health().await,
@@ -41,8 +52,9 @@ async fn main() -> anyhow::Result<()> {
 
     let listener = tokio::net::TcpListener::bind(listen).await?;
     tracing::info!("Listening on {listen}");
+    tokio::spawn(sandbox::check(app.clone()));
     tokio::select! {
-        result = async { axum::serve(listener, router(app)).await } => result?,
+        () = serve(listener, app) => {}
         () = asked_to_stop() => {}
     }
     Ok(())

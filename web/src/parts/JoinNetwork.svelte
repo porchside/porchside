@@ -40,7 +40,7 @@
       <p class="problem" role="alert">{problem}</p>
     {:else}
       <Command text={join ? (system === "linux" ? `sudo ${up}` : up) : "Making a key…"} />
-      <small>This works for one computer, within the next hour. Don't share it.</small>
+      <small>This works for one computer, within the next hour. Don't share it. Porchside can reach the computers you add, but they can't reach each other.</small>
     {/if}
   </div>
   <button class="button main" type="button" onclick={onjoined}>I've done this</button>

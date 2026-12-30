@@ -5,11 +5,14 @@ pub mod db;
 pub mod devices;
 pub mod error;
 pub mod files;
+pub mod key;
 pub mod library;
 pub mod mcp;
 pub mod names;
 pub mod network;
 pub mod play;
+pub mod sandbox;
+pub mod serve;
 pub mod ssh;
 pub mod subtitles;
 pub mod terminal;
@@ -20,12 +23,13 @@ use std::sync::Arc;
 
 use axum::{
     Router,
+    middleware::from_fn,
     routing::{delete, get, patch, post, put},
 };
-use russh::keys::PrivateKey;
 
 use crate::{
-    auth::LoginGuard, config::Config, copies::Copies, db::Db, devices::Pool, play::Player,
+    auth::LoginGuard, config::Config, copies::Copies, db::Db, devices::Pool, key::Key,
+    play::Player,
 };
 
 /// Everything a request handler can reach. Cloning is cheap.
@@ -37,20 +41,28 @@ pub struct App {
     pub pool: Arc<Pool>,
     pub copies: Arc<Copies>,
     pub player: Arc<Player>,
-    /// The key Porchside signs in to devices with.
-    pub key: Arc<PrivateKey>,
+    pub key: Arc<Key>,
 }
 
 impl App {
     pub fn new(config: Config) -> anyhow::Result<Self> {
         std::fs::create_dir_all(&config.data_dir)?;
-        let db = Db::open(&config.data_dir.join("porchside.db"))?;
+        let path = config.data_dir.join("porchside.db");
+        let db = Db::open(&path)?;
+        // They have the key to every device in them. New ones already are private.
+        #[cfg(unix)]
+        for path in ["porchside.db", "porchside.db-wal"].map(|name| config.data_dir.join(name)) {
+            let private = std::os::unix::fs::PermissionsExt::from_mode(0o600);
+            if path.exists() {
+                std::fs::set_permissions(path, private)?;
+            }
+        }
         Self::with_db(config, db)
     }
 
     pub fn with_db(config: Config, db: Db) -> anyhow::Result<Self> {
         Ok(Self {
-            key: Arc::new(devices::load_key(&db)?),
+            key: Arc::new(Key::load(&db)?),
             db,
             player: Arc::new(Player::new(config.conversions)),
             config: Arc::new(config),
@@ -86,10 +98,10 @@ pub fn router(app: App) -> Router {
             get(files::list).delete(files::delete),
         )
         .route("/api/devices/{id}/download", get(files::download))
-        .route("/api/devices/{id}/upload", put(files::upload))
         .route("/api/devices/{id}/folder", post(files::new_folder))
         .route("/api/devices/{id}/rename", post(files::rename))
         .route("/api/devices/{id}/terminal", get(terminal::open))
+        .route("/api/key", post(key::replace))
         .route("/api/copies", get(copies::list).post(copies::start))
         .route("/api/copies/{id}", delete(copies::cancel))
         .route("/api/libraries", get(library::list).post(library::add))
@@ -114,6 +126,9 @@ pub fn router(app: App) -> Router {
         .route("/api/tokens", get(tokens::list).post(tokens::add))
         .route("/api/tokens/{id}", delete(tokens::remove))
         .merge(mcp::routes(&app))
+        .layer(from_fn(serve::read_json))
+        // After that, because a file that is sent can be JSON too.
+        .route("/api/devices/{id}/upload", put(files::upload))
         .fallback(web::serve)
         .with_state(app)
 }

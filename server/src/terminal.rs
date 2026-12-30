@@ -27,6 +27,7 @@ use crate::{
 
 const OPEN_TIMEOUT: Duration = Duration::from_secs(5);
 const CHECK_ACCESS: Duration = Duration::from_secs(15);
+const CLOSE_TIMEOUT: Duration = Duration::from_secs(5);
 
 #[derive(Clone, Copy, Deserialize)]
 pub struct Size {
@@ -71,7 +72,7 @@ pub async fn open(
     let mut channel = timeout(OPEN_TIMEOUT, session.terminal(cols, rows)).await;
     if !matches!(channel, Ok(Ok(_))) {
         // The connection may have died while idle, so try a fresh one once.
-        app.pool.forget(device.id);
+        app.pool.forget(&device);
         session = app.pool.session(&app, &device).await?;
         channel = timeout(OPEN_TIMEOUT, session.terminal(cols, rows)).await;
     }
@@ -96,11 +97,24 @@ async fn carry(
     _session: Arc<Session>,
     allowed: impl Fn() -> bool,
 ) {
-    let mut check = interval(CHECK_ACCESS);
+    // Losing access also ends what is open, even while something is being sent.
+    let refused = async {
+        let mut check = interval(CHECK_ACCESS);
+        while allowed() {
+            check.tick().await;
+        }
+    };
+    tokio::select! {
+        () = refused => {}
+        () = pass_on(&mut socket, &mut channel) => {}
+    }
+    let _ = channel.close().await;
+    let _ = timeout(CLOSE_TIMEOUT, socket.send(Message::Close(None))).await;
+}
+
+async fn pass_on(socket: &mut WebSocket, channel: &mut Channel<Msg>) {
     loop {
         let working = tokio::select! {
-            // Losing access also ends what is open.
-            _ = check.tick() => allowed(),
             typed = socket.recv() => match typed {
                 Some(Ok(Message::Binary(data))) => channel.data_bytes(data).await.is_ok(),
                 Some(Ok(Message::Text(text))) => match serde_json::from_str::<Size>(&text) {
@@ -125,8 +139,6 @@ async fn carry(
             break;
         }
     }
-    let _ = channel.close().await;
-    let _ = socket.send(Message::Close(None)).await;
 }
 
 #[cfg(test)]

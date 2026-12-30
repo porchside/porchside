@@ -25,6 +25,7 @@ use crate::{
 };
 
 const CHUNK: usize = 256 * 1024;
+const MAX_FOLDERS: usize = 200_000;
 
 /// A device opened for one person, which keeps them inside what they may use.
 pub struct Place {
@@ -32,6 +33,8 @@ pub struct Place {
     access: Access,
     session: Arc<Session>,
     home: String,
+    user: i64,
+    need: Files,
 }
 
 impl Place {
@@ -46,7 +49,24 @@ impl Place {
             access,
             session,
             home,
+            user: user.id,
+            need,
         })
+    }
+
+    /// Whether this person may still do this, for work that takes a while.
+    pub fn check(&self, app: &App) -> ApiResult<()> {
+        let user = User::load(app, self.user)?.ok_or_else(ApiError::forbidden)?;
+        let (_, access) = devices::find(app, &user, self.device.id)?;
+        if access.files < self.need || access.folder != self.access.folder {
+            return Err(ApiError::forbidden());
+        }
+        Ok(())
+    }
+
+    /// Whether this person is kept inside one folder.
+    pub fn is_limited(&self) -> bool {
+        !self.access.folder.is_empty()
     }
 
     pub fn session(&self) -> &Session {
@@ -72,15 +92,10 @@ impl Place {
     /// The real location of something that exists, with links followed, or an
     /// error if that is outside the folder this person may use.
     pub async fn existing(&self, path: &str) -> ApiResult<String> {
-        let real = real_path(self.sftp().await?, path).await?;
-        if self.access.folder.is_empty() {
-            return Ok(real);
-        }
-        let folder = real_path(self.sftp().await?, &self.access.folder).await?;
-        if is_inside(&folder, &real) {
-            Ok(real)
+        if self.is_limited() {
+            real_path_inside(&self.session, &self.access.folder, path).await
         } else {
-            Err(ApiError::forbidden())
+            Ok(real_path(self.sftp().await?, path).await?)
         }
     }
 
@@ -99,6 +114,27 @@ impl Place {
 
 async fn real_path(sftp: &SftpSession, path: &str) -> Result<String, SshError> {
     Ok(sftp.canonicalize(path).await?)
+}
+
+/// The real location of something, or an error if that isn't inside a folder.
+pub async fn real_path_inside(session: &Session, folder: &str, path: &str) -> ApiResult<String> {
+    let sftp = session.files().await?;
+    let (folder, real) = (real_path(sftp, folder).await?, real_path(sftp, path).await?);
+    if !is_inside(&folder, &real) {
+        return Err(ApiError::forbidden());
+    }
+    if session.windows {
+        // Windows doesn't follow links when it is asked for the real location,
+        // so nothing on the way there may be one.
+        let mut at = folder.trim_end_matches('/').to_owned();
+        for name in real[at.len()..].split('/').filter(|name| !name.is_empty()) {
+            at = join(&at, name);
+            if session.is_hidden_link(&at).await? {
+                return Err(ApiError::forbidden());
+            }
+        }
+    }
+    Ok(real)
 }
 
 pub fn join(folder: &str, name: &str) -> String {
@@ -121,6 +157,16 @@ fn is_inside(folder: &str, path: &str) -> bool {
 fn check_name(name: &str) -> ApiResult<()> {
     if matches!(name, "" | "." | "..") || name.contains(['/', '\\', '\0']) {
         return Err(ApiError::bad("That name can't be used."));
+    }
+    Ok(())
+}
+
+/// Checks a name that comes from one device and will be used on another.
+pub fn check_copied_name(name: &str, target: &Session) -> ApiResult<()> {
+    if check_name(name).is_err() || (target.windows && name.contains(':')) {
+        return Err(ApiError::bad(format!(
+            "“{name}” can't be copied, because of its name. Rename it first."
+        )));
     }
     Ok(())
 }
@@ -156,12 +202,8 @@ pub async fn listing(place: &Place, path: &str) -> ApiResult<Value> {
     let sftp = place.sftp().await?;
 
     let mut entries = Vec::new();
-    for entry in sftp.read_dir(path.as_str()).await.map_err(SshError::from)? {
-        let name = entry.file_name();
-        if name == "." || name == ".." {
-            continue;
-        }
-        let mut details = entry.metadata();
+    for item in place.session.read_folder(&path).await? {
+        let (name, mut details) = (item.name, item.details);
         let link = details.is_symlink();
         if link && let Ok(target) = sftp.metadata(join(&path, &name)).await {
             details = target;
@@ -275,6 +317,12 @@ pub async fn send(
     };
     let mime = mime_guess::from_path(name_of(path)).first_or_octet_stream();
     let show = show && safe_to_show(mime.essence_str());
+    let mime = if show {
+        mime.essence_str()
+    } else {
+        // So that nothing saved on a device can act as a part of Porchside.
+        "application/octet-stream"
+    };
     let disposition = format!(
         "{}; filename*=UTF-8''{}",
         if show { "inline" } else { "attachment" },
@@ -293,7 +341,7 @@ pub async fn send(
         )?;
     }
     set(&mut response, header::CONTENT_LENGTH, &length.to_string())?;
-    set(&mut response, header::CONTENT_TYPE, mime.essence_str())?;
+    set(&mut response, header::CONTENT_TYPE, mime)?;
     set(&mut response, header::CONTENT_DISPOSITION, &disposition)?;
     set(&mut response, header::ETAG, &tag)?;
     set(&mut response, header::ACCEPT_RANGES, "bytes")?;
@@ -459,7 +507,7 @@ pub async fn delete(
 ) -> ApiResult<StatusCode> {
     let place = Place::open(&app, &user, id, Files::Write).await?;
     let path = place.item(&at.path).await?;
-    remove_tree(place.sftp().await?, &path).await?;
+    remove_tree(&place.session, &path).await?;
     app.db
         .log(user.id, "delete", &format!("{}: {path}", place.device.name))?;
     Ok(StatusCode::NO_CONTENT)
@@ -467,32 +515,44 @@ pub async fn delete(
 
 /// Removes a file, a link, or a folder with everything in it. Links inside are
 /// removed, not followed.
-async fn remove_tree(sftp: &SftpSession, path: &str) -> Result<(), SshError> {
-    if !sftp.symlink_metadata(path).await?.is_dir() {
-        return Ok(sftp.remove_file(path).await?);
+async fn remove_tree(session: &Session, path: &str) -> Result<(), SshError> {
+    let sftp = session.files().await?;
+    let details = sftp.symlink_metadata(path).await?;
+    if !details.is_dir() || session.is_hidden_link(path).await? {
+        return remove_one(session, path).await;
     }
     let mut folders = vec![path.to_owned()];
     let mut next = 0;
     while next < folders.len() {
         let folder = folders[next].clone();
         next += 1;
-        for entry in sftp.read_dir(folder.as_str()).await? {
-            let name = entry.file_name();
-            if name == "." || name == ".." {
-                continue;
-            }
-            let item = join(&folder, &name);
-            if entry.metadata().is_dir() {
-                folders.push(item);
+        for item in session.read_folder(&folder).await? {
+            let path = join(&folder, &item.name);
+            if item.details.is_dir() && !session.is_hidden_link(&path).await? {
+                folders.push(path);
             } else {
-                sftp.remove_file(item).await?;
+                remove_one(session, &path).await?;
             }
+        }
+        if folders.len() > MAX_FOLDERS {
+            return Err(SshError::TooMany);
         }
     }
     for folder in folders.iter().rev() {
         sftp.remove_dir(folder.as_str()).await?;
     }
     Ok(())
+}
+
+/// Removes a file or a link, but never what a link points to.
+async fn remove_one(session: &Session, path: &str) -> Result<(), SshError> {
+    let sftp = session.files().await?;
+    match sftp.remove_file(path).await {
+        // Windows treats a link to a folder as a folder. This only works for an
+        // empty one, so it can't remove anything else.
+        Err(_) if session.windows => Ok(sftp.remove_dir(path).await?),
+        result => Ok(result?),
+    }
 }
 
 #[cfg(test)]

@@ -14,10 +14,16 @@ services:
     build: ..
     restart: unless-stopped
     ports:
-      - "${PORCHSIDE_PORT:-8080}:8080"
+      # Set PORCHSIDE_BIND to 127.0.0.1 if only this computer should reach it,
+      # such as when a reverse proxy runs here.
+      - "${PORCHSIDE_BIND:-0.0.0.0}:${PORCHSIDE_PORT:-8080}:8080"
     environment:
       # The address people open. Set it to https://… if you use a reverse proxy.
       PORCHSIDE_URL: ${PORCHSIDE_URL:-}
+      # The address of your reverse proxy, so that password guessing is slowed
+      # down for each visitor and not for everyone at once. Or "any" if nothing
+      # else can reach Porchside.
+      PORCHSIDE_PROXY: ${PORCHSIDE_PROXY:-}
       # Chosen for you if you leave it empty.
       PORCHSIDE_SETUP_CODE: ${PORCHSIDE_SETUP_CODE:-}
       # How many videos may be converted at the same time.
@@ -32,6 +38,8 @@ services:
     extra_hosts:
       # Add this computer itself as a device with the address host.docker.internal
       - "host.docker.internal:host-gateway"
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
     volumes:
       - data:/data
 

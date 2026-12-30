@@ -20,7 +20,7 @@ version=$([ -f .env ] && sed -n 's/^PORCHSIDE_VERSION=//p' .env | tail -1 || tru
 [ -z "$version" ] || say "PORCHSIDE_VERSION in .env keeps you at $version. Remove it there to get the newest one."
 if ! docker pull --quiet "ghcr.io/porchside/porchside:${version:-latest}" > /dev/null 2>&1; then
   say "There is no ready-made version to download, so it is built here. That can take ten minutes or more."
-  docker compose build porchside
+  docker compose build --pull porchside
 fi
 docker compose pull --quiet --ignore-buildable
 docker compose up -d --wait || stop "Something didn't start. To see why, run: docker compose logs"

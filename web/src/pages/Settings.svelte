@@ -1,6 +1,7 @@
 <script lang="ts">
   import Bot from "@lucide/svelte/icons/bot";
   import Clapperboard from "@lucide/svelte/icons/clapperboard";
+  import KeyRound from "@lucide/svelte/icons/key-round";
   import Network from "@lucide/svelte/icons/network";
   import Plus from "@lucide/svelte/icons/plus";
   import Refresh from "@lucide/svelte/icons/refresh-cw";
@@ -32,7 +33,7 @@
   let libraries = $state<Library[]>([]);
   let devices = $state<Device[]>([]);
   let tokens = $state<{ id: number; name: string; created_at: number; used_at: number | null }[]>([]);
-  let dialog = $state<"" | "person" | "library" | "share" | "token" | "join">("");
+  let dialog = $state<"" | "key" | "person" | "library" | "share" | "token" | "join">("");
   let removing = $state<{ title: string; text: string; run: () => Promise<unknown> } | null>(null);
   let busy = $state(false);
   let problem = $state("");
@@ -94,6 +95,12 @@
       toast(message(error), true);
     }
     scanning = 0;
+  }
+
+  async function replaceKey() {
+    const { old_key_left_on: left } = await api<{ old_key_left_on: string[] }>("POST", "/key");
+    if (left.length) toast(`The new key works, but the old one couldn't be removed from ${left.join(", ")}.`, true);
+    else toast("Every device has the new key");
   }
 
   async function openSharing(item: Library) {
@@ -234,11 +241,18 @@
         <label class="field">
           <span>New password</span>
           <input class="input" type="password" bind:value={passwords.next} required minlength="10" autocomplete="new-password" />
-          <small>At least 10 characters. Other browsers you use are signed out.</small>
+          <small>At least 10 characters. Your other browsers are signed out, and your assistants are disconnected.</small>
         </label>
         {#if problem && !dialog}<p class="problem" role="alert">{problem}</p>{/if}
         <button class="button" disabled={busy}>Change password</button>
       </form>
+      {#if admin}
+        <div class="panel form">
+          <h3>Porchside's key</h3>
+          <p class="muted">Porchside signs in to every device with its own key, which is also in your backups. If someone else may have seen a backup, replace it.</p>
+          <button class="button" onclick={() => open("key")}><KeyRound /> Replace the key</button>
+        </div>
+      {/if}
       <div class="row spread">
         <button class="button" onclick={signOut}>Sign out</button>
         <span class="muted small">Porchside {session.version}</span>
@@ -252,7 +266,10 @@
     run={async () => { await removing!.run(); await load(); }} />
 {/if}
 
-{#if dialog === "person"}
+{#if dialog === "key"}
+  <Confirm title="Replace Porchside's key?" action="Replace it" onclose={() => (dialog = "")}
+    text="Every device has to be on. Each gets the new key, and the old one stops working everywhere." run={replaceKey} />
+{:else if dialog === "person"}
   <Dialog title="Add someone" onclose={() => (dialog = "")}>
     <form class="form" onsubmit={(event) => attempt(event, async () => { await api("POST", "/users", person); dialog = ""; })}>
       <label class="field"><span>Name</span><input class="input" bind:value={person.name} required maxlength="40" autocomplete="off" /></label>

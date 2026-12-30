@@ -50,6 +50,13 @@
     }
   }
 
+  async function remove() {
+    const { key_removed } = await api<{ key_removed: boolean }>("DELETE", `/devices/${id}`);
+    go("/");
+    if (key_removed) return;
+    toast(`${device!.name} couldn't be reached, so it still accepts Porchside's key. To change that, delete the line that ends in "porchside" from .ssh/authorized_keys on it.`, true);
+  }
+
   async function openPeople() {
     try {
       const [users, access] = await Promise.all([
@@ -150,8 +157,11 @@
         </label>
         {#if person.access.terminal}
           <p class="small note">With the terminal, {person.name} can reach everything {device!.username} can on this device, including files outside the folder above.</p>
-        {:else if person.access.files === "write" && !person.access.folder}
-          <p class="small note">Someone who can change every file can also change how the device works. Choose a folder to prevent that.</p>
+        {:else if person.access.files === "write"}
+          <p class="small note">
+            {person.access.folder ? "" : "Someone who can change every file can also change how the device works. "}Choose a folder that only has
+            what you share. A home folder has hidden files that decide who can sign in to the device.
+          </p>
         {/if}
       </div>
     {:else}
@@ -160,8 +170,8 @@
   </Dialog>
 {:else if dialog === "remove"}
   <Confirm title="Remove {device!.name}?" action="Remove" onclose={() => (dialog = "")}
-    text="Its movies and everyone's access disappear from Porchside. Nothing on the device itself is deleted."
-    run={async () => { await api("DELETE", `/devices/${id}`); go("/"); }} />
+    text="Its movies and everyone's access disappear from Porchside, and Porchside can't sign in to it any more. Your files on it stay."
+    run={remove} />
 {/if}
 
 <style>

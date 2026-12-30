@@ -46,12 +46,16 @@ async fn changing_a_password_signs_out_other_browsers() {
     let wrong = json!({ "current": "not this one", "next": "another long password" });
     let (code, _, _) = call(&server, "PUT", "/api/password", &here, wrong).await;
     assert_eq!(code, StatusCode::BAD_REQUEST);
+    let assistant = json!({ "name": "Assistant" });
+    call(&server, "POST", "/api/tokens", &here, assistant).await;
     let right = json!({ "current": PASSWORD, "next": "another long password" });
     let (code, _, _) = call(&server, "PUT", "/api/password", &here, right).await;
     assert_eq!(code, StatusCode::NO_CONTENT);
 
     let (code, _, _) = call(&server, "GET", "/api/users", &here, Value::Null).await;
     assert_eq!(code, StatusCode::OK);
+    let (_, tokens, _) = call(&server, "GET", "/api/tokens", &here, Value::Null).await;
+    assert_eq!(tokens, json!([]), "assistants are disconnected");
     let (code, _, _) = call(&server, "GET", "/api/users", elsewhere, Value::Null).await;
     assert_eq!(code, StatusCode::UNAUTHORIZED);
     let (code, _, _) = call(&server, "POST", "/api/login", "", login).await;

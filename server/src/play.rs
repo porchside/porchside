@@ -6,7 +6,10 @@
 use std::{
     collections::HashMap,
     process::Stdio,
-    sync::{Arc, Mutex},
+    sync::{
+        Arc, Mutex,
+        atomic::{AtomicBool, Ordering},
+    },
     time::Duration,
 };
 
@@ -20,26 +23,54 @@ use axum::{
 use rusqlite::OptionalExtension;
 use serde::Deserialize;
 use serde_json::{Value, json};
-use tokio::{io::AsyncReadExt, process::Command, sync::Semaphore, time::timeout};
+use tokio::{
+    io::AsyncReadExt,
+    process::Command,
+    sync::{Semaphore, mpsc},
+    time::timeout,
+};
 
 use crate::{
     App,
     auth::{User, new_token},
     error::{ApiError, ApiResult},
-    files,
     library::{self, Media},
+    sandbox,
 };
 
 const PROBE_TIMEOUT: Duration = Duration::from_secs(60);
 const QUEUE_TIMEOUT: Duration = Duration::from_secs(10);
+/// How long a player may read nothing, such as while it is paused, before its
+/// place goes to someone else. It starts again by itself when it goes on.
+const IDLE_TIMEOUT: Duration = Duration::from_secs(180);
 const CHUNK: usize = 64 * 1024;
+const PROBES: usize = 4;
+const MAX_PROBE: u64 = 4 * 1024 * 1024;
 /// The only kinds of file ffmpeg may open. Others, such as playlists, could
 /// make it fetch things from addresses that are written inside the file.
 const KINDS: &str = "matroska,webm,mov,mp4,avi,mpegts,mpeg,mpegvideo,asf,flv,ogg";
+/// Rules for everything that reads a video. The last one is the most memory for
+/// one picture, which is plenty for 8K.
+const LIMITS: [&str; 6] = [
+    "-format_whitelist",
+    KINDS,
+    "-protocol_whitelist",
+    "http,tcp",
+    "-max_alloc",
+    "268435456",
+];
 
 pub struct Player {
     tickets: Arc<Mutex<HashMap<String, Arc<Media>>>>,
     slots: Arc<Semaphore>,
+    probes: Semaphore,
+}
+
+fn busy() -> ApiError {
+    ApiError::new(
+        axum::http::StatusCode::SERVICE_UNAVAILABLE,
+        "Too many videos are being converted right now. Try again soon.",
+    )
 }
 
 impl Player {
@@ -47,6 +78,7 @@ impl Player {
         Self {
             tickets: Arc::default(),
             slots: Arc::new(Semaphore::new(conversions)),
+            probes: Semaphore::new(PROBES),
         }
     }
 
@@ -102,27 +134,38 @@ pub async fn source(
         .get(&key)
         .cloned()
         .ok_or_else(ApiError::not_found)?;
-    let session = library::session_for(&app, &media).await?;
-    files::send(&session, &media.path, &headers, true).await
+    media.send_video(&app, &headers).await
 }
 
-async fn ffprobe(args: &[&str], url: &str) -> ApiResult<Value> {
-    let work = Command::new("ffprobe")
-        .args(["-v", "error", "-of", "json", "-format_whitelist", KINDS])
+async fn ffprobe(app: &App, args: &[&str], url: &str) -> ApiResult<Value> {
+    let _turn = timeout(QUEUE_TIMEOUT, app.player.probes.acquire())
+        .await
+        .map_err(|_| busy())?;
+    let mut command = sandbox::command(app, "ffprobe");
+    command.args(["-v", "error", "-of", "json"]).args(LIMITS);
+    let mut child = command
         .args(args)
         .arg(url)
         .stdin(Stdio::null())
+        .stdout(Stdio::piped())
         .stderr(Stdio::inherit())
         .kill_on_drop(true)
-        .output();
-    let output = timeout(PROBE_TIMEOUT, work)
+        .spawn()
+        .map_err(|error| ApiError::internal(format!("ffprobe didn't start: {error}")))?;
+    let output = child.stdout.take().expect("stdout is piped");
+    let work = async {
+        let mut text = Vec::new();
+        output.take(MAX_PROBE).read_to_end(&mut text).await?;
+        Ok::<_, std::io::Error>((child.wait().await?, text))
+    };
+    let (status, text) = timeout(PROBE_TIMEOUT, work)
         .await
         .map_err(|_| ApiError::bad("Reading this video took too long."))?
-        .map_err(|error| ApiError::internal(format!("ffprobe didn't start: {error}")))?;
-    if !output.status.success() {
+        .map_err(ApiError::internal)?;
+    if !status.success() {
         return Err(ApiError::bad("This file couldn't be read as a video."));
     }
-    serde_json::from_slice(&output.stdout).map_err(ApiError::internal)
+    serde_json::from_slice(&text).map_err(ApiError::internal)
 }
 
 /// What is in a video, so the player can decide if it needs converting.
@@ -181,7 +224,8 @@ pub async fn info(
         return Ok(Json(saved));
     }
     let ticket = app.player.ticket(media);
-    let probe = ffprobe(&["-show_format", "-show_streams"], &ticket.url(&app)).await?;
+    let show = ["-show_format", "-show_streams"];
+    let probe = ffprobe(&app, &show, &ticket.url(&app)).await?;
     let info = summarise(&probe);
     app.db.with(|db| {
         db.execute(
@@ -217,7 +261,7 @@ pub async fn start_point(
         "-show_entries",
         "packet=pts_time",
     ];
-    let probe = ffprobe(&args, &ticket.url(&app)).await?;
+    let probe = ffprobe(&app, &args, &ticket.url(&app)).await?;
     let start = probe["packets"][0]["pts_time"]
         .as_str()
         .and_then(|text| text.parse::<f64>().ok())
@@ -252,17 +296,12 @@ pub async fn convert(
     // so wait a moment for a free place.
     let slot = timeout(QUEUE_TIMEOUT, app.player.slots.clone().acquire_owned())
         .await
-        .map_err(|_| {
-            ApiError::new(
-                axum::http::StatusCode::SERVICE_UNAVAILABLE,
-                "Too many videos are being converted right now. Try again soon.",
-            )
-        })?
+        .map_err(|_| busy())?
         .map_err(ApiError::internal)?;
     let ticket = app.player.ticket(media);
 
-    let mut command = Command::new("ffmpeg");
-    command.args(["-nostdin", "-v", "error", "-format_whitelist", KINDS]);
+    let mut command = sandbox::command(&app, "ffmpeg");
+    command.args(["-nostdin", "-v", "error"]).args(LIMITS);
     // A little after the start point, so that ffmpeg doesn't pick the one
     // before it. The result is moved back to begin at zero below.
     let start = if form.copy && form.start > 0.0 {
@@ -287,6 +326,20 @@ pub async fn convert(
     command.args(["-avoid_negative_ts", "make_zero", "-f", "mp4"]);
     command.args(["-movflags", "frag_keyframe+empty_moov+default_base_moof"]);
     command.arg("pipe:1");
+    let body = pass_on(command, (ticket, slot))?;
+    Ok((
+        [
+            (header::CONTENT_TYPE, "video/mp4"),
+            (header::CACHE_CONTROL, "no-store"),
+        ],
+        body,
+    )
+        .into_response())
+}
+
+/// Starts ffmpeg and sends on what it makes, until it is done, or the player
+/// goes away or reads nothing for too long. Holds on to `held` until then.
+fn pass_on(mut command: Command, held: impl Send + 'static) -> ApiResult<Body> {
     let mut child = command
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
@@ -294,24 +347,42 @@ pub async fn convert(
         .kill_on_drop(true)
         .spawn()
         .map_err(|error| ApiError::internal(format!("ffmpeg didn't start: {error}")))?;
-    let output = child.stdout.take().expect("stdout is piped");
-
-    // When the player goes away this is dropped, which stops ffmpeg.
-    let running = (output, child, ticket, slot);
-    let body = futures_util::stream::try_unfold(running, |mut running| async move {
-        let mut chunk = vec![0; CHUNK];
-        let count = running.0.read(&mut chunk).await?;
-        chunk.truncate(count);
-        Ok::<_, std::io::Error>((count > 0).then(|| (Bytes::from(chunk), running)))
+    let mut output = child.stdout.take().expect("stdout is piped");
+    let (sender, receiver) = mpsc::channel(4);
+    let done = Arc::new(AtomicBool::new(false));
+    let is_done = done.clone();
+    tokio::spawn(async move {
+        let _held = (child, held);
+        loop {
+            let mut chunk = vec![0; CHUNK];
+            let count = tokio::select! {
+                count = output.read(&mut chunk) => count,
+                () = sender.closed() => return,
+            };
+            match count {
+                Ok(0) => return is_done.store(true, Ordering::Release),
+                Ok(count) => chunk.truncate(count),
+                Err(_) => return,
+            }
+            let sent = sender.send_timeout(Bytes::from(chunk), IDLE_TIMEOUT).await;
+            if sent.is_err() {
+                return;
+            }
+        }
     });
-    Ok((
-        [
-            (header::CONTENT_TYPE, "video/mp4"),
-            (header::CACHE_CONTROL, "no-store"),
-        ],
-        Body::from_stream(body),
-    )
-        .into_response())
+    // Without the error, the player would take the end of this for the end of
+    // the film.
+    let chunks = futures_util::stream::try_unfold(receiver, move |mut receiver| {
+        let done = done.clone();
+        async move {
+            match receiver.recv().await {
+                Some(chunk) => Ok(Some((chunk, receiver))),
+                None if done.load(Ordering::Acquire) => Ok(None),
+                None => Err(std::io::Error::other("the conversion was stopped")),
+            }
+        }
+    });
+    Ok(Body::from_stream(chunks))
 }
 
 #[cfg(test)]

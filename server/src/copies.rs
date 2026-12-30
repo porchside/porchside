@@ -23,11 +23,13 @@ use crate::{
     auth::User,
     devices::Files,
     error::{ApiError, ApiResult},
-    files::{Place, join, name_of, put_in_place},
-    ssh::{SshError, open_at},
+    files::{Place, check_copied_name, join, name_of, put_in_place},
+    ssh::{MAX_ITEMS, Session, SshError, is_special, open_at},
 };
 
 const KEEP_FINISHED: usize = 50;
+/// Some files say that they are empty but aren't, such as those in /proc.
+const MAX_WITHOUT_SIZE: u64 = 1024 * 1024;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "lowercase")]
@@ -76,6 +78,17 @@ impl Copies {
         (id, stop)
     }
 
+    /// Stops and forgets what a removed person was copying. Someone new could
+    /// get the same number.
+    pub fn forget(&self, user: i64) {
+        self.all.lock().expect("copies").retain(|_, (copy, stop)| {
+            if copy.user_id == user {
+                stop.cancel();
+            }
+            copy.user_id != user
+        });
+    }
+
     fn update(&self, id: i64, change: impl FnOnce(&mut Copy)) {
         if let Some((copy, _)) = self.all.lock().expect("copies").get_mut(&id) {
             change(copy);
@@ -101,7 +114,9 @@ pub async fn start(
     let folder = to.existing(&form.to_folder).await?;
     let mut sources = Vec::new();
     for path in &form.paths {
-        sources.push(from.existing(path).await?);
+        let path = from.existing(path).await?;
+        check_copied_name(name_of(&path), to.session())?;
+        sources.push(path);
     }
     let name = match sources.as_slice() {
         [] => return Err(ApiError::bad("Choose something to copy.")),
@@ -145,7 +160,7 @@ pub async fn start(
             Some(Ok(())) => copy.stage = Stage::Done,
             Some(Err(error)) => {
                 copy.stage = Stage::Failed;
-                copy.error = Some(ApiError::from(error).message);
+                copy.error = Some(error.message);
             }
             None => copy.stage = Stage::Cancelled,
         });
@@ -166,31 +181,39 @@ async fn run(
     to: &Place,
     sources: Vec<String>,
     folder: &str,
-) -> Result<(), SshError> {
+) -> ApiResult<()> {
     let (source, target) = (from.sftp().await?, to.sftp().await?);
     let mut steps = Vec::new();
     for path in sources {
         let free = free_name(target, folder, name_of(&path)).await?;
-        plan(source, path, free, &mut steps).await?;
+        plan(from.session(), to.session(), path, free, &mut steps).await?;
     }
-    let total = steps
-        .iter()
-        .filter_map(|step| step.file.as_ref())
-        .map(|(_, size)| size)
-        .sum();
+    let sizes = steps.iter().filter_map(|step| step.file.as_ref());
+    let total = sizes.fold(0_u64, |sum, (_, size)| sum.saturating_add(*size));
     app.copies.update(id, |copy| copy.total = total);
 
     for step in steps {
-        let Some((path, _)) = step.file else {
-            target.create_dir(step.target.as_str()).await?;
+        // A copy can take hours, and what this person may do can change.
+        from.check(app)?;
+        to.check(app)?;
+        let folder = step.target.rsplit_once('/').map_or("/", |(folder, _)| folder);
+        if to.is_limited() {
+            to.existing(folder).await?;
+        }
+        let Some((path, size)) = step.file else {
+            let made = target.create_dir(step.target.as_str()).await;
+            made.map_err(SshError::from)?;
             continue;
         };
+        if from.is_limited() && from.existing(&path).await? != path {
+            return Err(ApiError::forbidden());
+        }
         let part = format!("{}.{}.part", step.target, &crate::auth::new_token()[..8]);
         let cleanup = RemoveUnfinished {
             place: to.session_handle(),
             path: Some(part.clone()),
         };
-        copy_file(app, id, source, &path, target, &part).await?;
+        copy_file(app, id, source, &path, size, target, &part).await?;
         put_in_place(target, &part, &step.target).await?;
         cleanup.finished();
     }
@@ -198,14 +221,18 @@ async fn run(
 }
 
 /// Lists everything to copy, folders before what is in them. Links are left
-/// out, because they may point anywhere on the other device.
+/// out, because they may point anywhere on the other device. The names come
+/// from one device and decide where things go on the other, so nothing is
+/// copied unless all of them are good.
 async fn plan(
-    sftp: &SftpSession,
+    from: &Session,
+    to: &Session,
     path: String,
     target: String,
     steps: &mut Vec<Step>,
-) -> Result<(), SshError> {
-    let details = sftp.metadata(path.as_str()).await?;
+) -> ApiResult<()> {
+    let details = from.files().await?.metadata(path.as_str()).await;
+    let details = details.map_err(SshError::from)?;
     if !details.is_dir() {
         steps.push(Step {
             target,
@@ -219,21 +246,24 @@ async fn plan(
             target: target.clone(),
             file: None,
         });
-        for entry in sftp.read_dir(path.as_str()).await? {
-            let name = entry.file_name();
-            let details = entry.metadata();
-            if name == "." || name == ".." || details.is_symlink() {
+        for item in from.read_folder(&path).await? {
+            let (name, details) = (item.name, item.details);
+            if details.is_symlink() || is_special(&details) {
                 continue;
             }
+            check_copied_name(&name, to)?;
             let (path, target) = (join(&path, &name), join(&target, &name));
-            if details.is_dir() {
-                folders.push((path, target));
-            } else {
+            if !details.is_dir() {
                 steps.push(Step {
                     target,
                     file: Some((path, details.size.unwrap_or(0))),
                 });
+            } else if !from.is_hidden_link(&path).await? {
+                folders.push((path, target));
             }
+        }
+        if steps.len() + folders.len() > MAX_ITEMS {
+            return Err(SshError::TooMany.into());
         }
     }
     Ok(())
@@ -270,10 +300,14 @@ async fn copy_file(
     id: i64,
     source: &SftpSession,
     path: &str,
+    size: u64,
     target: &SftpSession,
     part: &str,
 ) -> Result<(), SshError> {
-    let mut input = open_at(source, path, 0).await?;
+    // Never more than the file had, or one that keeps growing, or a device that
+    // makes it up, would fill the disk.
+    let most = if size == 0 { MAX_WITHOUT_SIZE } else { size };
+    let mut input = open_at(source, path, 0).await?.take(most);
     let mut output = target
         .open_with_flags(
             part,

@@ -5,7 +5,10 @@
 
 use std::{
     io::SeekFrom,
-    sync::{Arc, Mutex},
+    sync::{
+        Arc, Mutex,
+        atomic::{AtomicBool, Ordering},
+    },
     time::Duration,
 };
 
@@ -16,8 +19,8 @@ use russh::{
     keys::{HashAlg, PrivateKey, PrivateKeyWithHashAlg, PublicKeyOrCertificate},
 };
 use russh_sftp::{
-    client::{SftpSession, fs::File},
-    protocol::StatusCode,
+    client::{RawSftpSession, SftpSession, error::Error as SftpError, fs::File},
+    protocol::{FileAttributes, StatusCode},
 };
 use tokio::{io::AsyncSeekExt, sync::OnceCell};
 
@@ -25,6 +28,12 @@ const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
 const SIGN_IN_TIMEOUT: Duration = Duration::from_secs(30);
 const COMMAND_TIMEOUT: Duration = Duration::from_secs(30);
 const MAX_OUTPUT: usize = 1024 * 1024;
+const FOLDER_TIMEOUT: Duration = Duration::from_secs(120);
+/// A device that lists more than this in one folder is probably broken, and
+/// would use up all memory if it never stopped.
+pub const MAX_ITEMS: usize = 200_000;
+/// Longer than any system allows.
+const MAX_NAME_BYTES: usize = 1024;
 /// Large enough that a slow link is not held back while streaming a movie.
 const WINDOW_SIZE: u32 = 16 * 1024 * 1024;
 /// How many blocks to ask for at once. Measured with the streaming benchmark:
@@ -41,6 +50,8 @@ pub enum SshError {
     HostKeyChanged { found: String },
     #[error("the device did not accept this sign-in")]
     AuthRejected,
+    #[error("there are too many files and folders in here to handle at once")]
+    TooMany,
     #[error("a command on the device failed: {0}")]
     Command(String),
     #[error(transparent)]
@@ -54,9 +65,7 @@ pub enum SshError {
 impl SshError {
     pub fn status(&self) -> Option<StatusCode> {
         match self {
-            Self::Sftp(russh_sftp::client::error::Error::Status(status)) => {
-                Some(status.status_code)
-            }
+            Self::Sftp(SftpError::Status(status)) => Some(status.status_code),
             _ => None,
         }
     }
@@ -131,9 +140,26 @@ pub async fn probe_host_key(target: &Target) -> Result<String, SshError> {
     }
 }
 
+/// Something in a folder on a device.
+pub struct Item {
+    pub name: String,
+    pub details: FileAttributes,
+}
+
+/// Whether something is a pipe, a device or the like, which can't be copied.
+pub fn is_special(details: &FileAttributes) -> bool {
+    const TYPE: u32 = 0o170_000;
+    let kind = details.permissions.unwrap_or(0) & TYPE;
+    !matches!(kind, 0 | 0o100_000 | 0o040_000 | 0o120_000)
+}
+
 pub struct Session {
     handle: client::Handle<HostKeyCheck>,
     files: OnceCell<SftpSession>,
+    folders: OnceCell<RawSftpSession>,
+    broken: AtomicBool,
+    /// Windows has its own kind of links and its own rules for names.
+    pub windows: bool,
 }
 
 pub struct Output {
@@ -167,6 +193,9 @@ impl Session {
         Ok(Self {
             handle,
             files: OnceCell::new(),
+            folders: OnceCell::new(),
+            broken: AtomicBool::new(false),
+            windows: false,
         })
     }
 
@@ -176,6 +205,71 @@ impl Session {
         self.files
             .get_or_try_init(|| self.sftp(DEFAULT_READ_AHEAD))
             .await
+    }
+
+    /// Everything in a folder. What a device says isn't trusted here: a hostile
+    /// one could name a file "../x", or never stop listing.
+    pub async fn read_folder(&self, path: &str) -> Result<Vec<Item>, SshError> {
+        let result = tokio::time::timeout(FOLDER_TIMEOUT, self.list(path))
+            .await
+            .unwrap_or(Err(SshError::Timeout));
+        // Anything but a plain "no" means that this connection is stuck.
+        if let Err(error) = &result
+            && error.status().is_none()
+            && !matches!(error, SshError::TooMany)
+        {
+            self.broken.store(true, Ordering::Relaxed);
+        }
+        result
+    }
+
+    async fn list(&self, path: &str) -> Result<Vec<Item>, SshError> {
+        let connect = async || {
+            let raw = RawSftpSession::new(self.sftp_channel().await?.into_stream());
+            raw.init().await?;
+            Ok::<_, SshError>(raw)
+        };
+        let folders = self.folders.get_or_try_init(connect).await?;
+        let handle = folders.opendir(path).await?.handle;
+        let mut items = Vec::new();
+        let result = loop {
+            match folders.readdir(handle.clone()).await {
+                Ok(more) => {
+                    let usable = more.files.into_iter().filter(|file| is_name(&file.filename));
+                    items.extend(usable.map(|file| Item {
+                        name: file.filename,
+                        details: file.attrs,
+                    }));
+                }
+                Err(SftpError::Status(status)) if status.status_code == StatusCode::Eof => {
+                    break Ok(());
+                }
+                Err(error) => break Err(error.into()),
+            }
+            if items.len() > MAX_ITEMS {
+                break Err(SshError::TooMany);
+            }
+        };
+        let _ = folders.close(handle).await;
+        result.map(|()| items)
+    }
+
+    /// Whether a folder is really a link to somewhere else. Windows has a kind
+    /// of link, called a junction, that is listed as an ordinary folder.
+    pub async fn is_hidden_link(&self, path: &str) -> Result<bool, SshError> {
+        if !self.windows {
+            return Ok(false);
+        }
+        match self.files().await?.read_link(path).await {
+            Ok(_) => Ok(true),
+            Err(error) => match SshError::from(error) {
+                // What it answers for something that is no link of any kind. For
+                // a junction it says "bad message" instead.
+                error if error.status() == Some(StatusCode::Failure) => Ok(false),
+                error if error.is_missing() || error.status().is_none() => Err(error),
+                _ => Ok(true),
+            },
+        }
     }
 
     pub async fn home(&self) -> Result<String, SshError> {
@@ -241,10 +335,7 @@ impl Session {
             ));
         }
         let output = if os == "windows" {
-            let script = include_str!("install_key.ps1").replace("PUBLIC_KEY", public_key);
-            let utf16: Vec<u8> = script.encode_utf16().flat_map(u16::to_le_bytes).collect();
-            let encoded = BASE64_STANDARD.encode(utf16);
-            self.run(&format!("powershell -NoProfile -EncodedCommand {encoded}"))
+            self.powershell(include_str!("install_key.ps1"), public_key)
                 .await?
         } else {
             self.run(&format!(
@@ -260,13 +351,53 @@ impl Session {
         }
     }
 
+    /// Takes back what `install_key` did.
+    pub async fn remove_key(&self, os: &str, public_key: &str) -> Result<(), SshError> {
+        // Without the comment after it, which people may have changed.
+        let key = public_key.split_whitespace().nth(1).unwrap_or("");
+        let safe = |c: char| c.is_ascii_alphanumeric() || "+/=".contains(c);
+        if key.len() < 40 || !key.chars().all(safe) {
+            return Err(SshError::Command(
+                "the key has unexpected characters".into(),
+            ));
+        }
+        let output = if os == "windows" {
+            self.powershell(include_str!("remove_key.ps1"), key).await?
+        } else {
+            self.run(&format!(
+                "sh -c 'umask 077; f=~/.ssh/authorized_keys; [ -f \"$f\" ] || exit 0; \
+                 t=$(mktemp \"$f.XXXXXX\") || exit 1; grep -vF \"{key}\" \"$f\" > \"$t\"; \
+                 [ $? -le 1 ] && cat \"$t\" > \"$f\"; e=$?; rm -f \"$t\"; exit $e'"
+            ))
+            .await?
+        };
+        if output.code == Some(0) {
+            Ok(())
+        } else {
+            Err(SshError::Command(output.text.trim().to_owned()))
+        }
+    }
+
+    async fn powershell(&self, script: &str, key: &str) -> Result<Output, SshError> {
+        let script = script.replace("PUBLIC_KEY", key);
+        let utf16: Vec<u8> = script.encode_utf16().flat_map(u16::to_le_bytes).collect();
+        let encoded = BASE64_STANDARD.encode(utf16);
+        self.run(&format!("powershell -NoProfile -EncodedCommand {encoded}"))
+            .await
+    }
+
     pub fn is_closed(&self) -> bool {
-        self.handle.is_closed()
+        self.handle.is_closed() || self.broken.load(Ordering::Relaxed)
+    }
+
+    async fn sftp_channel(&self) -> Result<Channel<client::Msg>, SshError> {
+        let channel = self.handle.channel_open_session().await?;
+        channel.request_subsystem(true, "sftp").await?;
+        Ok(channel)
     }
 
     pub async fn sftp(&self, read_ahead: usize) -> Result<SftpSession, SshError> {
-        let channel = self.handle.channel_open_session().await?;
-        channel.request_subsystem(true, "sftp").await?;
+        let channel = self.sftp_channel().await?;
         let config = russh_sftp::client::Config {
             max_concurrent_reads: read_ahead,
             ..Default::default()
@@ -282,6 +413,13 @@ pub async fn open_at(sftp: &SftpSession, path: &str, offset: u64) -> Result<File
         file.seek(SeekFrom::Start(offset)).await?;
     }
     Ok(file)
+}
+
+/// Whether this can be the name of something in a folder.
+fn is_name(name: &str) -> bool {
+    !matches!(name, "" | "." | "..")
+        && name.len() <= MAX_NAME_BYTES
+        && !name.contains(['/', '\0'])
 }
 
 fn system_name(uname: &str) -> String {

@@ -2,6 +2,8 @@ import { ApiError } from "./api";
 
 /** Seconds to load before pausing, so that the server doesn't convert what nobody may watch. */
 const AHEAD = 60;
+/** How often to go on after the stream broke off without bringing anything new. */
+const TRIES = 3;
 
 /** Part of a video, from some moment to its end. */
 export interface Part {
@@ -91,38 +93,71 @@ export class Converted {
     this.fresh = this.there = false;
     this.from = this.wanted = at;
     try {
-      const { url, from } = await this.part(at);
-      signal.throwIfAborted();
-      this.from = from;
-      const response = await fetch(url, { signal });
-      if (!response.ok || !response.body) {
-        const problem = await response.json().catch(() => null);
-        throw new ApiError(response.status, problem?.error ?? "This video can't be converted.");
-      }
-      await this.opened;
-      const buffer = (this.buffer ??= this.source.addSourceBuffer(this.type));
-      await this.settled(buffer, signal);
-      buffer.remove(0, Infinity);
-      await this.settled(buffer, signal);
-      // Forgets half a piece, if the last stream was stopped in the middle of one.
-      buffer.abort();
-      buffer.timestampOffset = from;
-      this.fresh = true;
-
-      const reader = response.body.getReader();
-      for (;;) {
-        const { done, value } = await reader.read();
-        if (done) break;
-        await this.add(buffer, value, signal);
-        while (this.enough()) {
+      let next = at;
+      for (let tries = 0; ; ) {
+        const complete = await this.receive(next, signal);
+        if (complete) break;
+        // The server stops when nobody watches for a while, and connections
+        // break. Go on from there once more is needed.
+        const end = this.loadedUntil();
+        tries = end > next + 1 ? 0 : tries + 1;
+        if (tries >= TRIES) throw new Error("The connection to Porchside broke. Try again.");
+        next = end;
+        do {
           await pause(500);
           signal.throwIfAborted();
-        }
+        } while (this.enough());
       }
       if (this.source.readyState === "open") this.source.endOfStream();
     } catch (error) {
       if (!signal.aborted) this.failed(error);
     }
+  }
+
+  /** Loads from a moment on. The answer is whether that went on until the end. */
+  private async receive(at: number, signal: AbortSignal) {
+    const { url, from } = await this.part(at);
+    signal.throwIfAborted();
+    const response = await fetch(url, { signal });
+    if (!response.ok || !response.body) {
+      const problem = await response.json().catch(() => null);
+      throw new ApiError(response.status, problem?.error ?? "This video can't be converted.");
+    }
+    await this.opened;
+    const buffer = (this.buffer ??= this.source.addSourceBuffer(this.type));
+    await this.settled(buffer, signal);
+    if (!this.fresh) {
+      this.from = from;
+      buffer.remove(0, Infinity);
+      await this.settled(buffer, signal);
+    }
+    // Forgets half a piece, if the last stream was stopped in the middle of one.
+    buffer.abort();
+    buffer.timestampOffset = from;
+    this.fresh = true;
+
+    const reader = response.body.getReader();
+    for (;;) {
+      const piece = await reader.read().catch(() => null);
+      signal.throwIfAborted();
+      if (!piece) return false;
+      if (piece.done) return true;
+      await this.add(buffer, piece.value, signal);
+      while (this.enough()) {
+        await pause(500);
+        signal.throwIfAborted();
+      }
+    }
+  }
+
+  /** Where what is loaded around the current moment ends. */
+  private loadedUntil() {
+    const { buffered, currentTime } = this.video;
+    const at = this.there ? currentTime : this.wanted;
+    for (let index = 0; index < buffered.length; index++) {
+      if (at >= buffered.start(index) - 0.5 && at < buffered.end(index)) return buffered.end(index);
+    }
+    return at;
   }
 
   private async settled(buffer: SourceBuffer, signal: AbortSignal) {

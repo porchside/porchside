@@ -2,6 +2,9 @@
 
 use std::{
     collections::HashMap,
+    convert::Infallible,
+    hash::Hash,
+    net::{IpAddr, Ipv4Addr, Ipv6Addr},
     sync::Mutex,
     time::{Duration, Instant},
 };
@@ -20,12 +23,13 @@ use rusqlite::OptionalExtension;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
-use tokio::sync::Semaphore;
+use tokio::{sync::Semaphore, time::timeout};
 
 use crate::{
     App,
     db::Db,
     error::{ApiError, ApiResult},
+    serve::Peer,
 };
 
 const COOKIE: &str = "porchside_session";
@@ -34,6 +38,12 @@ const MIN_PASSWORD: usize = 10;
 const MAX_PASSWORD_BYTES: usize = 1000;
 const MAX_NAME: usize = 40;
 const FREE_ATTEMPTS: u32 = 5;
+const PER_ADDRESS: u32 = 30;
+const ADDRESS_PERIOD: Duration = Duration::from_secs(60);
+const MAX_REMEMBERED: usize = 4000;
+const TURN_TIMEOUT: Duration = Duration::from_secs(10);
+/// Counted apart from signing in. Names don't begin with a space.
+const SETUP: &str = " setup";
 
 /// Checking a password uses a lot of memory on purpose, so that guessing is
 /// slow. Without a limit, many sign-ins at once could use up all of it.
@@ -56,7 +66,15 @@ pub fn hash_token(token: &str) -> String {
 async fn take_turn<T: Send + 'static>(
     work: impl FnOnce() -> ApiResult<T> + Send + 'static,
 ) -> ApiResult<T> {
-    let turn = CHECKS.acquire().await.map_err(ApiError::internal)?;
+    let turn = timeout(TURN_TIMEOUT, CHECKS.acquire())
+        .await
+        .map_err(|_| {
+            ApiError::new(
+                StatusCode::SERVICE_UNAVAILABLE,
+                "Too many people are signing in right now. Try again soon.",
+            )
+        })?
+        .map_err(ApiError::internal)?;
     tokio::task::spawn_blocking(move || {
         // Held in here, because the work goes on even if the browser leaves.
         let _turn = turn;
@@ -86,39 +104,125 @@ async fn password_matches(password: String, hash: String) -> ApiResult<bool> {
     .await
 }
 
-/// Slows down password guessing, separately for each account name.
+/// Where a request comes from. Someone with IPv6 has a whole range of
+/// addresses, so those count as one.
+#[derive(Clone, Copy)]
+pub struct Client(IpAddr);
+
+impl FromRequestParts<App> for Client {
+    type Rejection = Infallible;
+
+    async fn from_request_parts(parts: &mut Parts, app: &App) -> Result<Self, Infallible> {
+        let peer = parts.extensions.get::<Peer>().map(|peer| peer.0.ip());
+        let mut address = peer.unwrap_or(IpAddr::V4(Ipv4Addr::UNSPECIFIED)).to_canonical();
+        if let Some(proxy) = &app.config.proxy
+            && let Some(seen) = forwarded_for(&parts.headers)
+            && is_proxy(proxy, address).await
+        {
+            address = seen;
+        }
+        if let IpAddr::V6(long) = address {
+            address = Ipv6Addr::from_bits(long.to_bits() >> 64 << 64).into();
+        }
+        Ok(Self(address))
+    }
+}
+
+async fn is_proxy(proxy: &str, address: IpAddr) -> bool {
+    if proxy == "any" {
+        return true;
+    }
+    // Every time, because the address behind a name can change.
+    match tokio::net::lookup_host((proxy, 0)).await {
+        Ok(mut found) => found.any(|found| found.ip().to_canonical() == address),
+        Err(_) => false,
+    }
+}
+
+/// The last address is the one that the proxy itself saw. Anyone can send the
+/// ones before it.
+fn forwarded_for(headers: &HeaderMap) -> Option<IpAddr> {
+    let last = headers.get_all("x-forwarded-for").iter().next_back()?;
+    let address = last.to_str().ok()?.rsplit(',').next()?.trim();
+    Some(address.parse::<IpAddr>().ok()?.to_canonical())
+}
+
+type Attempts<K> = HashMap<K, (u32, Instant)>;
+
+/// Slows down password guessing, separately for each name and for where it
+/// comes from, so that nobody can lock others out.
 #[derive(Default)]
-pub struct LoginGuard(Mutex<HashMap<String, (u32, Instant)>>);
+pub struct LoginGuard {
+    names: Mutex<Attempts<(IpAddr, String)>>,
+    addresses: Mutex<Attempts<IpAddr>>,
+}
+
+/// Forgets what is old, and the oldest if there is still too much.
+fn tidy<K: Clone + Eq + Hash>(attempts: &mut Attempts<K>, keep: Duration) {
+    let now = Instant::now();
+    attempts.retain(|_, (_, last)| now.duration_since(*last) < keep);
+    if attempts.len() >= MAX_REMEMBERED {
+        let oldest = attempts.iter().min_by_key(|(_, (_, last))| *last);
+        if let Some(oldest) = oldest.map(|(key, _)| key.clone()) {
+            attempts.remove(&oldest);
+        }
+    }
+}
 
 impl LoginGuard {
     /// Counts an attempt before it is checked, so that sending many at once
-    /// doesn't help. The error is how long to wait after too many.
-    fn attempt(&self, name: &str) -> Result<(), Duration> {
-        let mut attempts = self.0.lock().expect("login guard");
-        attempts.retain(|_, (_, last)| last.elapsed() < Duration::from_secs(3600));
-        let (count, last) = attempts
-            .entry(name.to_owned())
+    /// doesn't help. The error says how long to wait after too many.
+    fn attempt(&self, client: Client, name: &str) -> ApiResult<()> {
+        let too_many = |wait: Duration| {
+            ApiError::new(
+                StatusCode::TOO_MANY_REQUESTS,
+                format!(
+                    "Too many attempts. Try again in {} seconds.",
+                    wait.as_secs() + 1
+                ),
+            )
+        };
+        let mut names = self.names.lock().expect("login guard");
+        tidy(&mut names, Duration::from_secs(3600));
+        let (count, last) = names
+            .entry((client.0, name.to_owned()))
             .or_insert((0, Instant::now()));
         if let Some(extra) = count.checked_sub(FREE_ATTEMPTS) {
             let pause = Duration::from_secs(2u64.pow(extra.min(8)));
             if let Some(left) = pause.checked_sub(last.elapsed()) {
-                return Err(left);
+                return Err(too_many(left));
             }
         }
+
+        // Trying many names from one place is slowed down as well.
+        let mut addresses = self.addresses.lock().expect("login guard");
+        tidy(&mut addresses, ADDRESS_PERIOD);
+        let (sent, since) = addresses.entry(client.0).or_insert((0, Instant::now()));
+        if *sent >= PER_ADDRESS {
+            return Err(too_many(ADDRESS_PERIOD.saturating_sub(since.elapsed())));
+        }
+        *sent += 1;
         *count += 1;
         *last = Instant::now();
         Ok(())
     }
 
     /// The pause begins when the answer is known, not when it was asked.
-    fn failed(&self, name: &str) {
-        if let Some((_, last)) = self.0.lock().expect("login guard").get_mut(name) {
+    fn failed(&self, client: Client, name: &str) {
+        let mut names = self.names.lock().expect("login guard");
+        if let Some((_, last)) = names.get_mut(&(client.0, name.to_owned())) {
             *last = Instant::now();
         }
+        tracing::warn!(address = %client.0, "someone sent a wrong password");
     }
 
-    fn succeeded(&self, name: &str) {
-        self.0.lock().expect("login guard").remove(name);
+    fn succeeded(&self, client: Client, name: &str) {
+        let mut names = self.names.lock().expect("login guard");
+        names.remove(&(client.0, name.to_owned()));
+        let mut addresses = self.addresses.lock().expect("login guard");
+        if let Some((sent, _)) = addresses.get_mut(&client.0) {
+            *sent = sent.saturating_sub(1);
+        }
     }
 }
 
@@ -258,13 +362,19 @@ pub struct Setup {
     password: String,
 }
 
-pub async fn setup(State(app): State<App>, Json(form): Json<Setup>) -> ApiResult<Response> {
+pub async fn setup(
+    State(app): State<App>,
+    client: Client,
+    Json(form): Json<Setup>,
+) -> ApiResult<Response> {
+    app.logins.attempt(client, SETUP)?;
     if hash_token(form.code.trim()) != hash_token(&app.config.setup_code) {
         return Err(ApiError::new(
             StatusCode::FORBIDDEN,
             "That setup code isn't right. Copy it from the server log.",
         ));
     }
+    app.logins.succeeded(client, SETUP);
     let name = form.name.trim().to_owned();
     check_new_account(&name, &form.password)?;
     let hash = hash_password(form.password).await?;
@@ -299,7 +409,11 @@ pub struct Login {
     password: String,
 }
 
-pub async fn login(State(app): State<App>, Json(form): Json<Login>) -> ApiResult<Response> {
+pub async fn login(
+    State(app): State<App>,
+    client: Client,
+    Json(form): Json<Login>,
+) -> ApiResult<Response> {
     let wrong = || {
         ApiError::new(
             StatusCode::UNAUTHORIZED,
@@ -310,15 +424,7 @@ pub async fn login(State(app): State<App>, Json(form): Json<Login>) -> ApiResult
     if key.chars().count() > 2 * MAX_NAME || form.password.len() > MAX_PASSWORD_BYTES {
         return Err(wrong());
     }
-    app.logins.attempt(&key).map_err(|wait| {
-        ApiError::new(
-            StatusCode::TOO_MANY_REQUESTS,
-            format!(
-                "Too many attempts. Try again in {} seconds.",
-                wait.as_secs() + 1
-            ),
-        )
-    })?;
+    app.logins.attempt(client, &key)?;
     let found = app.db.with(|db| {
         db.query_row(
             "SELECT id, name, is_admin, password_hash FROM users WHERE name = ?1",
@@ -343,10 +449,10 @@ pub async fn login(State(app): State<App>, Json(form): Json<Login>) -> ApiResult
         }
     };
     let Some(user) = user else {
-        app.logins.failed(&key);
+        app.logins.failed(client, &key);
         return Err(wrong());
     };
-    app.logins.succeeded(&key);
+    app.logins.succeeded(client, &key);
     start_session(&app, user)
 }
 
@@ -375,17 +481,14 @@ pub struct NewPassword {
 pub async fn change_password(
     State(app): State<App>,
     user: User,
+    client: Client,
     headers: HeaderMap,
     Json(form): Json<NewPassword>,
 ) -> ApiResult<StatusCode> {
     check_new_account(&user.name, &form.next)?;
-    let key = user.name.to_lowercase();
-    app.logins.attempt(&key).map_err(|_| {
-        ApiError::new(
-            StatusCode::TOO_MANY_REQUESTS,
-            "Too many attempts. Try again in a few minutes.",
-        )
-    })?;
+    // Counted apart from signing in, so that neither can block the other.
+    let key = format!(" change {}", user.id);
+    app.logins.attempt(client, &key)?;
     let hash = app.db.with(|db| {
         db.query_row(
             "SELECT password_hash FROM users WHERE id = ?1",
@@ -394,28 +497,32 @@ pub async fn change_password(
         )
     })?;
     if !password_matches(form.current, hash).await? {
-        app.logins.failed(&key);
+        app.logins.failed(client, &key);
         return Err(ApiError::bad("Your current password isn't right."));
     }
-    app.logins.succeeded(&key);
+    app.logins.succeeded(client, &key);
     let hash = hash_password(form.next).await?;
     let this = hash_token(session_token(&headers).unwrap_or(""));
     app.db.with(|db| {
-        db.execute(
+        let step = db.transaction()?;
+        step.execute(
             "UPDATE users SET password_hash = ?2 WHERE id = ?1",
             (user.id, &hash),
         )?;
-        db.execute(
+        step.execute(
             "DELETE FROM sessions WHERE user_id = ?1 AND token_hash <> ?2",
             (user.id, &this),
-        )
+        )?;
+        // Someone who had the old password could have made one of these.
+        step.execute("DELETE FROM tokens WHERE user_id = ?1", [user.id])?;
+        step.commit()
     })?;
     app.db.log(user.id, "change password", "")?;
     Ok(StatusCode::NO_CONTENT)
 }
 
 /// Gives someone who forgot their password a new one, and signs them out
-/// everywhere. Only for the person who runs the server: "porchside
+/// everywhere, assistants too. Only for the person who runs the server: "porchside
 /// reset-password <name>".
 pub async fn reset_password(db: &Db, name: &str) -> anyhow::Result<String> {
     let password = new_token()[..20].to_owned();
@@ -424,10 +531,13 @@ pub async fn reset_password(db: &Db, name: &str) -> anyhow::Result<String> {
         .map_err(|error| anyhow::anyhow!(error.message))?;
     let changed = db.with(|db| {
         let step = db.transaction()?;
-        step.execute(
-            "DELETE FROM sessions WHERE user_id = (SELECT id FROM users WHERE name = ?1)",
-            [name],
-        )?;
+        for table in ["sessions", "tokens"] {
+            let person = "(SELECT id FROM users WHERE name = ?1)";
+            step.execute(
+                &format!("DELETE FROM {table} WHERE user_id = {person}"),
+                [name],
+            )?;
+        }
         let changed = step.execute(
             "UPDATE users SET password_hash = ?2 WHERE name = ?1",
             (name, &hash),
@@ -516,6 +626,7 @@ pub async fn remove_user(
     if removed == 0 {
         return Err(ApiError::not_found());
     }
+    app.copies.forget(id);
     app.db.log(user.id, "remove user", &id.to_string())?;
     Ok(StatusCode::NO_CONTENT)
 }
@@ -527,12 +638,37 @@ mod tests {
     #[test]
     fn attempts_count_before_they_are_checked() {
         let guard = LoginGuard::default();
+        let [here, elsewhere] = ["10.0.0.1", "10.0.0.2"].map(|text| Client(text.parse().unwrap()));
         for _ in 0..FREE_ATTEMPTS {
-            assert!(guard.attempt("owner").is_ok());
+            assert!(guard.attempt(here, "owner").is_ok());
         }
-        assert!(guard.attempt("owner").is_err());
-        assert!(guard.attempt("mum").is_ok(), "others can still sign in");
-        guard.succeeded("owner");
-        assert!(guard.attempt("owner").is_ok());
+        assert!(guard.attempt(here, "owner").is_err());
+        assert!(guard.attempt(here, "mum").is_ok(), "others can sign in");
+        assert!(guard.attempt(elsewhere, "owner").is_ok(), "nobody is locked out");
+        guard.succeeded(here, "owner");
+        assert!(guard.attempt(here, "owner").is_ok());
+    }
+
+    #[test]
+    fn trying_many_names_gets_slower() {
+        let guard = LoginGuard::default();
+        let client = Client("10.0.0.1".parse().unwrap());
+        let tries = (0..1000).map(|number| guard.attempt(client, &number.to_string()));
+        let checked = tries.filter(|result| result.is_ok()).count();
+        assert_eq!(checked, PER_ADDRESS as usize);
+        for number in 0..=MAX_REMEMBERED as u32 {
+            let client = Client(Ipv4Addr::from_bits(number).into());
+            assert!(guard.attempt(client, "owner").is_ok());
+        }
+        assert!(guard.names.lock().unwrap().len() <= MAX_REMEMBERED);
+    }
+
+    #[test]
+    fn only_believes_the_last_address() {
+        let mut headers = HeaderMap::new();
+        assert_eq!(forwarded_for(&headers), None);
+        headers.append("x-forwarded-for", "1.1.1.1".parse().unwrap());
+        headers.append("x-forwarded-for", "2.2.2.2, 3.3.3.3".parse().unwrap());
+        assert_eq!(forwarded_for(&headers), Some([3, 3, 3, 3].into()));
     }
 }

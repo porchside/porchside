@@ -11,8 +11,7 @@ use axum::{
     extract::{Path, State},
     http::StatusCode,
 };
-use rusqlite::{OptionalExtension, Row};
-use russh::keys::{Algorithm, PrivateKey, ssh_key::LineEnding};
+use rusqlite::Row;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use tokio::{net::TcpStream, task::JoinSet, time::timeout};
@@ -20,13 +19,13 @@ use tokio::{net::TcpStream, task::JoinSet, time::timeout};
 use crate::{
     App,
     auth::User,
-    db::Db,
     error::{ApiError, ApiResult},
     ssh::{Credential, Session, SshError, Target, probe_host_key},
 };
 
 const ONLINE_CHECK: Duration = Duration::from_secs(2);
 const ONLINE_FRESH: Duration = Duration::from_secs(10);
+const REMOVE_KEY_TIMEOUT: Duration = Duration::from_secs(20);
 
 #[derive(Debug, Clone, Serialize)]
 pub struct Device {
@@ -65,6 +64,26 @@ impl Device {
             port: self.port,
             user: self.username.clone(),
         }
+    }
+
+    pub async fn connect(&self, credential: &Credential) -> Result<Session, SshError> {
+        let mut session = Session::connect(&self.target(), credential, &self.host_key).await?;
+        session.windows = self.os == "windows";
+        Ok(session)
+    }
+
+    /// The account on the device, which can be reached at several addresses.
+    pub fn account(&self) -> (String, String) {
+        (self.host_key.clone(), self.username.clone())
+    }
+
+    /// What a connection belongs to. A number alone isn't enough, because a new
+    /// device can get the number of a removed one.
+    fn identity(&self) -> String {
+        format!(
+            "{} {}@{}:{} {}",
+            self.id, self.username, self.host, self.port, self.host_key
+        )
     }
 }
 
@@ -145,6 +164,15 @@ pub fn find_any(app: &App, id: i64) -> ApiResult<Device> {
     })?)
 }
 
+/// Every device, without checking who is asking.
+pub fn all(app: &App) -> ApiResult<Vec<Device>> {
+    Ok(app.db.with(|db| {
+        db.prepare(&format!("SELECT {COLUMNS} FROM devices ORDER BY devices.name"))?
+            .query_map([], Device::from_row)?
+            .collect()
+    })?)
+}
+
 fn visible(app: &App, user: &User) -> ApiResult<Vec<(Device, Access)>> {
     Ok(app.db.with(|db| {
         if user.is_admin {
@@ -167,44 +195,12 @@ fn visible(app: &App, user: &User) -> ApiResult<Vec<(Device, Access)>> {
     })?)
 }
 
-/// Loads the key Porchside signs in to devices with, creating it once.
-pub fn load_key(db: &Db) -> anyhow::Result<PrivateKey> {
-    let saved: Option<String> = db.with(|db| {
-        db.query_row(
-            "SELECT value FROM settings WHERE key = 'ssh_key'",
-            [],
-            |row| row.get(0),
-        )
-        .optional()
-    })?;
-    if let Some(saved) = saved {
-        return Ok(PrivateKey::from_openssh(&saved)?);
-    }
-    let mut key = PrivateKey::random(&mut rand::rng(), Algorithm::Ed25519)?;
-    key.set_comment("porchside");
-    let text = key.to_openssh(LineEnding::LF)?;
-    db.with(|db| {
-        db.execute(
-            "INSERT INTO settings (key, value) VALUES ('ssh_key', ?1)",
-            [text.as_str()],
-        )
-    })?;
-    Ok(key)
-}
-
-fn public_key(app: &App) -> ApiResult<String> {
-    app.key
-        .public_key()
-        .to_openssh()
-        .map_err(ApiError::internal)
-}
-
 type Slot = Arc<tokio::sync::Mutex<Option<Arc<Session>>>>;
 
 /// Keeps one connection open per device, shared by everything that needs it.
 #[derive(Default)]
 pub struct Pool {
-    sessions: Mutex<HashMap<i64, Slot>>,
+    sessions: Mutex<HashMap<String, Slot>>,
     online: Mutex<HashMap<i64, (bool, Instant)>>,
 }
 
@@ -214,15 +210,14 @@ impl Pool {
             .sessions
             .lock()
             .expect("device pool")
-            .entry(device.id)
+            .entry(device.identity())
             .or_default()
             .clone();
         let mut slot = slot.lock().await;
         if let Some(session) = slot.as_ref().filter(|session| !session.is_closed()) {
             return Ok(session.clone());
         }
-        let credential = Credential::Key(app.key.clone());
-        let session = Session::connect(&device.target(), &credential, &device.host_key).await;
+        let session = device.connect(&app.key.credential()).await;
         self.remember(device.id, session.is_ok());
         let session = Arc::new(session?);
         *slot = Some(session.clone());
@@ -236,7 +231,7 @@ impl Pool {
         if let Ok(home) = session.home().await {
             return Ok((session, home));
         }
-        self.forget(device.id);
+        self.forget(device);
         let session = self.session(app, device).await?;
         let home = session.home().await?;
         Ok((session, home))
@@ -249,9 +244,15 @@ impl Pool {
             .insert(id, (online, Instant::now()));
     }
 
-    pub fn forget(&self, id: i64) {
-        self.sessions.lock().expect("device pool").remove(&id);
-        self.online.lock().expect("device pool").remove(&id);
+    pub fn forget(&self, device: &Device) {
+        let mut sessions = self.sessions.lock().expect("device pool");
+        sessions.remove(&device.identity());
+        self.online.lock().expect("device pool").remove(&device.id);
+    }
+
+    /// Makes everything connect again. What is in use goes on.
+    pub fn clear(&self) {
+        self.sessions.lock().expect("device pool").clear();
     }
 
     pub async fn check_online(&self, devices: impl Iterator<Item = &Device>) -> HashMap<i64, bool> {
@@ -329,7 +330,7 @@ pub async fn probe(
     let fingerprint = probe_host_key(&target).await?;
     Ok(Json(json!({
         "fingerprint": fingerprint,
-        "public_key": public_key(&app)?,
+        "public_key": app.key.public()?,
     })))
 }
 
@@ -377,11 +378,10 @@ pub async fn add(
                 error => error.into(),
             })?;
         let os = session.detect_os().await?;
-        session.install_key(&os, &public_key(&app)?).await?;
+        session.install_key(&os, &app.key.public()?).await?;
     }
 
-    let key = Credential::Key(app.key.clone());
-    let session = Session::connect(&target, &key, &form.fingerprint)
+    let session = Session::connect(&target, &app.key.credential(), &form.fingerprint)
         .await
         .map_err(|error| match error {
             SshError::AuthRejected => ApiError::bad(
@@ -449,14 +449,34 @@ pub async fn remove(
     State(app): State<App>,
     user: User,
     Path(id): Path<i64>,
-) -> ApiResult<StatusCode> {
+) -> ApiResult<Json<Value>> {
     user.require_admin()?;
     let (device, _) = find(&app, &user, id)?;
-    app.db
-        .with(|db| db.execute("DELETE FROM devices WHERE id = ?1", [id]))?;
-    app.pool.forget(id);
-    app.db.log(user.id, "remove device", &device.name)?;
-    Ok(StatusCode::NO_CONTENT)
+    // Goes on if the browser leaves, so that the two always happen together.
+    let work = async move {
+        let key_removed = take_back_key(&app, &device).await;
+        app.db
+            .with(|db| db.execute("DELETE FROM devices WHERE id = ?1", [id]))?;
+        app.pool.forget(&device);
+        app.db.log(user.id, "remove device", &device.name)?;
+        Ok(Json(json!({ "key_removed": key_removed })))
+    };
+    tokio::spawn(work).await.map_err(ApiError::internal)?
+}
+
+/// Removes Porchside's key from a device, so that it can't sign in any more.
+/// The same account may have been added twice, and then keeps it.
+async fn take_back_key(app: &App, device: &Device) -> bool {
+    let same = |other: &Device| other.id != device.id && other.account() == device.account();
+    if all(app).is_ok_and(|devices| devices.iter().any(same)) {
+        return true;
+    }
+    let work = async {
+        let session = app.pool.session(app, device).await?;
+        let removed = session.remove_key(&device.os, &app.key.public()?).await;
+        Ok::<_, ApiError>(removed?)
+    };
+    matches!(timeout(REMOVE_KEY_TIMEOUT, work).await, Ok(Ok(())))
 }
 
 pub async fn list_access(

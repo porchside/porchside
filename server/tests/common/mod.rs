@@ -23,6 +23,8 @@ pub fn server_and_app() -> (Router, App) {
         public_url: Some("https://home.example.com".into()),
         setup_code: "the-code".into(),
         conversions: 1,
+        proxy: None,
+        sandbox: None,
         headscale: None,
     };
     let app = App::with_db(config, Db::in_memory().unwrap()).unwrap();

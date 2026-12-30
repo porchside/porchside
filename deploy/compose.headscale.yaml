@@ -25,6 +25,7 @@ services:
         restart: true
     environment:
       PORCHSIDE_URL: ${PORCHSIDE_URL:-https://${DOMAIN:?Set DOMAIN in the .env file, or run install.sh}}
+      PORCHSIDE_PROXY: ${PORCHSIDE_PROXY:-caddy}
       PORCHSIDE_SETUP_CODE: ${PORCHSIDE_SETUP_CODE:-}
       PORCHSIDE_CONVERSIONS: ${PORCHSIDE_CONVERSIONS:-2}
       PORCHSIDE_HEADSCALE_URL: http://headscale:8080
@@ -32,9 +33,11 @@ services:
       PORCHSIDE_HEADSCALE_USER: ${NETWORK_USER:-home}
       PORCHSIDE_LOGIN_SERVER: ${HEADSCALE_URL:-https://${DOMAIN}}
       RUST_LOG: ${PORCHSIDE_LOG:-info}
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
     volumes:
       - data:/data
-      - keys:/keys:ro
+      - api-key:/keys:ro
 
   # Puts Porchside on the private network.
   tailscale:
@@ -60,7 +63,7 @@ services:
     devices: [/dev/net/tun:/dev/net/tun]
     volumes:
       - tailscale:/var/lib/tailscale
-      - keys:/keys:ro
+      - join-key:/keys:ro
     healthcheck:
       test: [CMD, wget, -q, -O, /dev/null, "http://127.0.0.1:9002/healthz"]
       interval: 10s
@@ -78,6 +81,8 @@ services:
     configs: &headscale-config
       - source: headscale
         target: /etc/headscale/config.yaml
+      - source: rules
+        target: /etc/headscale/rules.json
     volumes: &headscale-volumes
       - headscale:/var/lib/headscale
       - headscale-run:/var/run/headscale
@@ -88,8 +93,9 @@ services:
       start_period: 60s
       start_interval: 1s
 
-  # Runs once at each start. Makes the keys that Porchside needs, if they
-  # aren't there yet.
+  # Runs once at each start. Makes the two keys that Porchside needs, if they
+  # aren't there yet. One is for adding computers, and only Porchside itself
+  # can read it. The other is for joining the network, once.
   network-setup:
     image: headscale/headscale:${HEADSCALE_VERSION:-0.29.9}-debug
     depends_on:
@@ -98,19 +104,17 @@ services:
     configs: *headscale-config
     volumes:
       - headscale-run:/var/run/headscale
-      - keys:/keys
-    environment:
-      NETWORK_USER: ${NETWORK_USER:-home}
+      - api-key:/keys/api
+      - join-key:/keys/join
     entrypoint: [/busybox/sh, -euc]
     command:
       - |
         export PATH="$$PATH:/busybox:/ko-app"
-        [ -s /keys/join ] && exit 0
-        headscale users create "$$NETWORK_USER" || true
-        id=$$(headscale users list --name "$$NETWORK_USER" -o json | tr -d ' \t\n' | sed 's/.*"id":"\{0,1\}\([0-9]*\).*/\1/')
-        headscale apikeys create --expiration 87600h > /keys/api
-        headscale preauthkeys create --user "$$id" --expiration 24h > /keys/join
-        chmod 644 /keys/api /keys/join
+        umask 077
+        [ -s /keys/join/join ] && exit 0
+        headscale apikeys create --expiration 87600h > /keys/api/api
+        chown 10001 /keys/api/api
+        headscale preauthkeys create --tags tag:porchside --expiration 24h > /keys/join/join
 
   # Gets an https certificate, and sends each request to the right place.
   caddy:
@@ -133,14 +137,45 @@ services:
   # Keeps a free duckdns.org name pointing here. Only runs if .env has
   # COMPOSE_PROFILES=duckdns
   duckdns:
-    image: lscr.io/linuxserver/duckdns:latest
+    image: caddy:${CADDY_VERSION:-2.11.9}
     profiles: [duckdns]
     restart: unless-stopped
+    user: nobody
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
     environment:
-      SUBDOMAINS: ${DUCKDNS_NAME:-}
+      SERVICE: ${DUCKDNS_URL:-https://www.duckdns.org}
+      NAME: ${DUCKDNS_NAME:-}
       TOKEN: ${DUCKDNS_TOKEN:-}
+    entrypoint: [/bin/sh, -euc]
+    command:
+      - |
+        trap 'exit 0' TERM
+        said=
+        while :; do
+          answer=$$(wget -q -T 20 -O - "$$SERVICE/update?domains=$$NAME&token=$$TOKEN" 2> /dev/null) || answer="no answer"
+          case "$$answer" in
+          OK*) now="$$NAME points here" wait=300 ;;
+          KO*) now="DuckDNS doesn't accept that name or token" wait=300 ;;
+          *) now="DuckDNS can't be reached" wait=30 ;;
+          esac
+          [ "$$now" = "$$said" ] || echo "$$now"
+          said=$$now
+          sleep "$$wait" & wait $$!
+        done
 
 configs:
+  # Who may reach what on the private network. Porchside may reach every
+  # computer, but they can't reach each other. To allow that too, set
+  # NETWORK_ALLOW=* in .env.
+  rules:
+    content: |
+      {
+        "tagOwners": { "tag:porchside": [] },
+        "acls": [
+          { "action": "accept", "src": ["${NETWORK_ALLOW:-tag:porchside}"], "dst": ["*:*"] }
+        ]
+      }
   headscale:
     content: |
       server_url: ${HEADSCALE_URL:-https://${DOMAIN}}
@@ -173,6 +208,9 @@ configs:
         sqlite:
           path: /var/lib/headscale/db.sqlite
           write_ahead_log: true
+      policy:
+        mode: file
+        path: /etc/headscale/rules.json
       dns:
         magic_dns: true
         base_domain: ${NETWORK_DOMAIN:-porch.internal}
@@ -187,19 +225,28 @@ configs:
     content: |
       ${SITE_ADDRESS:-${DOMAIN}} {
         ${CADDY_TLS:-}
+        header Strict-Transport-Security max-age=31536000
         # Headscale's admin API isn't in this list, so it stays private.
-        @network path /ts2021 /key /health /version /verify /derp /derp/* /bootstrap-dns /machine/* /register/* /auth/* /oidc/* /apple /apple/* /windows
+        @network path /ts2021 /key /health /version /derp /derp/* /bootstrap-dns /machine/* /register/* /auth/*
         handle @network {
+          # Its pages have the same address as Porchside, so they may not run anything.
+          header Content-Security-Policy "default-src 'none'; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
           reverse_proxy headscale:8080
         }
         handle {
-          reverse_proxy tailscale:8080
+          reverse_proxy tailscale:8080 {
+            transport http {
+              # Porchside itself closes quiet connections after a minute.
+              keepalive 30s
+            }
+          }
         }
       }
 
 volumes:
   data:
-  keys:
+  api-key:
+  join-key:
   tailscale:
   headscale:
   headscale-run:

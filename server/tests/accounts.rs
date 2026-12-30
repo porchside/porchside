@@ -1,5 +1,3 @@
-use std::sync::Arc;
-
 use axum::{
     Router,
     body::Body,
@@ -13,16 +11,13 @@ use tower::ServiceExt;
 const PASSWORD: &str = "a long enough password";
 
 fn server() -> Router {
-    router(App {
-        db: Db::in_memory().unwrap(),
-        config: Arc::new(Config {
-            data_dir: "/nowhere".into(),
-            listen: "127.0.0.1:0".parse().unwrap(),
-            public_url: Some("https://home.example.com".into()),
-            setup_code: "the-code".into(),
-        }),
-        logins: Arc::default(),
-    })
+    let config = Config {
+        data_dir: "/nowhere".into(),
+        listen: "127.0.0.1:0".parse().unwrap(),
+        public_url: Some("https://home.example.com".into()),
+        setup_code: "the-code".into(),
+    };
+    router(App::with_db(config, Db::in_memory().unwrap()).unwrap())
 }
 
 /// Returns the status, the body and the session cookie, if one was set.

@@ -1,0 +1,479 @@
+//! The devices people have added, who may use them, and open connections.
+
+use std::{
+    collections::HashMap,
+    sync::{Arc, Mutex},
+    time::{Duration, Instant},
+};
+
+use axum::{
+    Json,
+    extract::{Path, State},
+    http::StatusCode,
+};
+use rusqlite::{OptionalExtension, Row};
+use russh::keys::{Algorithm, PrivateKey, ssh_key::LineEnding};
+use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
+use tokio::{net::TcpStream, task::JoinSet, time::timeout};
+
+use crate::{
+    App,
+    auth::User,
+    db::Db,
+    error::{ApiError, ApiResult},
+    ssh::{Credential, Session, SshError, Target, probe_host_key},
+};
+
+const ONLINE_CHECK: Duration = Duration::from_secs(2);
+const ONLINE_FRESH: Duration = Duration::from_secs(10);
+
+#[derive(Debug, Clone, Serialize)]
+pub struct Device {
+    pub id: i64,
+    pub name: String,
+    pub host: String,
+    pub port: u16,
+    pub username: String,
+    pub os: String,
+    pub icon: String,
+    pub group: String,
+    #[serde(skip)]
+    pub host_key: String,
+}
+
+const COLUMNS: &str = "devices.id, devices.name, host, port, username, os, icon, grp, host_key";
+
+impl Device {
+    fn from_row(row: &Row) -> rusqlite::Result<Self> {
+        Ok(Self {
+            id: row.get(0)?,
+            name: row.get(1)?,
+            host: row.get(2)?,
+            port: row.get(3)?,
+            username: row.get(4)?,
+            os: row.get(5)?,
+            icon: row.get(6)?,
+            group: row.get(7)?,
+            host_key: row.get(8)?,
+        })
+    }
+
+    fn target(&self) -> Target {
+        Target {
+            host: self.host.clone(),
+            port: self.port,
+            user: self.username.clone(),
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Files {
+    None,
+    Read,
+    Write,
+}
+
+/// What one person may do on one device.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Access {
+    pub files: Files,
+    pub terminal: bool,
+    /// Limits files to one folder. Empty means every folder.
+    #[serde(default)]
+    pub folder: String,
+}
+
+impl Access {
+    fn everything() -> Self {
+        Self {
+            files: Files::Write,
+            terminal: true,
+            folder: String::new(),
+        }
+    }
+
+    fn from_row(row: &Row, first: usize) -> rusqlite::Result<Self> {
+        Ok(Self {
+            files: match row.get::<_, i64>(first)? {
+                2 => Files::Write,
+                1 => Files::Read,
+                _ => Files::None,
+            },
+            terminal: row.get(first + 1)?,
+            folder: row.get(first + 2)?,
+        })
+    }
+}
+
+/// Finds a device this person may use. A device they can't use looks the same
+/// as one that doesn't exist.
+pub fn find(app: &App, user: &User, id: i64) -> ApiResult<(Device, Access)> {
+    app.db
+        .with(|db| {
+            if user.is_admin {
+                return db.query_row(
+                    &format!("SELECT {COLUMNS} FROM devices WHERE id = ?1"),
+                    [id],
+                    |row| Ok((Device::from_row(row)?, Access::everything())),
+                );
+            }
+            db.query_row(
+                &format!(
+                    "SELECT {COLUMNS}, files, terminal, folder FROM devices
+                     JOIN device_access ON device_id = devices.id AND user_id = ?2
+                     WHERE devices.id = ?1"
+                ),
+                [id, user.id],
+                |row| Ok((Device::from_row(row)?, Access::from_row(row, 9)?)),
+            )
+        })
+        .map_err(ApiError::from)
+}
+
+fn visible(app: &App, user: &User) -> ApiResult<Vec<(Device, Access)>> {
+    Ok(app.db.with(|db| {
+        if user.is_admin {
+            return db
+                .prepare(&format!(
+                    "SELECT {COLUMNS} FROM devices ORDER BY grp, devices.name"
+                ))?
+                .query_map([], |row| {
+                    Ok((Device::from_row(row)?, Access::everything()))
+                })?
+                .collect();
+        }
+        db.prepare(&format!(
+            "SELECT {COLUMNS}, files, terminal, folder FROM devices
+             JOIN device_access ON device_id = devices.id AND user_id = ?1
+             ORDER BY grp, devices.name"
+        ))?
+        .query_map([user.id], |row| {
+            Ok((Device::from_row(row)?, Access::from_row(row, 9)?))
+        })?
+        .collect()
+    })?)
+}
+
+/// Loads the key Porchside signs in to devices with, creating it once.
+pub fn load_key(db: &Db) -> anyhow::Result<PrivateKey> {
+    let saved: Option<String> = db.with(|db| {
+        db.query_row(
+            "SELECT value FROM settings WHERE key = 'ssh_key'",
+            [],
+            |row| row.get(0),
+        )
+        .optional()
+    })?;
+    if let Some(saved) = saved {
+        return Ok(PrivateKey::from_openssh(&saved)?);
+    }
+    let mut key = PrivateKey::random(&mut rand::rng(), Algorithm::Ed25519)?;
+    key.set_comment("porchside");
+    let text = key.to_openssh(LineEnding::LF)?;
+    db.with(|db| {
+        db.execute(
+            "INSERT INTO settings (key, value) VALUES ('ssh_key', ?1)",
+            [text.as_str()],
+        )
+    })?;
+    Ok(key)
+}
+
+fn public_key(app: &App) -> ApiResult<String> {
+    app.key
+        .public_key()
+        .to_openssh()
+        .map_err(ApiError::internal)
+}
+
+type Slot = Arc<tokio::sync::Mutex<Option<Arc<Session>>>>;
+
+/// Keeps one connection open per device, shared by everything that needs it.
+#[derive(Default)]
+pub struct Pool {
+    sessions: Mutex<HashMap<i64, Slot>>,
+    online: Mutex<HashMap<i64, (bool, Instant)>>,
+}
+
+impl Pool {
+    pub async fn session(&self, app: &App, device: &Device) -> ApiResult<Arc<Session>> {
+        let slot = self
+            .sessions
+            .lock()
+            .expect("device pool")
+            .entry(device.id)
+            .or_default()
+            .clone();
+        let mut slot = slot.lock().await;
+        if let Some(session) = slot.as_ref().filter(|session| !session.is_closed()) {
+            return Ok(session.clone());
+        }
+        let credential = Credential::Key(app.key.clone());
+        let session = Session::connect(&device.target(), &credential, &device.host_key).await;
+        self.remember(device.id, session.is_ok());
+        let session = Arc::new(session?);
+        *slot = Some(session.clone());
+        Ok(session)
+    }
+
+    fn remember(&self, id: i64, online: bool) {
+        self.online
+            .lock()
+            .expect("device pool")
+            .insert(id, (online, Instant::now()));
+    }
+
+    pub fn forget(&self, id: i64) {
+        self.sessions.lock().expect("device pool").remove(&id);
+        self.online.lock().expect("device pool").remove(&id);
+    }
+
+    async fn check_online(&self, devices: &[(Device, Access)]) -> HashMap<i64, bool> {
+        let mut result = HashMap::new();
+        let mut checks = JoinSet::new();
+        for (device, _) in devices {
+            let known = self
+                .online
+                .lock()
+                .expect("device pool")
+                .get(&device.id)
+                .copied();
+            match known {
+                Some((online, at)) if at.elapsed() < ONLINE_FRESH => {
+                    result.insert(device.id, online);
+                }
+                _ => {
+                    let (id, host, port) = (device.id, device.host.clone(), device.port);
+                    checks.spawn(async move {
+                        let connected = timeout(ONLINE_CHECK, TcpStream::connect((host, port)));
+                        (id, matches!(connected.await, Ok(Ok(_))))
+                    });
+                }
+            }
+        }
+        while let Some(Ok((id, online))) = checks.join_next().await {
+            self.remember(id, online);
+            result.insert(id, online);
+        }
+        result
+    }
+}
+
+pub async fn list(State(app): State<App>, user: User) -> ApiResult<Json<Vec<Value>>> {
+    let devices = visible(&app, &user)?;
+    let online = app.pool.check_online(&devices).await;
+    let cards = devices
+        .into_iter()
+        .map(|(device, access)| {
+            let online = online.get(&device.id).copied().unwrap_or(false);
+            let mut card = json!(device);
+            card["online"] = online.into();
+            card["access"] = json!(access);
+            card
+        })
+        .collect();
+    Ok(Json(cards))
+}
+
+#[derive(Deserialize)]
+pub struct Probe {
+    host: String,
+    port: u16,
+}
+
+/// First step of adding a device: shows its identity so it can be approved.
+pub async fn probe(
+    State(app): State<App>,
+    user: User,
+    Json(form): Json<Probe>,
+) -> ApiResult<Json<Value>> {
+    user.require_admin()?;
+    let target = Target {
+        host: form.host.trim().to_owned(),
+        port: form.port,
+        user: String::new(),
+    };
+    let fingerprint = probe_host_key(&target).await?;
+    Ok(Json(json!({
+        "fingerprint": fingerprint,
+        "public_key": public_key(&app)?,
+    })))
+}
+
+#[derive(Deserialize)]
+pub struct NewDevice {
+    name: String,
+    host: String,
+    port: u16,
+    username: String,
+    /// The identity the person approved in the first step.
+    fingerprint: String,
+    /// Used once, to install Porchside's key. It is never saved.
+    #[serde(default)]
+    password: String,
+    #[serde(default)]
+    icon: String,
+    #[serde(default)]
+    group: String,
+}
+
+pub async fn add(
+    State(app): State<App>,
+    user: User,
+    Json(form): Json<NewDevice>,
+) -> ApiResult<Json<Device>> {
+    user.require_admin()?;
+    let name = form.name.trim();
+    if name.is_empty() {
+        return Err(ApiError::bad("Give the device a name."));
+    }
+    let target = Target {
+        host: form.host.trim().to_owned(),
+        port: form.port,
+        user: form.username.trim().to_owned(),
+    };
+
+    if !form.password.is_empty() {
+        let password = Credential::Password(form.password);
+        let session = Session::connect(&target, &password, &form.fingerprint)
+            .await
+            .map_err(|error| match error {
+                SshError::AuthRejected => {
+                    ApiError::bad("The device didn't accept that username and password.")
+                }
+                error => error.into(),
+            })?;
+        let os = session.detect_os().await?;
+        session.install_key(&os, &public_key(&app)?).await?;
+    }
+
+    let key = Credential::Key(app.key.clone());
+    let session = Session::connect(&target, &key, &form.fingerprint)
+        .await
+        .map_err(|error| match error {
+            SshError::AuthRejected => ApiError::bad(
+                "The device doesn't accept Porchside's key yet. Enter the password once, \
+                 or add the key to the device yourself.",
+            ),
+            error => error.into(),
+        })?;
+    let os = session.detect_os().await?;
+
+    let device = app.db.with(|db| {
+        db.query_row(
+            &format!(
+                "INSERT INTO devices (name, host, port, username, os, icon, grp, host_key)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8) RETURNING {COLUMNS}"
+            ),
+            (
+                name,
+                &target.host,
+                target.port,
+                &target.user,
+                &os,
+                form.icon.trim(),
+                form.group.trim(),
+                &form.fingerprint,
+            ),
+            Device::from_row,
+        )
+    })?;
+    app.db.log(user.id, "add device", &device.name)?;
+    Ok(Json(device))
+}
+
+#[derive(Deserialize)]
+pub struct EditDevice {
+    name: String,
+    icon: String,
+    group: String,
+}
+
+pub async fn edit(
+    State(app): State<App>,
+    user: User,
+    Path(id): Path<i64>,
+    Json(form): Json<EditDevice>,
+) -> ApiResult<Json<Device>> {
+    user.require_admin()?;
+    if form.name.trim().is_empty() {
+        return Err(ApiError::bad("Give the device a name."));
+    }
+    let device = app.db.with(|db| {
+        db.query_row(
+            &format!(
+                "UPDATE devices SET name = ?2, icon = ?3, grp = ?4 WHERE id = ?1
+                 RETURNING {COLUMNS}"
+            ),
+            (id, form.name.trim(), form.icon.trim(), form.group.trim()),
+            Device::from_row,
+        )
+    })?;
+    Ok(Json(device))
+}
+
+pub async fn remove(
+    State(app): State<App>,
+    user: User,
+    Path(id): Path<i64>,
+) -> ApiResult<StatusCode> {
+    user.require_admin()?;
+    let (device, _) = find(&app, &user, id)?;
+    app.db
+        .with(|db| db.execute("DELETE FROM devices WHERE id = ?1", [id]))?;
+    app.pool.forget(id);
+    app.db.log(user.id, "remove device", &device.name)?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+pub async fn list_access(
+    State(app): State<App>,
+    user: User,
+    Path(id): Path<i64>,
+) -> ApiResult<Json<Vec<Value>>> {
+    user.require_admin()?;
+    let people = app.db.with(|db| {
+        db.prepare(
+            "SELECT user_id, files, terminal, folder FROM device_access WHERE device_id = ?1",
+        )?
+        .query_map([id], |row| {
+            Ok(json!({ "user_id": row.get::<_, i64>(0)?, "access": Access::from_row(row, 1)? }))
+        })?
+        .collect()
+    })?;
+    Ok(Json(people))
+}
+
+pub async fn set_access(
+    State(app): State<App>,
+    user: User,
+    Path((id, person)): Path<(i64, i64)>,
+    Json(access): Json<Access>,
+) -> ApiResult<StatusCode> {
+    user.require_admin()?;
+    let (device, _) = find(&app, &user, id)?;
+    let folder = access.folder.trim();
+    if !folder.is_empty() && !folder.starts_with('/') {
+        return Err(ApiError::bad("Choose a full folder path, starting with /."));
+    }
+    app.db.with(|db| {
+        if access.files == Files::None && !access.terminal {
+            return db.execute(
+                "DELETE FROM device_access WHERE device_id = ?1 AND user_id = ?2",
+                [id, person],
+            );
+        }
+        db.execute(
+            "INSERT INTO device_access (device_id, user_id, files, terminal, folder)
+             SELECT ?1, id, ?3, ?4, ?5 FROM users WHERE id = ?2
+             ON CONFLICT (device_id, user_id) DO UPDATE
+             SET files = excluded.files, terminal = excluded.terminal, folder = excluded.folder",
+            (id, person, access.files as i64, access.terminal, folder),
+        )
+    })?;
+    app.db.log(user.id, "change access", &device.name)?;
+    Ok(StatusCode::NO_CONTENT)
+}

@@ -3,6 +3,7 @@ use axum::{
     http::StatusCode,
     response::{IntoResponse, Response},
 };
+use russh_sftp::protocol::StatusCode as FileStatus;
 use serde_json::json;
 
 use crate::ssh::SshError;
@@ -66,6 +67,16 @@ impl From<rusqlite::Error> for ApiError {
 
 impl From<SshError> for ApiError {
     fn from(error: SshError) -> Self {
+        match error.status() {
+            Some(FileStatus::NoSuchFile) => return Self::not_found(),
+            Some(FileStatus::PermissionDenied) => {
+                return Self::new(
+                    StatusCode::FORBIDDEN,
+                    "The device doesn't let Porchside use this. Check who owns it there.",
+                );
+            }
+            _ => {}
+        }
         Self::new(StatusCode::BAD_GATEWAY, format!("Can't use the device: {error}."))
     }
 }

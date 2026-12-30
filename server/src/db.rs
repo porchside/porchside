@@ -26,6 +26,27 @@ const MIGRATIONS: &[&str] = &["
         expires_at INTEGER NOT NULL
     ) STRICT;
 
+    CREATE TABLE devices (
+        id INTEGER PRIMARY KEY,
+        name TEXT NOT NULL,
+        host TEXT NOT NULL,
+        port INTEGER NOT NULL,
+        username TEXT NOT NULL,
+        os TEXT NOT NULL,
+        icon TEXT NOT NULL DEFAULT '',
+        grp TEXT NOT NULL DEFAULT '',
+        host_key TEXT NOT NULL
+    ) STRICT;
+
+    CREATE TABLE device_access (
+        device_id INTEGER NOT NULL REFERENCES devices(id) ON DELETE CASCADE,
+        user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        files INTEGER NOT NULL,
+        terminal INTEGER NOT NULL,
+        folder TEXT NOT NULL DEFAULT '',
+        PRIMARY KEY (device_id, user_id)
+    ) STRICT;
+
     CREATE TABLE activity (
         id INTEGER PRIMARY KEY,
         at INTEGER NOT NULL DEFAULT (unixepoch()),

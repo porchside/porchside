@@ -9,17 +9,26 @@ use std::{
     time::Duration,
 };
 
+use base64::{Engine, prelude::BASE64_STANDARD};
 use russh::{
-    client,
+    Channel, ChannelMsg,
+    client::{self, KeyboardInteractiveAuthResponse},
     keys::{HashAlg, PrivateKey, PrivateKeyWithHashAlg, PublicKeyOrCertificate},
 };
-use russh_sftp::client::{SftpSession, fs::File};
-use tokio::io::AsyncSeekExt;
+use russh_sftp::{
+    client::{SftpSession, fs::File},
+    protocol::StatusCode,
+};
+use tokio::{io::AsyncSeekExt, sync::OnceCell};
 
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
+const COMMAND_TIMEOUT: Duration = Duration::from_secs(30);
+const MAX_OUTPUT: usize = 1024 * 1024;
 /// Large enough that a slow link is not held back while streaming a movie.
 const WINDOW_SIZE: u32 = 16 * 1024 * 1024;
-pub const DEFAULT_READ_AHEAD: usize = 32;
+/// How many blocks to ask for at once. Measured with the streaming benchmark:
+/// more than this makes skipping slower without making streaming faster.
+pub const DEFAULT_READ_AHEAD: usize = 16;
 
 #[derive(Debug, thiserror::Error)]
 pub enum SshError {
@@ -31,12 +40,29 @@ pub enum SshError {
     HostKeyChanged { found: String },
     #[error("the device did not accept this sign-in")]
     AuthRejected,
+    #[error("a command on the device failed: {0}")]
+    Command(String),
     #[error(transparent)]
     Ssh(#[from] russh::Error),
     #[error(transparent)]
     Sftp(#[from] russh_sftp::client::error::Error),
     #[error(transparent)]
     Io(#[from] std::io::Error),
+}
+
+impl SshError {
+    pub fn status(&self) -> Option<StatusCode> {
+        match self {
+            Self::Sftp(russh_sftp::client::error::Error::Status(status)) => {
+                Some(status.status_code)
+            }
+            _ => None,
+        }
+    }
+
+    pub fn is_missing(&self) -> bool {
+        self.status() == Some(StatusCode::NoSuchFile)
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -107,6 +133,12 @@ pub async fn probe_host_key(target: &Target) -> Result<String, SshError> {
 
 pub struct Session {
     handle: client::Handle<HostKeyCheck>,
+    files: OnceCell<SftpSession>,
+}
+
+pub struct Output {
+    pub code: Option<u32>,
+    pub text: String,
 }
 
 impl Session {
@@ -125,22 +157,113 @@ impl Session {
             (Err(error), _) => return Err(error),
         };
 
-        let outcome = match credential {
+        let accepted = match credential {
             Credential::Key(key) => {
                 let hash = handle.best_supported_rsa_hash().await?.flatten();
                 let key = PrivateKeyWithHashAlg::new(key.clone(), hash);
-                handle.authenticate_publickey(&target.user, key).await?
+                handle
+                    .authenticate_publickey(&target.user, key)
+                    .await?
+                    .success()
             }
             Credential::Password(password) => {
                 handle
                     .authenticate_password(&target.user, password)
                     .await?
+                    .success()
+                    || answer_prompts(&mut handle, &target.user, password).await?
             }
         };
-        if !outcome.success() {
+        if !accepted {
             return Err(SshError::AuthRejected);
         }
-        Ok(Self { handle })
+        Ok(Self {
+            handle,
+            files: OnceCell::new(),
+        })
+    }
+
+    /// The shared file connection. Devices limit how many channels one sign-in
+    /// may open, so everything that reads or writes files uses this one.
+    pub async fn files(&self) -> Result<&SftpSession, SshError> {
+        self.files
+            .get_or_try_init(|| self.sftp(DEFAULT_READ_AHEAD))
+            .await
+    }
+
+    pub async fn terminal(&self, cols: u32, rows: u32) -> Result<Channel<client::Msg>, SshError> {
+        let channel = self.handle.channel_open_session().await?;
+        channel
+            .request_pty(false, "xterm-256color", cols, rows, 0, 0, &[])
+            .await?;
+        channel.request_shell(false).await?;
+        Ok(channel)
+    }
+
+    pub async fn run(&self, command: &str) -> Result<Output, SshError> {
+        let work = async {
+            let mut channel = self.handle.channel_open_session().await?;
+            channel.exec(true, command).await?;
+            let (mut code, mut bytes) = (None, Vec::new());
+            while let Some(message) = channel.wait().await {
+                match message {
+                    ChannelMsg::Data { data } | ChannelMsg::ExtendedData { data, .. } => {
+                        let room = MAX_OUTPUT.saturating_sub(bytes.len());
+                        bytes.extend_from_slice(&data[..data.len().min(room)]);
+                    }
+                    ChannelMsg::ExitStatus { exit_status } => code = Some(exit_status),
+                    _ => {}
+                }
+            }
+            Ok(Output {
+                code,
+                text: String::from_utf8_lossy(&bytes).into_owned(),
+            })
+        };
+        tokio::time::timeout(COMMAND_TIMEOUT, work)
+            .await
+            .map_err(|_| SshError::Timeout)?
+    }
+
+    /// Returns "linux", "macos", "windows" or the system's own name.
+    pub async fn detect_os(&self) -> Result<String, SshError> {
+        let unix = self.run("uname -s").await?;
+        if unix.code == Some(0) {
+            let name = unix.text.trim().to_lowercase();
+            return Ok(if name == "darwin" { "macos".into() } else { name });
+        }
+        let windows = self.run("cmd /c ver").await?;
+        if windows.text.contains("Windows") {
+            return Ok("windows".into());
+        }
+        Err(SshError::Command("its system could not be recognised".into()))
+    }
+
+    /// Lets Porchside sign in with its key from now on.
+    pub async fn install_key(&self, os: &str, public_key: &str) -> Result<(), SshError> {
+        // The key goes inside quotes in a command, so allow nothing unexpected.
+        let safe = |c: char| c.is_ascii_alphanumeric() || " +/=-_.@".contains(c);
+        if !public_key.chars().all(safe) {
+            return Err(SshError::Command("the key has unexpected characters".into()));
+        }
+        let output = if os == "windows" {
+            let script = include_str!("install_key.ps1").replace("PUBLIC_KEY", public_key);
+            let utf16: Vec<u8> = script.encode_utf16().flat_map(u16::to_le_bytes).collect();
+            let encoded = BASE64_STANDARD.encode(utf16);
+            self.run(&format!("powershell -NoProfile -EncodedCommand {encoded}"))
+                .await?
+        } else {
+            self.run(&format!(
+                "sh -c 'umask 077; mkdir -p ~/.ssh; f=~/.ssh/authorized_keys; touch \"$f\"; \
+                 grep -qxF \"{public_key}\" \"$f\" || printf \"\\n%s\\n\" \"{public_key}\" >> \"$f\"'"
+            ))
+            .await?
+        };
+        if output.code == Some(0) {
+            Ok(())
+        } else {
+            Err(SshError::Command(output.text.trim().to_owned()))
+        }
     }
 
     pub fn is_closed(&self) -> bool {
@@ -165,4 +288,29 @@ pub async fn open_at(sftp: &SftpSession, path: &str, offset: u64) -> Result<File
         file.seek(SeekFrom::Start(offset)).await?;
     }
     Ok(file)
+}
+
+/// Macs ask for the password as a question instead of accepting it directly.
+async fn answer_prompts(
+    handle: &mut client::Handle<HostKeyCheck>,
+    user: &str,
+    password: &str,
+) -> Result<bool, SshError> {
+    let mut response = handle
+        .authenticate_keyboard_interactive_start(user, None::<String>)
+        .await?;
+    // A few rounds are normal; more means the server keeps asking.
+    for _ in 0..4 {
+        match response {
+            KeyboardInteractiveAuthResponse::Success => return Ok(true),
+            KeyboardInteractiveAuthResponse::Failure { .. } => return Ok(false),
+            KeyboardInteractiveAuthResponse::InfoRequest { prompts, .. } => {
+                let answers = prompts.iter().map(|_| password.to_owned()).collect();
+                response = handle
+                    .authenticate_keyboard_interactive_respond(answers)
+                    .await?;
+            }
+        }
+    }
+    Ok(false)
 }

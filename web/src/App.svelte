@@ -69,7 +69,7 @@
       <a class="brand" href="/" aria-label="Porchside, all devices"><Logo /></a>
       <nav aria-label="Main">
         {#each tabs as tab (tab.path)}
-          <a href={tab.path} class:here={area === tab.area} aria-current={area === tab.area ? "page" : undefined}>
+          <a href={tab.path} class={{ here: area === tab.area }} aria-current={area === tab.area ? "page" : undefined}>
             <tab.icon />
             <span>{tab.name}</span>
           </a>
@@ -78,7 +78,7 @@
       <span class="who muted small">{session.user.name}</span>
     </header>
   {/if}
-  <main class:page={!full}>
+  <main class={{ page: !full }}>
     {#if parts[0] === "device"}
       {#key id}
         {#if parts[2] === "files"}
@@ -104,7 +104,7 @@
 
 <div class="toasts" aria-live="polite">
   {#each toasts as item (item.id)}
-    <p class:bad={item.bad} transition:fly={{ y: 16, duration: 180 }}>{item.text}</p>
+    <p class={{ bad: item.bad }} transition:fly={{ y: 16, duration: 180 }}>{item.text}</p>
   {/each}
 </div>
 

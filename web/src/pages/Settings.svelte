@@ -112,7 +112,7 @@
 <div class="layout">
   <nav aria-label="Settings">
     {#each sections.filter((item) => item.shown) as item (item.path)}
-      <a href="/settings{item.path && `/${item.path}`}" class:here={section === item.path} aria-current={section === item.path ? "page" : undefined}>
+      <a href="/settings{item.path && `/${item.path}`}" class={{ here: section === item.path }} aria-current={section === item.path ? "page" : undefined}>
         <item.icon /> {item.name}
       </a>
     {/each}
@@ -182,7 +182,7 @@
       <div class="cards">
         {#each network.nodes as node (node.address)}
           <div class="card">
-            <span class="lamp" class:on={node.online}></span>
+            <span class={["lamp", { on: node.online }]}></span>
             <div>
               <strong>{node.name}</strong>
               <span class="muted small mono">{node.address}</span>

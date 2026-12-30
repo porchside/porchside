@@ -19,7 +19,7 @@
   <p>On the computer you want to add, do these two steps. It then appears here.</p>
   <div class="tabs" role="tablist" aria-label="Its system">
     {#each Object.entries(names) as [key, label] (key)}
-      <button type="button" role="tab" aria-selected={system === key} class:here={system === key} onclick={() => (system = key as typeof system)}>{label}</button>
+      <button type="button" role="tab" aria-selected={system === key} class={{ here: system === key }} onclick={() => (system = key as typeof system)}>{label}</button>
     {/each}
   </div>
   <div class="field">

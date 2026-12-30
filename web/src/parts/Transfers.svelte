@@ -43,7 +43,7 @@
               <progress max={item.total || 1} value={item.copied}></progress>
               <span class="muted small">{size(item.copied)} of {size(item.total)}</span>
             {:else}
-              <span class="small" class:bad={item.stage === "failed"}>{item.error ?? words[item.stage]}</span>
+              <span class={["small", { bad: item.stage === "failed" }]}>{item.error ?? words[item.stage]}</span>
             {/if}
           </div>
           {#if item.stage === "running" || item.stage === "waiting"}

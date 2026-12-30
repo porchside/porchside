@@ -97,7 +97,7 @@
     </div>
   {/if}
   <div class="keys">
-    <button class:held={control} aria-pressed={control} onpointerdown={(event) => event.preventDefault()} onclick={() => (control = !control)}>Ctrl</button>
+    <button class={{ held: control }} aria-pressed={control} onpointerdown={(event) => event.preventDefault()} onclick={() => (control = !control)}>Ctrl</button>
     {#each keys as [label, text] (label)}
       <button onpointerdown={(event) => event.preventDefault()} onclick={() => send(text)}>{label}</button>
     {/each}

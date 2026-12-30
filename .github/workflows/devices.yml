@@ -8,12 +8,6 @@ on:
     branches: [main, first-version]
     paths: ["server/**", Cargo.lock, .github/workflows/devices.yml]
 
-# Mac machines can take a while to become free, so let a test that has started
-# finish instead of cancelling it.
-concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: false
-
 permissions:
   contents: read
 
@@ -22,6 +16,11 @@ jobs:
     name: ${{ matrix.os }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 25
+    # Mac machines can take a while to become free, so let a test that has
+    # started finish, and don't let the others wait for it.
+    concurrency:
+      group: devices-${{ matrix.os }}-${{ github.ref }}
+      cancel-in-progress: false
     strategy:
       fail-fast: false
       matrix:
@@ -70,6 +69,10 @@ jobs:
             Add-WindowsCapability -Online -Name OpenSSH.Server~~~~0.0.1.0 | Out-Null
           }
           Start-Service sshd
+          # Keep a detailed log, to be shown if a test fails.
+          $config = "$env:ProgramData\ssh\sshd_config"
+          Set-Content $config (@("SyslogFacility LOCAL0", "LogLevel DEBUG3") + (Get-Content $config))
+          Restart-Service sshd
           $password = ConvertTo-SecureString $env:PORCHSIDE_TEST_PASSWORD -AsPlainText -Force
           New-LocalUser $env:PORCHSIDE_TEST_USER -Password $password | Out-Null
           New-LocalUser porchadmin -Password $password | Out-Null
@@ -88,3 +91,14 @@ jobs:
         env:
           PORCHSIDE_TEST_USER: porchadmin
         run: cargo test --test devices a_real_device -- --ignored --nocapture
+      - name: What the SSH server said (Windows)
+        if: failure() && runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          Get-Content "$env:ProgramData\ssh\sshd_config" | Where-Object { $_ -match '^\s*[^#\s]' }
+          Get-ChildItem C:\Users | Select-Object Name
+          foreach ($file in "C:\Users\$env:PORCHSIDE_TEST_USER\.ssh\authorized_keys", "$env:ProgramData\ssh\administrators_authorized_keys") {
+            if (Test-Path $file) { icacls $file; (Get-Acl $file).Owner; (Get-Item $file).Length } else { "No $file" }
+          }
+          Get-Content "$env:ProgramData\ssh\logs\sshd.log" -Tail 1500 |
+            Select-String "authorized|key|perm|owner|profile|userauth|denied|failed|home" | Select-Object -Last 120

@@ -36,7 +36,7 @@
   let dragging = $state(false);
   let to = $state(0);
   let toFolder = $state("");
-  let picker: HTMLInputElement;
+  let picker = $state<HTMLInputElement | null>(null);
 
   const device = $derived(devices.find((item) => item.id === id));
   const wanted = $derived(route.query.get("path") ?? "");
@@ -164,9 +164,9 @@
     </div>
     {#if listing?.writable}
       <button class="button" onclick={() => start("folder")}><FolderPlus /> New folder</button>
-      <button class="button main" onclick={() => picker.click()}><Upload /> Send files here</button>
+      <button class="button main" onclick={() => picker?.click()}><Upload /> Send files here</button>
       <input class="sr" type="file" multiple bind:this={picker} tabindex="-1" aria-hidden="true"
-        onchange={() => { upload(device!, listing!.path, [...(picker.files ?? [])], refresh); picker.value = ""; }} />
+        onchange={({ currentTarget: input }) => { upload(device!, listing!.path, [...(input.files ?? [])], refresh); input.value = ""; }} />
     {/if}
   </div>
 </div>
@@ -174,10 +174,10 @@
 {#if problem}
   <p class="problem" role="alert">{problem}</p>
 {:else if listing}
-  <ul class={view} class:loading aria-busy={loading}>
+  <ul class={[view, { loading }]} aria-busy={loading}>
     {#each listing.entries as entry (entry.name)}
-      {@const selected = chosen.includes(entry.name)}
-      <li class:selected class:hidden-file={entry.name.startsWith(".")}>
+      {const selected = $derived(chosen.includes(entry.name))}
+      <li class={{ selected, "hidden-file": entry.name.startsWith(".") }}>
         <button class="entry" onclick={() => open(entry)} title={entry.name}>
           <span class="look">
             {#if kindOf(entry.name) === "image" && entry.size < 4_000_000 && !/heic$/i.test(entry.name)}
@@ -235,7 +235,7 @@
       <fieldset>
         <legend>To</legend>
         {#each devices.filter((item) => item.access.files === "write") as item (item.id)}
-          <label class:here={to === item.id} class:off={!item.online}>
+          <label class={{ here: to === item.id, off: !item.online }}>
             <input class="sr" type="radio" name="to" value={item.id} bind:group={to} disabled={!item.online} />
             {item.name}{item.online ? "" : " (off)"}
           </label>
@@ -259,16 +259,16 @@
 {/if}
 
 {#if preview}
-  {@const path = full(preview)}
-  {@const kind = kindOf(preview.name)}
+  {const path = $derived(full(preview))}
+  {const kind = $derived(kindOf(preview.name))}
   <Dialog title={preview.name} wide onclose={() => (preview = null)}>
     {#if kind === "image"}
       <img class="big" src={url(path, true)} alt={preview.name} />
     {:else if kind === "video"}
       <!-- svelte-ignore a11y_media_has_caption -->
-      <video class="big" src={url(path, true)} controls autoplay></video>
+      <video class="big" src={url(path, true)} controls></video>
     {:else if kind === "audio"}
-      <audio src={url(path, true)} controls autoplay></audio>
+      <audio src={url(path, true)} controls></audio>
     {:else if kind === "text"}
       <pre>{previewText || "Opening…"}</pre>
     {:else}

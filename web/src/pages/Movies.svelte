@@ -45,8 +45,8 @@
 {/snippet}
 
 {#snippet card(title: Title, name: string)}
-  {@const [item] = title.copies}
-  <a class="card" class:off={!item.online} href={item.online ? `/watch/${item.id}` : undefined} aria-disabled={!item.online}>
+  {const item = $derived(title.copies[0])}
+  <a class={["card", { off: !item.online }]} href={item.online ? `/watch/${item.id}` : undefined} aria-disabled={!item.online}>
     <span class="cover">
       <Poster {item} title={title.title} note={item.episode === null ? String(item.year ?? "") : `S${item.season} E${item.episode}`} />
       {#if item.online}<span class="play"><Play /></span>{/if}
@@ -121,7 +121,7 @@
           {#if item.film}
             {@render card(item.film, item.title)}
           {:else if item.show}
-            {@const first = item.show.episodes.find((episode) => episode.copies[0].poster) ?? item.show.episodes[0]}
+            {const first = $derived(item.show.episodes.find((episode) => episode.copies[0].poster) ?? item.show.episodes[0])}
             <a class="card" href="/movies/{encodeURIComponent(item.title)}">
               <span class="cover"><Poster item={first.copies[0]} title={item.title} note="Show" /></span>
               <strong>{item.title}</strong>

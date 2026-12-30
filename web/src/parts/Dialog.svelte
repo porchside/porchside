@@ -8,7 +8,7 @@
   onMount(() => element.showModal());
 </script>
 
-<dialog bind:this={element} class:wide {onclose} aria-label={title}
+<dialog bind:this={element} class={{ wide }} {onclose} aria-label={title}
   onclick={(event) => event.target === element && element.close()}>
   <div class="inside">
     <div class="head">

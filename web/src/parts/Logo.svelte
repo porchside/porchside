@@ -2,7 +2,7 @@
   let { large = false }: { large?: boolean } = $props();
 </script>
 
-<span class:large>
+<span class={{ large }}>
   <svg viewBox="0 0 48 48" aria-hidden="true">
     <path d="M6 21 24 7l18 14M11 24v16M37 24v16M6 40h36" />
     <circle cx="24" cy="26" r="5" />

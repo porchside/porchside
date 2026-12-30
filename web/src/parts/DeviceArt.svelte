@@ -9,7 +9,7 @@
   let { shape, on = true }: { shape: string; on?: boolean } = $props();
 </script>
 
-<svg viewBox="0 0 200 130" class:on aria-hidden="true">
+<svg viewBox="0 0 200 130" class={{ on }} aria-hidden="true">
   <ellipse class="glow" cx="100" cy="72" rx="92" ry="56" />
   <path class="ground" d="M14 116h172" />
   {#if shape === "laptop"}

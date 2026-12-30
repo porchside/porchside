@@ -93,8 +93,7 @@
     <ul>
       {#each shown.filter((device) => device.group === group) as device (device.id)}
         <li
-          class:over={over === device.id}
-          class:off={!device.online}
+          class={{ over: over === device.id, off: !device.online }}
           ondragover={(event) => { event.preventDefault(); over = device.id; }}
           ondragleave={(event) => { if (!event.currentTarget.contains(event.relatedTarget as Node)) over = 0; }}
           ondrop={(event) => drop(event, device)}

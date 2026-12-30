@@ -222,8 +222,8 @@
 <svelte:window onkeydown={key} onpagehide={save} />
 <svelte:document onfullscreenchange={() => (fullscreen = !!document.fullscreenElement)} />
 
-<div class="room" class:quiet={!controls} bind:this={room} onpointermove={wake} onpointerdown={wake} role="presentation">
-  <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions -->
+<div class={["room", { quiet: !controls }]} bind:this={room} onpointermove={wake} onpointerdown={wake} role="presentation">
+  <!-- svelte-ignore a11y_media_has_caption, a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions -->
   <video
     bind:this={video} bind:muted src={source || undefined} playsinline preload="auto"
     onclick={() => { if (menu) menu = false; else if (matchMedia("(pointer: fine)").matches) toggle(); }}
@@ -277,7 +277,7 @@
       </div>
       <span class="gap"></span>
       {#if next}<a class="icon-button" href="/watch/{next.id}" aria-label="Next episode"><SkipForward /></a>{/if}
-      <button class="icon-button" class:lit={text > 0} aria-label="Subtitles and sound" aria-expanded={menu} onclick={() => (menu = !menu)}><Captions /></button>
+      <button class={["icon-button", { lit: text > 0 }]} aria-label="Subtitles and sound" aria-expanded={menu} onclick={() => (menu = !menu)}><Captions /></button>
       <button class="icon-button" aria-label={fullscreen ? "Leave full screen" : "Full screen"} onclick={toggleFull}>{#if fullscreen}<Minimize />{:else}<Maximize />{/if}</button>
     </div>
   </div>

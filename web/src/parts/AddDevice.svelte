@@ -80,7 +80,7 @@
         <div class="nodes">
           {#each network.nodes as node (node.address)}
             <button type="button" class="node" disabled={!node.online || busy} onclick={() => choose(node)}>
-              <span class="dot" class:on={node.online}></span>
+              <span class={["dot", { on: node.online }]}></span>
               <strong>{node.name}</strong>
               <span class="muted small mono">{node.address}</span>
             </button>
@@ -162,7 +162,7 @@
     <fieldset>
       <legend>Looks like</legend>
       {#each shapes as shape (shape)}
-        <label class="shape" class:chosen={icon === shape}>
+        <label class={["shape", { chosen: icon === shape }]}>
           <input class="sr" type="radio" name="shape" value={shape} bind:group={icon} />
           <DeviceArt {shape} on={icon === shape} />
           <span class="small">{shape === "mini" ? "Small box" : shape[0].toUpperCase() + shape.slice(1)}</span>

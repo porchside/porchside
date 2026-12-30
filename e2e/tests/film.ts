@@ -24,6 +24,15 @@ export const subtitle = (page: Page) =>
     return cue?.text ?? "";
   });
 
+/** What the browser made of the subtitles, for when they don't show. */
+export const tracks = (page: Page) =>
+  page.locator("track").evaluateAll((all) =>
+    all.map((element) => {
+      const { track, readyState } = element as HTMLTrackElement;
+      return `mode ${track.mode}, state ${readyState}, ${track.cues?.length ?? "no"} cues`;
+    }).join("; "),
+  );
+
 export const playing = (page: Page) =>
   page.waitForFunction(() => {
     const video = document.querySelector("video")!;

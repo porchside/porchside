@@ -33,8 +33,8 @@ export async function look(page: Page, name: string, { check = true } = {}) {
 export function watchErrors(page: Page) {
   page.on("pageerror", (error) => note(`${page.url()}: ${error}`));
   page.on("console", (entry) => {
-    // Refused requests are logged by the browser as well, and are often expected.
-    if (entry.type() === "error" && !entry.text().startsWith("Failed to load resource")) note(`${page.url()}: ${entry.text().slice(0, 300)}`);
+    // Refused requests are logged by the browser as well, and are often expected. A lost connection isn't.
+    if (entry.type() === "error" && !entry.text().includes("the server responded with a status")) note(`${page.url()}: ${entry.text().slice(0, 300)}`);
   });
 }
 

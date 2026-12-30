@@ -23,6 +23,7 @@ for (const title of ["Paper Lanterns", "Night Garden", "Old Reel"]) {
       await page.waitForTimeout(250);
       const [real, text] = [await film.moment(page), await film.subtitle(page)];
       console.log(`      ${browserName}, ${title}: skipped to ${to}, screen ${real.toFixed(1)}, subtitle “${text}”`);
+      if (!text) console.log(`      ${browserName}, ${title}: ${await film.tracks(page)}`);
       expect.soft(Math.abs(real - to - 0.9), "it skipped to the right moment").toBeLessThan(1.2);
       expect.soft(Math.abs(real - Number(/second ([\d.]+)/.exec(text)?.[1] ?? -100) - 0.25), "the subtitle is right").toBeLessThan(0.7);
       if (to === 41) await page.screenshot({ path: `screenshots/${browserName}-${title.toLowerCase().replace(" ", "-")}.png` });

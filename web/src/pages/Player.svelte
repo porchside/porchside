@@ -208,6 +208,10 @@
   }
   const controls = $derived(awake || paused || menu || !!problem);
 
+  function show(element: HTMLTrackElement) {
+    element.track.mode = "showing";
+  }
+
   /** Puts the words right above the controls, which would cover them otherwise. */
   function place() {
     const { clientWidth: width, clientHeight: height } = video;
@@ -267,7 +271,8 @@
     onerror={failed} onended={ended}
   >
     {#if subtitles}
-      {#key subtitles}<track kind="subtitles" label="Subtitles" src={subtitles} default onload={place} />{/key}
+      <!-- Safari doesn't always show a track just because it is the default one. -->
+      {#key subtitles}<track kind="subtitles" label="Subtitles" src={subtitles} onload={place} {@attach show} />{/key}
     {/if}
   </video>
 

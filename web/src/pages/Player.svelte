@@ -355,6 +355,8 @@
   .quiet { cursor: none; }
   video { width: 100%; height: 100%; }
   video::cue { background: rgb(0 0 0 / 0.55); color: #fff; font-family: "Figtree Variable", system-ui, sans-serif; }
+  /* Safari on a Mac adds a dark band across the whole film. People's own caption settings still win. */
+  video::-webkit-media-text-track-display-backdrop { background: none; }
   .top, .bottom { position: absolute; inset-inline: 0; transition: opacity 0.25s; }
   .quiet .top, .quiet .bottom { opacity: 0; pointer-events: none; }
   .top { top: 0; display: flex; align-items: center; gap: 0.8rem; padding: max(0.9rem, env(safe-area-inset-top)) 1.2rem 3rem; background: linear-gradient(rgb(0 0 0 / 0.7), transparent); }

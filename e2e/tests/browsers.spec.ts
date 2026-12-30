@@ -85,6 +85,7 @@ for (const title of ["Paper Lanterns", "Night Garden"]) {
     };
     const choose = async (name: string) => {
       const menu = page.getByRole("button", { name: "Subtitles and sound" });
+      await page.locator("video").hover();
       await menu.click();
       await page.getByRole("button", { name, exact: true }).click();
       await menu.click();
@@ -97,6 +98,7 @@ for (const title of ["Paper Lanterns", "Night Garden"]) {
       await film.playing(page);
       await check("Im Film");
     }
+    await page.locator("video").hover();
     await page.getByRole("button", { name: "Subtitles and sound" }).click();
     for (let step = 0; step < 4; step++) await page.getByRole("button", { name: "Show subtitles later" }).click();
     await page.getByRole("button", { name: "Subtitles and sound" }).click();

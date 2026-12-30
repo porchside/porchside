@@ -117,7 +117,7 @@ test("the terminal fits above the keyboard", async () => {
     if (!isPhone) {
       // The same with the keys on the screen: i, d and Enter.
       const [width, height] = execFileSync("adb", ["shell", "wm size"], { encoding: "utf8" }).match(/\d+/g)!.map(Number);
-      for (const [x, y] of [[0.749, 0.714], [0.351, 0.782], [0.918, 0.908]]) {
+      for (const [x, y] of [[0.749, 0.714], [0.304, 0.782], [0.918, 0.908]]) {
         execFileSync("adb", ["shell", `input tap ${Math.round(x * width)} ${Math.round(y * height)}`]);
         await page.waitForTimeout(600);
       }

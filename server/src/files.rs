@@ -216,7 +216,11 @@ pub async fn listing(place: &Place, path: &str) -> ApiResult<Value> {
             name,
         });
     }
-    entries.sort_by_cached_key(|entry| (!entry.folder, entry.name.to_lowercase()));
+    // Hidden ones come last, or a home folder would begin with a screen full of them.
+    entries.sort_by_cached_key(|entry| {
+        let hidden = entry.name.starts_with('.');
+        (hidden, !entry.folder, entry.name.to_lowercase())
+    });
 
     let parent = path
         .trim_end_matches('/')

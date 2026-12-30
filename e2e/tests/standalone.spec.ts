@@ -266,6 +266,7 @@ for (const [title, year, way] of [
       console.log(`      ${title}: ${key} went from ${before.toFixed(1)} to ${after.toFixed(1)}`);
       expect.soft(Math.abs(after - before - by - 0.5), "the arrows skip ten seconds").toBeLessThan(1.5);
     }
+    await page.locator("video").hover();
     await page.getByRole("button", { name: "Subtitles and sound" }).click();
     await expect(page.getByRole("heading", { name: "Subtitles" })).toBeVisible();
     await look(page, "13-player-menu");

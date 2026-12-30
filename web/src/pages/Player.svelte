@@ -352,7 +352,7 @@
     bind:this={video} bind:muted src={source || undefined} playsinline preload="auto"
     disablepictureinpicture={menu && !document.pictureInPictureElement}
     onclick={() => { if (menu) menu = false; else if (matchMedia("(pointer: fine)").matches) toggle(); }}
-    ondblclick={toggleFull} onloadedmetadata={loaded} onplay={() => (paused = false)}
+    ondblclick={toggleFull} onloadedmetadata={loaded} onplay={() => { paused = false; wake(); }}
     onpause={() => { paused = true; save(); }}
     ontimeupdate={() => { if (!goTo) time = video.currentTime; inside?.follow(time); }} onseeking={skipped}
     onwaiting={() => (waiting = true)} onplaying={() => { waiting = false; showChosen(); }} oncanplay={() => (waiting = false)}

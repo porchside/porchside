@@ -83,7 +83,9 @@ impl LoginGuard {
     fn failed(&self, name: &str) {
         let mut failures = self.0.lock().expect("login guard");
         failures.retain(|_, (_, last)| last.elapsed() < Duration::from_secs(3600));
-        let entry = failures.entry(name.to_owned()).or_insert((0, Instant::now()));
+        let entry = failures
+            .entry(name.to_owned())
+            .or_insert((0, Instant::now()));
         *entry = (entry.0 + 1, Instant::now());
     }
 
@@ -149,7 +151,11 @@ impl FromRequestParts<App> for User {
 }
 
 fn cookie(app: &App, token: &str, max_age: i64) -> String {
-    let secure = if app.config.is_https() { "; Secure" } else { "" };
+    let secure = if app.config.is_https() {
+        "; Secure"
+    } else {
+        ""
+    };
     format!("{COOKIE}={token}; Path=/; HttpOnly; SameSite=Lax; Max-Age={max_age}{secure}")
 }
 

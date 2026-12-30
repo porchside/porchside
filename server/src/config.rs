@@ -21,7 +21,9 @@ impl Config {
     pub fn from_env() -> anyhow::Result<Self> {
         let var = |name: &str| std::env::var(name).ok().filter(|value| !value.is_empty());
         Ok(Self {
-            data_dir: var("PORCHSIDE_DATA").unwrap_or_else(|| "/data".into()).into(),
+            data_dir: var("PORCHSIDE_DATA")
+                .unwrap_or_else(|| "/data".into())
+                .into(),
             listen: var("PORCHSIDE_LISTEN")
                 .unwrap_or_else(|| "0.0.0.0:8080".into())
                 .parse()

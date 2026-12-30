@@ -77,6 +77,9 @@ impl From<SshError> for ApiError {
             }
             _ => {}
         }
-        Self::new(StatusCode::BAD_GATEWAY, format!("Can't use the device: {error}."))
+        Self::new(
+            StatusCode::BAD_GATEWAY,
+            format!("Can't use the device: {error}."),
+        )
     }
 }

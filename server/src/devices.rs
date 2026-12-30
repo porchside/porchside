@@ -140,9 +140,7 @@ fn visible(app: &App, user: &User) -> ApiResult<Vec<(Device, Access)>> {
                 .prepare(&format!(
                     "SELECT {COLUMNS} FROM devices ORDER BY grp, devices.name"
                 ))?
-                .query_map([], |row| {
-                    Ok((Device::from_row(row)?, Access::everything()))
-                })?
+                .query_map([], |row| Ok((Device::from_row(row)?, Access::everything())))?
                 .collect();
         }
         db.prepare(&format!(

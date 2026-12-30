@@ -99,7 +99,10 @@ impl client::Handler for HostKeyCheck {
 async fn open(
     target: &Target,
     expected: Option<String>,
-) -> (Result<client::Handle<HostKeyCheck>, SshError>, Option<String>) {
+) -> (
+    Result<client::Handle<HostKeyCheck>, SshError>,
+    Option<String>,
+) {
     let mut config = client::Config::default();
     config.window_size = WINDOW_SIZE;
     config.nodelay = true;
@@ -109,11 +112,7 @@ async fn open(
         expected,
         seen: seen.clone(),
     };
-    let connecting = client::connect(
-        Arc::new(config),
-        (target.host.as_str(), target.port),
-        check,
-    );
+    let connecting = client::connect(Arc::new(config), (target.host.as_str(), target.port), check);
     let result = match tokio::time::timeout(CONNECT_TIMEOUT, connecting).await {
         Ok(result) => result.map_err(SshError::from),
         Err(_) => Err(SshError::Timeout),
@@ -230,13 +229,19 @@ impl Session {
         let unix = self.run("uname -s").await?;
         if unix.code == Some(0) {
             let name = unix.text.trim().to_lowercase();
-            return Ok(if name == "darwin" { "macos".into() } else { name });
+            return Ok(if name == "darwin" {
+                "macos".into()
+            } else {
+                name
+            });
         }
         let windows = self.run("cmd /c ver").await?;
         if windows.text.contains("Windows") {
             return Ok("windows".into());
         }
-        Err(SshError::Command("its system could not be recognised".into()))
+        Err(SshError::Command(
+            "its system could not be recognised".into(),
+        ))
     }
 
     /// Lets Porchside sign in with its key from now on.
@@ -244,7 +249,9 @@ impl Session {
         // The key goes inside quotes in a command, so allow nothing unexpected.
         let safe = |c: char| c.is_ascii_alphanumeric() || " +/=-_.@".contains(c);
         if !public_key.chars().all(safe) {
-            return Err(SshError::Command("the key has unexpected characters".into()));
+            return Err(SshError::Command(
+                "the key has unexpected characters".into(),
+            ));
         }
         let output = if os == "windows" {
             let script = include_str!("install_key.ps1").replace("PUBLIC_KEY", public_key);

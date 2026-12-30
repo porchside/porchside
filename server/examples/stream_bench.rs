@@ -76,7 +76,11 @@ async fn run(label: &str, target: Target, key_path: &str, path: &str) -> Result<
         let mut checking = Duration::ZERO;
         let started = Instant::now();
         // One request at a time is slow with network delay, so read less.
-        let wanted = if read_ahead == 1 { size.min(64 * MB) } else { size };
+        let wanted = if read_ahead == 1 {
+            size.min(64 * MB)
+        } else {
+            size
+        };
         while offset < wanted {
             let count = file.read(&mut buffer).await?;
             ensure!(count > 0, "the file ended early at byte {offset}");

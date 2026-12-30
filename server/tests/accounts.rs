@@ -114,7 +114,11 @@ async fn only_admins_manage_people() {
     let (code, _, _) = call(&server, "DELETE", "/api/users/2", &owner, Value::Null).await;
     assert_eq!(code, StatusCode::NO_CONTENT);
     let (code, _, _) = call(&server, "GET", "/api/users", cookie, Value::Null).await;
-    assert_eq!(code, StatusCode::UNAUTHORIZED, "removed people are signed out");
+    assert_eq!(
+        code,
+        StatusCode::UNAUTHORIZED,
+        "removed people are signed out"
+    );
 }
 
 #[tokio::test]

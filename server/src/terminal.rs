@@ -114,9 +114,18 @@ mod tests {
 
     #[test]
     fn only_our_own_pages_open_terminals() {
-        assert!(from_our_page(&headers("https://home.example.com", "home.example.com")));
-        assert!(from_our_page(&headers("http://10.0.0.2:8080", "10.0.0.2:8080")));
-        assert!(!from_our_page(&headers("https://evil.example", "home.example.com")));
+        assert!(from_our_page(&headers(
+            "https://home.example.com",
+            "home.example.com"
+        )));
+        assert!(from_our_page(&headers(
+            "http://10.0.0.2:8080",
+            "10.0.0.2:8080"
+        )));
+        assert!(!from_our_page(&headers(
+            "https://evil.example",
+            "home.example.com"
+        )));
         assert!(!from_our_page(&headers("null", "home.example.com")));
         assert!(!from_our_page(&HeaderMap::new()));
     }

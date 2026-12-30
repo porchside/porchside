@@ -109,7 +109,11 @@ async fn home_of(session: &Session) -> Result<String, SshError> {
 }
 
 async fn real_path(sftp: &SftpSession, path: &str) -> Result<String, SshError> {
-    Ok(sftp.canonicalize(path).await?.to_string_lossy().into_owned())
+    Ok(sftp
+        .canonicalize(path)
+        .await?
+        .to_string_lossy()
+        .into_owned())
 }
 
 pub fn join(folder: &str, name: &str) -> String {
@@ -117,7 +121,10 @@ pub fn join(folder: &str, name: &str) -> String {
 }
 
 pub fn name_of(path: &str) -> &str {
-    path.trim_end_matches('/').rsplit('/').next().unwrap_or(path)
+    path.trim_end_matches('/')
+        .rsplit('/')
+        .next()
+        .unwrap_or(path)
 }
 
 fn is_inside(folder: &str, path: &str) -> bool {
@@ -217,7 +224,9 @@ fn parse_range(value: &str, size: u64) -> Result<Option<(u64, u64)>, ()> {
         (first, "") => (first.parse().map_err(|_| ())?, size.wrapping_sub(1)),
         (first, last) => (
             first.parse().map_err(|_| ())?,
-            last.parse::<u64>().map_err(|_| ())?.min(size.wrapping_sub(1)),
+            last.parse::<u64>()
+                .map_err(|_| ())?
+                .min(size.wrapping_sub(1)),
         ),
     };
     if size == 0 || first >= size || first > last {
@@ -292,7 +301,11 @@ pub async fn send(
     let mut response = Response::new(body);
     if let Some((first, last)) = range {
         *response.status_mut() = StatusCode::PARTIAL_CONTENT;
-        set(&mut response, header::CONTENT_RANGE, &format!("bytes {first}-{last}/{size}"))?;
+        set(
+            &mut response,
+            header::CONTENT_RANGE,
+            &format!("bytes {first}-{last}/{size}"),
+        )?;
     }
     set(&mut response, header::CONTENT_LENGTH, &length.to_string())?;
     set(&mut response, header::CONTENT_TYPE, mime.essence_str())?;
@@ -414,7 +427,9 @@ pub async fn new_folder(
             "Something with that name is already there.",
         ));
     }
-    sftp.create_dir(path.as_str()).await.map_err(SshError::from)?;
+    sftp.create_dir(path.as_str())
+        .await
+        .map_err(SshError::from)?;
     Ok(StatusCode::CREATED)
 }
 

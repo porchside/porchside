@@ -91,7 +91,12 @@ impl Db {
         &self,
         work: impl FnOnce(&mut Connection) -> rusqlite::Result<T>,
     ) -> rusqlite::Result<T> {
-        work(&mut self.0.lock().unwrap_or_else(|poisoned| poisoned.into_inner()))
+        work(
+            &mut self
+                .0
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner()),
+        )
     }
 
     pub fn log(&self, user_id: i64, action: &str, detail: &str) -> rusqlite::Result<()> {

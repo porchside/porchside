@@ -11,6 +11,11 @@ for (const [title, converted] of [["Paper Lanterns", false], ["Night Garden", tr
       const url = new URL(request.url());
       if (url.pathname.endsWith("/convert")) streams.push(Number(url.searchParams.get("start")).toFixed(1));
     });
+    await page.addInitScript(() => {
+      const counted = window as unknown as { skips: number };
+      counted.skips = 0;
+      document.addEventListener("seeking", () => counted.skips++, true);
+    });
     await page.goto("/");
     await signIn(page, env("OWNER_PASSWORD"));
 
@@ -26,7 +31,9 @@ for (const [title, converted] of [["Paper Lanterns", false], ["Night Garden", tr
     if (await start.isVisible()) await start.click();
     await film.playing(page);
     const first = await film.moment(page);
-    say(`carried on at ${first.toFixed(1)}`);
+    const skips = await page.evaluate(() => (window as unknown as { skips: number }).skips);
+    say(`carried on at ${first.toFixed(1)}, after ${skips} skips`);
+    expect.soft(skips, "it doesn't skip again and again").toBeLessThan(5);
     expect.soft(Math.abs(first - 31), "it carries on where it stopped").toBeLessThan(2.5);
 
     for (const to of [41, 12, 47, 45, 3]) {

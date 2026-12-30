@@ -258,6 +258,18 @@
   }
 
   let sleep: ReturnType<typeof setTimeout>;
+  /** Whether the finger that is on the screen brought the controls back. */
+  let woken = false;
+  function touch(event: PointerEvent) {
+    woken = !controls && event.pointerType !== "mouse";
+    wake();
+  }
+  /** Such a tap shouldn't also press the button that appeared under it. */
+  function onlyWake(event: MouseEvent) {
+    if (woken) event.stopPropagation();
+    woken = false;
+  }
+
   function wake() {
     awake = true;
     clearTimeout(sleep);
@@ -334,7 +346,7 @@
 <svelte:window onkeydown={key} onpagehide={save} onresize={place} />
 <svelte:document onfullscreenchange={() => (fullscreen = !!document.fullscreenElement)} />
 
-<div class={["room", { quiet: !controls }]} bind:this={room} onpointermove={wake} onpointerdown={wake} onpointerup={leaveSlider} role="presentation">
+<div class={["room", { quiet: !controls }]} bind:this={room} onpointermove={wake} onpointerdowncapture={touch} onclickcapture={onlyWake} onpointerup={leaveSlider} role="presentation">
   <!-- svelte-ignore a11y_media_has_caption, a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions -->
   <video
     bind:this={video} bind:muted src={source || undefined} playsinline preload="auto"

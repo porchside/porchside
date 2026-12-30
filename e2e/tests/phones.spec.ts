@@ -39,7 +39,7 @@ const shows = (text: string) =>
   expect.poll(() => page.evaluate(() => document.body.innerText), { timeout: 30_000 }).toContain(text);
 
 async function look(name: string) {
-  await page.waitForTimeout(700);
+  await page.waitForTimeout(1500);
   const file = `screenshots/${kind}-${name}.png`;
   // Playwright's picture only has the page. This one has everything on the screen.
   if (isPhone) await page.screenshot({ path: file });
@@ -48,29 +48,38 @@ async function look(name: string) {
   if (wider > 0) note(`${kind} ${name}: scrolls sideways by ${wider}`);
 }
 
-/** Goes to the start page, and signs in if that is needed. */
+/**
+ * Goes to the start page, and signs in if that is needed. Not by hand, because
+ * the browser would ask whether to save the password, on top of everything.
+ */
 async function enter() {
   await page.goto(home);
   const text = () => page.evaluate(() => document.body.innerText);
   await expect.poll(text, { timeout: 30_000 }).toMatch(/Welcome back|Garden shed/);
   if ((await text()).includes("Garden shed")) return;
+  // Safari's first tip goes away with this.
   await page.locator("h1").click();
-  await page.waitForTimeout(1000);
-  await look("sign-in");
-  await field("Name").fill("Alex");
-  await field("Password").fill(env("OWNER_PASSWORD"));
-  await button("Sign in").click();
+  const status = await page.evaluate(async (password) => {
+    const body = JSON.stringify({ name: "Alex", password });
+    return (await fetch("/api/login", { method: "POST", headers: { "Content-Type": "application/json" }, body })).status;
+  }, env("OWNER_PASSWORD"));
+  expect(status).toBe(200);
+  await page.goto(home);
   await shows("Garden shed");
-  // Until the browser has given up asking whether to save the password.
-  await page.waitForTimeout(15_000);
 }
 
-test("someone signs in and looks around", async () => {
+/** Controls hide while a film plays, and come back when the picture is tapped. */
+async function control(name: string) {
+  await page.locator("video").click();
+  await button(name).click();
+}
+
+test("someone looks around", async () => {
   test.setTimeout(240_000);
   await enter();
   say(await page.evaluate(() => `${navigator.userAgent}, ${innerWidth} x ${innerHeight}`));
   for (const [name, path, text] of [
-    ["devices", "/", "Attic"], ["device", "/device/1", "Attic"], ["files", "/device/1/files", "Movies"],
+    ["devices", "/", "Attic"], ["device", "/device/1", "Attic"], ["files", "/device/1/files", "porchtest"],
     ["movies", "/movies", "Paper Lanterns"], ["settings", "/settings", "Settings"], ["libraries", "/settings/libraries", "Films"],
   ]) {
     await page.goto(home + path);
@@ -86,11 +95,47 @@ test("the terminal fits above the keyboard", async () => {
   const rows = () => page.evaluate(() => document.querySelector<HTMLElement>(".xterm-rows")?.innerText ?? "");
   await expect.poll(rows, { timeout: 30_000 }).toMatch(/[$%#]/);
   await page.locator(".xterm").click();
-  await page.waitForTimeout(1500);
-  if (isPhone) await (page as unknown as Safari).type("seq 3 5\r");
-  else execFileSync("adb", ["shell", "input text seq%s3%s5; input keyevent 66"]);
-  await expect.poll(rows, { timeout: 20_000 }).toMatch(/^\s*4\s*$/m);
+  await page.waitForTimeout(3000);
+  // What the keyboard does, to understand it when something goes wrong.
+  await page.evaluate(() => {
+    const seen: string[] = ((window as unknown as { seen: string[] }).seen = []);
+    for (const name of ["keydown", "beforeinput", "input", "compositionstart", "compositionend"]) {
+      addEventListener(name, (event) => {
+        const { keyCode, inputType, data } = event as KeyboardEvent & InputEvent;
+        seen.push(`${name} ${keyCode ?? inputType ?? ""} ${JSON.stringify(data ?? "")}`);
+      }, true);
+    }
+  });
+  try {
+    if (isPhone) {
+      await (page as unknown as Safari).type("seq 3 5");
+      await (page as unknown as Safari).type("\n");
+    } else {
+      execFileSync("adb", ["shell", "input text seq%s3%s5; input keyevent 66"]);
+    }
+    await expect.poll(rows, { timeout: 20_000 }).toMatch(/^\s*4\s*$/m);
+    if (!isPhone) {
+      // The same with the keys on the screen: i, d and Enter.
+      const [width, height] = execFileSync("adb", ["shell", "wm size"], { encoding: "utf8" }).match(/\d+/g)!.map(Number);
+      for (const [x, y] of [[0.749, 0.714], [0.351, 0.782], [0.918, 0.908]]) {
+        execFileSync("adb", ["shell", `input tap ${Math.round(x * width)} ${Math.round(y * height)}`]);
+        await page.waitForTimeout(600);
+      }
+      await expect.poll(rows, { timeout: 20_000 }).toMatch(/uid=\d+/);
+    }
+  } finally {
+    say(await page.evaluate(() => (window as unknown as { seen: string[] }).seen.join(", ")));
+  }
   await look("terminal");
+  const place = await page.evaluate(() => {
+    const view = visualViewport!;
+    const [bar, keys] = [".bar", ".keys"].map((name) => document.querySelector(name)!.getBoundingClientRect());
+    return { above: view.offsetTop - bar.top, below: keys.bottom - view.offsetTop - view.height, covered: innerHeight - view.height };
+  });
+  say(JSON.stringify(place));
+  expect(place.above, "the top is on the screen").toBeLessThan(2);
+  expect(place.below, "the row of keys is above the keyboard").toBeLessThan(2);
+  if (!isPhone) expect(place.covered, "the keyboard is there").toBeGreaterThan(150);
 });
 
 const skip = (to: number) =>
@@ -150,7 +195,7 @@ for (const title of ["Paper Lanterns", "Night Garden", "Old Reel"]) {
     await look(name);
     if (title === "Old Reel") return;
 
-    await button("Subtitles and sound").click();
+    await control("Subtitles and sound");
     await look(`${name}-menu`);
     await button("German").click();
     await button("Subtitles and sound").click();
@@ -161,13 +206,32 @@ for (const title of ["Paper Lanterns", "Night Garden", "Old Reel"]) {
   });
 }
 
+test("a tap that brings the controls back doesn't press them", async () => {
+  test.skip(isPhone, "Safari's driver refuses to tap what is hidden");
+  test.setTimeout(120_000);
+  await open("Night Garden");
+  const touch = await page.context().newCDPSession(page);
+  const { x, y } = await page.locator('[aria-label="Pause"]').evaluate((element) => {
+    const { left, top, width, height } = element.getBoundingClientRect();
+    return { x: left + width / 2, y: top + height / 2 };
+  });
+  const isPaused = () => page.locator("video").evaluate((video: HTMLVideoElement) => video.paused);
+  await page.waitForFunction(() => document.querySelector(".room.quiet"), undefined, { timeout: 15_000 });
+  await touch.send("Input.synthesizeTapGesture", { x, y });
+  await page.waitForTimeout(700);
+  expect(await page.locator(".room.quiet").count(), "the controls are back").toBe(0);
+  expect(await isPaused(), "the film goes on").toBe(false);
+  await touch.send("Input.synthesizeTapGesture", { x, y });
+  await expect.poll(isPaused).toBe(true);
+});
+
 test("a film fills the whole screen", async () => {
   test.setTimeout(120_000);
   type Native = HTMLVideoElement & { webkitDisplayingFullscreen?: boolean; webkitExitFullscreen?: () => void };
   const isFull = () =>
     page.locator("video").evaluate((video: Native) => !!document.fullscreenElement || !!video.webkitDisplayingFullscreen);
   await open("Night Garden");
-  await button("Full screen").click();
+  await control("Full screen");
   await expect.poll(isFull, { timeout: 15_000 }).toBe(true);
   await page.waitForTimeout(2500);
   await look("full-screen");
@@ -177,4 +241,18 @@ test("a film fills the whole screen", async () => {
     else video.webkitExitFullscreen?.();
   });
   await expect.poll(isFull, { timeout: 15_000 }).toBe(false);
+});
+
+// The last one, because the question about the password stays on the screen.
+test("someone signs in by hand", async () => {
+  test.setTimeout(120_000);
+  await enter();
+  await page.evaluate(() => fetch("/api/logout", { method: "POST" }).then(() => {}));
+  await page.goto(home);
+  await shows("Welcome back");
+  await look("sign-in");
+  await field("Name").fill("Alex");
+  await field("Password").fill(env("OWNER_PASSWORD"));
+  await button("Sign in").click();
+  await shows("Garden shed");
 });

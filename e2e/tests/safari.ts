@@ -56,13 +56,9 @@ export class Safari {
     return value;
   }
 
-  /** Tells whatever was tapped last that the keyboard on the screen typed this. */
+  /** Puts text where the cursor is, as the keyboard on the screen would. */
   async type(text: string) {
-    await this.run(
-      `document.activeElement.dispatchEvent(
-        new InputEvent("input", { bubbles: true, composed: true, inputType: "insertText", data: arguments[0] }))`,
-      text,
-    );
+    await this.run(`document.execCommand("insertText", false, arguments[0])`, text);
   }
 
   locator(path: string) {

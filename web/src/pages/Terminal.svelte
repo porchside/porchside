@@ -5,12 +5,16 @@
   import "@xterm/xterm/css/xterm.css";
   import ArrowLeft from "@lucide/svelte/icons/arrow-left";
   import { api, message, query, type Device } from "../lib/api";
+  import { followPhoneKeyboard } from "../lib/keyboard";
 
   let { id }: { id: number } = $props();
   let element: HTMLDivElement;
   let name = $state("Terminal");
   let ended = $state("");
   let control = $state(false);
+  /** The part of the page that is seen, in pixels from its top. */
+  let seen = $state<{ top: number; height: number }>();
+  let forget = () => {};
   let socket: WebSocket | undefined;
   const bytes = new TextEncoder();
 
@@ -33,8 +37,21 @@
     if (control && text.length === 1) {
       text = String.fromCharCode(text.toUpperCase().charCodeAt(0) & 31);
       control = false;
+      forget();
     }
     if (socket?.readyState === WebSocket.OPEN) socket.send(bytes.encode(text));
+  }
+
+  function press(text: string) {
+    forget();
+    send(text);
+  }
+
+  /** Keyboards on phones cover the page instead of making it smaller. */
+  function look() {
+    const view = visualViewport;
+    // Someone who has zoomed in also sees less, but wants it to stay large.
+    if (view && Math.abs(view.scale - 1) < 0.01) seen = { top: view.offsetTop, height: view.height };
   }
 
   async function connect() {
@@ -61,6 +78,12 @@
 
   onMount(() => {
     terminal.open(element);
+    if (matchMedia("(pointer: coarse)").matches) {
+      forget = followPhoneKeyboard(terminal, element);
+      look();
+      visualViewport?.addEventListener("resize", look);
+      visualViewport?.addEventListener("scroll", look);
+    }
     terminal.onData(send);
     terminal.onResize(({ cols, rows }) => {
       if (socket?.readyState === WebSocket.OPEN) socket.send(JSON.stringify({ cols, rows }));
@@ -75,6 +98,8 @@
     void api<Device[]>("GET", "/devices").then((all) => (name = all.find((device) => device.id === id)?.name ?? name));
     return () => {
       observer.disconnect();
+      visualViewport?.removeEventListener("resize", look);
+      visualViewport?.removeEventListener("scroll", look);
       if (socket) socket.onclose = null;
       socket?.close();
       terminal.dispose();
@@ -84,7 +109,7 @@
   const keys: [string, string][] = [["Esc", "\x1b"], ["Tab", "\t"], ["↑", "\x1b[A"], ["↓", "\x1b[B"], ["←", "\x1b[D"], ["→", "\x1b[C"], ["|", "|"], ["/", "/"], ["~", "~"]];
 </script>
 
-<div class="screen">
+<div class="screen" style:top={seen && `${seen.top}px`} style:height={seen && `${seen.height}px`}>
   <div class="bar">
     <a class="icon-button" href="/device/{id}" aria-label="Back to {name}"><ArrowLeft /></a>
     <h1>{name}</h1>
@@ -99,13 +124,13 @@
   <div class="keys">
     <button class={{ held: control }} aria-pressed={control} onpointerdown={(event) => event.preventDefault()} onclick={() => (control = !control)}>Ctrl</button>
     {#each keys as [label, text] (label)}
-      <button onpointerdown={(event) => event.preventDefault()} onclick={() => send(text)}>{label}</button>
+      <button onpointerdown={(event) => event.preventDefault()} onclick={() => press(text)}>{label}</button>
     {/each}
   </div>
 </div>
 
 <style>
-  .screen { height: 100dvh; display: grid; grid-template-rows: auto minmax(0, 1fr) auto; background: #0f1715; color: #e8eeea; }
+  .screen { position: fixed; inset: 0 0 auto; height: 100dvh; display: grid; grid-template-rows: auto minmax(0, 1fr) auto; background: #0f1715; color: #e8eeea; }
   .bar { display: flex; align-items: center; gap: 0.5rem; padding: 0.35rem 0.7rem; background: #17211e; }
   .bar .icon-button:hover { background: #2b3934; }
   .bar h1 { font-size: 1.05rem; letter-spacing: 0; }

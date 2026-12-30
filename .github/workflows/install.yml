@@ -406,6 +406,7 @@ jobs:
           inside() { docker exec porchside-porchside-1 "$@"; }
           inside porchside sandbox 8080 --check | tee /dev/stderr | grep -q ^yes
           [ "$(inside stat -c '%a %U' /data/porchside.db)" = '600 porchside' ]
+          inside sh -c 'ls /usr/share/doc/porchside/server /usr/share/doc/porchside/web | grep -cE "^(russh|axum|svelte|@xterm)"' | grep -v '^[0-3]$'
           inside sh -c 'grep -E "^(CapEff|NoNewPrivs)" /proc/1/status' | tee /dev/stderr | tr -d '\t' | grep -qx CapEff:0000000000000000
       - name: A forgotten password can be replaced
         if: matrix.kind == 'standalone'

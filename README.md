@@ -157,5 +157,6 @@ We are not accepting contributions yet, while the foundations are still changing
 
 ## Licence
 
-Porchside is licensed under the [GNU AGPL v3.0](LICENSE).
+Porchside is licensed under the [GNU AGPL v3.0](LICENSE). The licences of what it
+is built with are in the image, in `/usr/share/doc`.
 Porchside is an independent project and is not affiliated with Headscale or Tailscale.

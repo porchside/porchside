@@ -320,6 +320,55 @@ async fn a_real_device() {
         let copied = owner.get(&at(&format!("{base}/copies/{expected}"))).await;
         assert_eq!(names(&copied), ["notes.txt"]);
     }
+
+    // Whole folders come as one ZIP file, which this system has to understand.
+    if cfg!(unix) {
+        let locked = format!("echo x > '{base}/shared/locked' && chmod 0 '{base}/shared/locked'");
+        assert_eq!(session.run(&locked).await.unwrap().code, Some(0));
+    }
+    let archive = |path: &str, names: &str| {
+        let (path, names) = (encode(path), encode(names));
+        format!("/api/devices/{desk}/archive?folder={path}&names={names}")
+    };
+    let (status, headers, zip) = owner
+        .raw("GET", &archive(&base, "shared/films"), None, vec![])
+        .await;
+    assert_eq!(status, StatusCode::OK);
+    let disposition = headers[header::CONTENT_DISPOSITION].to_str().unwrap();
+    assert!(
+        disposition.ends_with("porch%20test%20%C3%A9.zip"),
+        "{disposition}"
+    );
+    let saved = format!("{base}/all.zip");
+    assert_eq!(owner.upload(desk, &saved, &zip).await, StatusCode::CREATED);
+    for (index, command) in unpackers().iter().enumerate() {
+        let out = format!("{base}/out {index}");
+        owner.ok("POST", &folder, json!({ "path": out })).await;
+        let command = command
+            .replace("ZIP", &local(&saved))
+            .replace("OUT", &local(&out));
+        let output = session.run(&command).await.unwrap();
+        assert_eq!(output.code, Some(0), "{command}: {}", output.text);
+        let top = owner.get(&at(&out)).await;
+        assert_eq!(names(&top), ["films", "shared", "Not in this download.txt"]);
+        let shared = owner.get(&at(&format!("{out}/shared"))).await;
+        assert_eq!(names(&shared), ["notes.txt"], "{command}");
+        let read = async |path: &str| {
+            let path = download(&format!("{out}/{path}"));
+            let (_, _, bytes) = owner.raw("GET", &path, None, vec![]).await;
+            String::from_utf8(bytes.into()).unwrap()
+        };
+        assert_eq!(read("shared/notes.txt").await, "short");
+        assert_eq!(read("films/keep.txt").await, "x");
+        let missing = read("Not in this download.txt").await;
+        assert!(missing.contains("shared/way out: a link"), "{missing}");
+        assert_eq!(missing.contains("shared/locked"), cfg!(unix), "{missing}");
+    }
+    mum.refused("GET", &archive(&base, "shared")).await;
+    mum.refused("GET", &archive(&format!("{base}/shared"), "way out"))
+        .await;
+    println!("folders can be downloaded");
+
     owner.ok("DELETE", &at(&link), Value::Null).await;
     let inside = json!({
         "from_device": desk, "paths": [base], "to_device": desk,
@@ -423,11 +472,41 @@ async fn a_real_device() {
     println!("keys work");
 }
 
+/// How a path is written on the device itself.
+fn local(path: &str) -> String {
+    if cfg!(windows) {
+        path.trim_start_matches('/').replace('/', "\\")
+    } else {
+        path.to_owned()
+    }
+}
+
+/// What people unpack a ZIP file with, and programs that do it while it arrives.
+fn unpackers() -> &'static [&'static str] {
+    if cfg!(windows) {
+        &[
+            "powershell -NoProfile -Command \"Expand-Archive -LiteralPath 'ZIP' -DestinationPath 'OUT'\"",
+            "tar -xf \"ZIP\" -C \"OUT\"",
+            "tar -xf - -C \"OUT\" < \"ZIP\"",
+        ]
+    } else if cfg!(target_os = "macos") {
+        &[
+            "ditto -x -k 'ZIP' 'OUT'",
+            "unzip -q 'ZIP' -d 'OUT'",
+            "cat 'ZIP' | tar -xf - -C 'OUT'",
+        ]
+    } else {
+        &[
+            "unzip -q 'ZIP' -d 'OUT'",
+            "python3 -m zipfile -e 'ZIP' 'OUT'",
+        ]
+    }
+}
+
 /// Makes a folder on the device that is really a link to another one.
 async fn make_link(session: &Session, link: &str, folder: &str) {
     if cfg!(windows) {
-        let windows = |path: &str| path.trim_start_matches('/').replace('/', "\\");
-        let command = format!("mklink /J \"{}\" \"{}\"", windows(link), windows(folder));
+        let command = format!("mklink /J \"{}\" \"{}\"", local(link), local(folder));
         let output = session.run(&command).await.unwrap();
         assert_eq!(output.code, Some(0), "{}", output.text);
         return;

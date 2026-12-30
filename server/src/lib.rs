@@ -1,3 +1,4 @@
+pub mod archive;
 pub mod auth;
 pub mod config;
 pub mod copies;
@@ -97,6 +98,7 @@ pub fn router(app: App) -> Router {
             get(files::list).delete(files::delete),
         )
         .route("/api/devices/{id}/download", get(files::download))
+        .route("/api/devices/{id}/archive", get(archive::download))
         .route("/api/devices/{id}/folder", post(files::new_folder))
         .route("/api/devices/{id}/rename", post(files::rename))
         .route("/api/devices/{id}/terminal", get(terminal::open))

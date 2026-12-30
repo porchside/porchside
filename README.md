@@ -48,9 +48,13 @@ more on a small computer.
 On Windows, or if you prefer to do it by hand, run `docker compose up -d` in the
 `deploy` folder and find the link with `docker compose logs porchside`.
 
-**Update:** `git pull`, then `docker compose up -d --build` in `deploy`.
-**Back up:** the Docker volume `porchside_data`. With a private network, also
-`porchside_headscale`.
+Later, in the `deploy` folder:
+
+- **Update:** `git pull`, then `docker compose up -d --build`
+- **Back up:** the Docker volume `porchside_data`, and with a private network
+  also `porchside_headscale`
+- **Forgot your password:**
+  `docker compose exec porchside porchside reset-password "Your name"`
 
 ## Settings
 
@@ -93,7 +97,10 @@ For anything else, add your own `compose.override.yaml` and list both files in
 - Porchside makes its own SSH key when it first starts. A device's password is
   used once, to add that key, and isn't saved.
 - It remembers each device's identity, and refuses to connect if it changes.
-- Someone with terminal access to a device can do anything its SSH user can.
+- Someone with terminal access to a device can do anything its SSH user can. So
+  can someone who may change its files, unless you limit them to a folder.
+- Without a private network, Porchside uses plain http. That is fine at home,
+  but put it behind a reverse proxy with https before opening it to the internet.
 - Videos that a browser can't play are converted while you watch, which needs a
   reasonably fast computer. Converted videos may not play on iPhones yet.
 

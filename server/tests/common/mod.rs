@@ -13,6 +13,10 @@ use tower::ServiceExt;
 pub const PASSWORD: &str = "a long enough password";
 
 pub fn server() -> Router {
+    server_and_app().0
+}
+
+pub fn server_and_app() -> (Router, App) {
     let config = Config {
         data_dir: "/nowhere".into(),
         listen: "127.0.0.1:0".parse().unwrap(),
@@ -21,7 +25,8 @@ pub fn server() -> Router {
         conversions: 1,
         headscale: None,
     };
-    router(App::with_db(config, Db::in_memory().unwrap()).unwrap())
+    let app = App::with_db(config, Db::in_memory().unwrap()).unwrap();
+    (router(app.clone()), app)
 }
 
 /// Returns the status, the body and the session cookie, if one was set.

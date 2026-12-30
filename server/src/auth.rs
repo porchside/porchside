@@ -20,16 +20,24 @@ use rusqlite::OptionalExtension;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
+use tokio::sync::Semaphore;
 
 use crate::{
     App,
+    db::Db,
     error::{ApiError, ApiResult},
 };
 
 const COOKIE: &str = "porchside_session";
 const SESSION_DAYS: i64 = 30;
 const MIN_PASSWORD: usize = 10;
+const MAX_PASSWORD_BYTES: usize = 1000;
+const MAX_NAME: usize = 40;
 const FREE_ATTEMPTS: u32 = 5;
+
+/// Checking a password uses a lot of memory on purpose, so that guessing is
+/// slow. Without a limit, many sign-ins at once could use up all of it.
+static CHECKS: Semaphore = Semaphore::const_new(4);
 
 fn hex(bytes: &[u8]) -> String {
     bytes.iter().map(|byte| format!("{byte:02x}")).collect()
@@ -45,26 +53,37 @@ pub fn hash_token(token: &str) -> String {
     hex(&Sha256::digest(token.as_bytes()))
 }
 
-async fn hash_password(password: String) -> ApiResult<String> {
+async fn take_turn<T: Send + 'static>(
+    work: impl FnOnce() -> ApiResult<T> + Send + 'static,
+) -> ApiResult<T> {
+    let turn = CHECKS.acquire().await.map_err(ApiError::internal)?;
     tokio::task::spawn_blocking(move || {
+        // Held in here, because the work goes on even if the browser leaves.
+        let _turn = turn;
+        work()
+    })
+    .await
+    .map_err(ApiError::internal)?
+}
+
+async fn hash_password(password: String) -> ApiResult<String> {
+    take_turn(move || {
         Argon2::default()
             .hash_password(password.as_bytes())
             .map(|hash| hash.to_string())
             .map_err(ApiError::internal)
     })
     .await
-    .map_err(ApiError::internal)?
 }
 
 async fn password_matches(password: String, hash: String) -> ApiResult<bool> {
-    tokio::task::spawn_blocking(move || {
+    take_turn(move || {
         let parsed = PasswordHash::new(&hash).map_err(ApiError::internal)?;
         Ok(Argon2::default()
             .verify_password(password.as_bytes(), &parsed)
             .is_ok())
     })
     .await
-    .map_err(ApiError::internal)?
 }
 
 /// Slows down password guessing, separately for each account name.
@@ -72,21 +91,30 @@ async fn password_matches(password: String, hash: String) -> ApiResult<bool> {
 pub struct LoginGuard(Mutex<HashMap<String, (u32, Instant)>>);
 
 impl LoginGuard {
-    fn wait(&self, name: &str) -> Option<Duration> {
-        let failures = self.0.lock().expect("login guard");
-        let (count, last) = failures.get(name)?;
-        let extra = count.checked_sub(FREE_ATTEMPTS)?;
-        let pause = Duration::from_secs(2u64.pow(extra.min(8)));
-        pause.checked_sub(last.elapsed())
-    }
-
-    fn failed(&self, name: &str) {
-        let mut failures = self.0.lock().expect("login guard");
-        failures.retain(|_, (_, last)| last.elapsed() < Duration::from_secs(3600));
-        let entry = failures
+    /// Counts an attempt before it is checked, so that sending many at once
+    /// doesn't help. The error is how long to wait after too many.
+    fn attempt(&self, name: &str) -> Result<(), Duration> {
+        let mut attempts = self.0.lock().expect("login guard");
+        attempts.retain(|_, (_, last)| last.elapsed() < Duration::from_secs(3600));
+        let (count, last) = attempts
             .entry(name.to_owned())
             .or_insert((0, Instant::now()));
-        *entry = (entry.0 + 1, Instant::now());
+        if let Some(extra) = count.checked_sub(FREE_ATTEMPTS) {
+            let pause = Duration::from_secs(2u64.pow(extra.min(8)));
+            if let Some(left) = pause.checked_sub(last.elapsed()) {
+                return Err(left);
+            }
+        }
+        *count += 1;
+        *last = Instant::now();
+        Ok(())
+    }
+
+    /// The pause begins when the answer is known, not when it was asked.
+    fn failed(&self, name: &str) {
+        if let Some((_, last)) = self.0.lock().expect("login guard").get_mut(name) {
+            *last = Instant::now();
+        }
     }
 
     fn succeeded(&self, name: &str) {
@@ -137,7 +165,8 @@ fn session_token(headers: &HeaderMap) -> Option<&str> {
         .find_map(|pair| pair.trim().strip_prefix(COOKIE)?.strip_prefix('='))
 }
 
-fn find_user(app: &App, headers: &HeaderMap) -> ApiResult<Option<User>> {
+/// Who is signed in with the cookie in these headers.
+pub fn find_user(app: &App, headers: &HeaderMap) -> ApiResult<Option<User>> {
     let Some(token) = session_token(headers) else {
         return Ok(None);
     };
@@ -195,13 +224,18 @@ fn start_session(app: &App, user: User) -> ApiResult<Response> {
 }
 
 fn check_new_account(name: &str, password: &str) -> ApiResult<()> {
-    if name.is_empty() || name.chars().count() > 40 {
-        return Err(ApiError::bad("Choose a name of up to 40 characters."));
+    if name.is_empty() || name.chars().count() > MAX_NAME {
+        return Err(ApiError::bad(format!(
+            "Choose a name of up to {MAX_NAME} characters."
+        )));
     }
     if password.chars().count() < MIN_PASSWORD {
         return Err(ApiError::bad(format!(
             "Choose a password with at least {MIN_PASSWORD} characters."
         )));
+    }
+    if password.len() > MAX_PASSWORD_BYTES {
+        return Err(ApiError::bad("Choose a shorter password."));
     }
     Ok(())
 }
@@ -266,16 +300,25 @@ pub struct Login {
 }
 
 pub async fn login(State(app): State<App>, Json(form): Json<Login>) -> ApiResult<Response> {
+    let wrong = || {
+        ApiError::new(
+            StatusCode::UNAUTHORIZED,
+            "That name or password isn't right.",
+        )
+    };
     let key = form.name.trim().to_lowercase();
-    if let Some(wait) = app.logins.wait(&key) {
-        return Err(ApiError::new(
+    if key.chars().count() > 2 * MAX_NAME || form.password.len() > MAX_PASSWORD_BYTES {
+        return Err(wrong());
+    }
+    app.logins.attempt(&key).map_err(|wait| {
+        ApiError::new(
             StatusCode::TOO_MANY_REQUESTS,
             format!(
                 "Too many attempts. Try again in {} seconds.",
                 wait.as_secs() + 1
             ),
-        ));
-    }
+        )
+    })?;
     let found = app.db.with(|db| {
         db.query_row(
             "SELECT id, name, is_admin, password_hash FROM users WHERE name = ?1",
@@ -301,10 +344,7 @@ pub async fn login(State(app): State<App>, Json(form): Json<Login>) -> ApiResult
     };
     let Some(user) = user else {
         app.logins.failed(&key);
-        return Err(ApiError::new(
-            StatusCode::UNAUTHORIZED,
-            "That name or password isn't right.",
-        ));
+        return Err(wrong());
     };
     app.logins.succeeded(&key);
     start_session(&app, user)
@@ -340,12 +380,12 @@ pub async fn change_password(
 ) -> ApiResult<StatusCode> {
     check_new_account(&user.name, &form.next)?;
     let key = user.name.to_lowercase();
-    if app.logins.wait(&key).is_some() {
-        return Err(ApiError::new(
+    app.logins.attempt(&key).map_err(|_| {
+        ApiError::new(
             StatusCode::TOO_MANY_REQUESTS,
             "Too many attempts. Try again in a few minutes.",
-        ));
-    }
+        )
+    })?;
     let hash = app.db.with(|db| {
         db.query_row(
             "SELECT password_hash FROM users WHERE id = ?1",
@@ -357,6 +397,7 @@ pub async fn change_password(
         app.logins.failed(&key);
         return Err(ApiError::bad("Your current password isn't right."));
     }
+    app.logins.succeeded(&key);
     let hash = hash_password(form.next).await?;
     let this = hash_token(session_token(&headers).unwrap_or(""));
     app.db.with(|db| {
@@ -371,6 +412,38 @@ pub async fn change_password(
     })?;
     app.db.log(user.id, "change password", "")?;
     Ok(StatusCode::NO_CONTENT)
+}
+
+/// Gives someone who forgot their password a new one, and signs them out
+/// everywhere. Only for the person who runs the server: "porchside
+/// reset-password <name>".
+pub async fn reset_password(db: &Db, name: &str) -> anyhow::Result<String> {
+    let password = new_token()[..20].to_owned();
+    let hash = hash_password(password.clone())
+        .await
+        .map_err(|error| anyhow::anyhow!(error.message))?;
+    let changed = db.with(|db| {
+        let step = db.transaction()?;
+        step.execute(
+            "DELETE FROM sessions WHERE user_id = (SELECT id FROM users WHERE name = ?1)",
+            [name],
+        )?;
+        let changed = step.execute(
+            "UPDATE users SET password_hash = ?2 WHERE name = ?1",
+            (name, &hash),
+        )?;
+        step.commit()?;
+        Ok(changed)
+    })?;
+    if changed == 0 {
+        let names: Vec<String> = db.with(|db| {
+            db.prepare("SELECT name FROM users ORDER BY name")?
+                .query_map([], |row| row.get(0))?
+                .collect()
+        })?;
+        anyhow::bail!("Choose one of these names: {}", names.join(", "));
+    }
+    Ok(password)
 }
 
 pub async fn list_users(State(app): State<App>, user: User) -> ApiResult<Json<Vec<User>>> {
@@ -445,4 +518,21 @@ pub async fn remove_user(
     }
     app.db.log(user.id, "remove user", &id.to_string())?;
     Ok(StatusCode::NO_CONTENT)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn attempts_count_before_they_are_checked() {
+        let guard = LoginGuard::default();
+        for _ in 0..FREE_ATTEMPTS {
+            assert!(guard.attempt("owner").is_ok());
+        }
+        assert!(guard.attempt("owner").is_err());
+        assert!(guard.attempt("mum").is_ok(), "others can still sign in");
+        guard.succeeded("owner");
+        assert!(guard.attempt("owner").is_ok());
+    }
 }

@@ -150,6 +150,8 @@
         </label>
         {#if person.access.terminal}
           <p class="small note">With the terminal, {person.name} can reach everything {device!.username} can on this device, including files outside the folder above.</p>
+        {:else if person.access.files === "write" && !person.access.folder}
+          <p class="small note">Someone who can change every file can also change how the device works. Choose a folder to prevent that.</p>
         {/if}
       </div>
     {:else}

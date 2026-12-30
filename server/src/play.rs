@@ -33,6 +33,9 @@ use crate::{
 const PROBE_TIMEOUT: Duration = Duration::from_secs(60);
 const QUEUE_TIMEOUT: Duration = Duration::from_secs(10);
 const CHUNK: usize = 64 * 1024;
+/// The only kinds of file ffmpeg may open. Others, such as playlists, could
+/// make it fetch things from addresses that are written inside the file.
+const KINDS: &str = "matroska,webm,mov,mp4,avi,mpegts,mpeg,mpegvideo,asf,flv,ogg";
 
 pub struct Player {
     tickets: Arc<Mutex<HashMap<String, Arc<Media>>>>,
@@ -105,7 +108,7 @@ pub async fn source(
 
 async fn ffprobe(args: &[&str], url: &str) -> ApiResult<Value> {
     let work = Command::new("ffprobe")
-        .args(["-v", "error", "-of", "json"])
+        .args(["-v", "error", "-of", "json", "-format_whitelist", KINDS])
         .args(args)
         .arg(url)
         .stdin(Stdio::null())
@@ -259,7 +262,7 @@ pub async fn convert(
     let ticket = app.player.ticket(media);
 
     let mut command = Command::new("ffmpeg");
-    command.args(["-nostdin", "-v", "error"]);
+    command.args(["-nostdin", "-v", "error", "-format_whitelist", KINDS]);
     // A little after the start point, so that ffmpeg doesn't pick the one
     // before it. The result is moved back to begin at zero below.
     let start = if form.copy && form.start > 0.0 {

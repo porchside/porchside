@@ -151,6 +151,14 @@ jobs:
         env:
           PORCHSIDE_ADDRESS: ${{ matrix.kind == 'headscale' && 'https://home.porchside.test' || 'http://localhost:8080' }}
 
+      - name: A forgotten password can be replaced
+        if: matrix.kind == 'standalone'
+        working-directory: deploy
+        run: |
+          password=$(docker compose exec -T porchside porchside reset-password Alex | sed -n 's/.* is //p')
+          echo "::add-mask::$password"
+          jq -n --arg password "$password" '{name: "Alex", $password}' |
+            curl -fsS -H 'Content-Type: application/json' -d @- http://localhost:8080/api/login
       - name: The relay works
         if: matrix.kind == 'headscale'
         run: |

@@ -19,7 +19,7 @@ use tokio::time::{interval, timeout};
 
 use crate::{
     App,
-    auth::User,
+    auth::{self, User},
     devices,
     error::{ApiError, ApiResult},
     ssh::{Session, SshError},
@@ -77,12 +77,13 @@ pub async fn open(
     }
     let channel = channel.map_err(|_| SshError::Timeout)??;
     app.db.log(user.id, "open terminal", &device.name)?;
-    let allowed = move || still_allowed(&app, user.id, id);
+    let allowed = move || still_allowed(&app, &headers, id);
     Ok(upgrade.on_upgrade(move |socket| carry(socket, channel, session, allowed)))
 }
 
-fn still_allowed(app: &App, person: i64, device: i64) -> bool {
-    let Ok(Some(user)) = User::load(app, person) else {
+/// Signing out, or changing the password elsewhere, counts as well.
+fn still_allowed(app: &App, headers: &HeaderMap, device: i64) -> bool {
+    let Ok(Some(user)) = auth::find_user(app, headers) else {
         return false;
     };
     devices::find(app, &user, device).is_ok_and(|(_, access)| access.terminal)
@@ -98,7 +99,7 @@ async fn carry(
     let mut check = interval(CHECK_ACCESS);
     loop {
         let working = tokio::select! {
-            // Taking away someone's access also ends what they have open.
+            // Losing access also ends what is open.
             _ = check.tick() => allowed(),
             typed = socket.recv() => match typed {
                 Some(Ok(Message::Binary(data))) => channel.data_bytes(data).await.is_ok(),

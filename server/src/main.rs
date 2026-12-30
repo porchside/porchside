@@ -1,10 +1,15 @@
-use porchside::{App, config::Config, router};
+use anyhow::Context;
+use porchside::{App, auth, config::Config, db::Db, router};
 use tracing_subscriber::EnvFilter;
 
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
-    if std::env::args().nth(1).as_deref() == Some("health") {
-        return check_health().await;
+    let mut args = std::env::args().skip(1);
+    match args.next().as_deref() {
+        Some("health") => return check_health().await,
+        Some("reset-password") => return reset_password(&args.next().unwrap_or_default()).await,
+        Some(other) => anyhow::bail!("There is no command called {other}."),
+        None => {}
     }
     tracing_subscriber::fmt()
         .with_env_filter(
@@ -49,6 +54,18 @@ async fn check_health() -> anyhow::Result<()> {
     reqwest::get(format!("http://127.0.0.1:{port}/api/status"))
         .await?
         .error_for_status()?;
+    Ok(())
+}
+
+/// For someone who can't sign in any more, with "porchside reset-password <name>".
+async fn reset_password(name: &str) -> anyhow::Result<()> {
+    let path = Config::from_env()?.data_dir.join("porchside.db");
+    // Opening would otherwise create an empty one in the wrong place.
+    path.metadata()
+        .with_context(|| format!("looking for {}", path.display()))?;
+    let password = auth::reset_password(&Db::open(&path)?, name).await?;
+    println!("The new password is {password}");
+    println!("Sign in with it, then choose your own in Settings.");
     Ok(())
 }
 

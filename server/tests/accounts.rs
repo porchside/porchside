@@ -1,7 +1,8 @@
 mod common;
 
 use axum::http::StatusCode;
-use common::{PASSWORD, call, server, set_up};
+use common::{PASSWORD, call, server, server_and_app, set_up};
+use porchside::auth::reset_password;
 use serde_json::{Value, json};
 
 #[tokio::test]
@@ -58,6 +59,26 @@ async fn changing_a_password_signs_out_other_browsers() {
 }
 
 #[tokio::test]
+async fn a_forgotten_password_can_be_replaced() {
+    let (server, app) = server_and_app();
+    let cookie = set_up(&server).await;
+    let error = reset_password(&app.db, "Nobody").await.unwrap_err();
+    assert!(error.to_string().contains("Owner"), "{error}");
+
+    let password = reset_password(&app.db, "owner").await.unwrap();
+    let (code, _, _) = call(&server, "GET", "/api/users", &cookie, Value::Null).await;
+    assert_eq!(code, StatusCode::UNAUTHORIZED, "old browsers are signed out");
+    for (password, expected) in [
+        (PASSWORD, StatusCode::UNAUTHORIZED),
+        (password.as_str(), StatusCode::OK),
+    ] {
+        let login = json!({ "name": "Owner", "password": password });
+        let (code, _, _) = call(&server, "POST", "/api/login", "", login).await;
+        assert_eq!(code, expected);
+    }
+}
+
+#[tokio::test]
 async fn only_admins_manage_people() {
     let server = server();
     let owner = set_up(&server).await;
@@ -102,4 +123,21 @@ async fn guessing_passwords_gets_slower() {
     }
     let (code, _, _) = call(&server, "POST", "/api/login", "", guess).await;
     assert_eq!(code, StatusCode::TOO_MANY_REQUESTS);
+}
+
+#[tokio::test]
+async fn guessing_many_at_once_does_not_help() {
+    let server = server();
+    set_up(&server).await;
+    let guesses = (0..40).map(|number| {
+        let guess = json!({ "name": "Owner", "password": format!("wrong password {number}") });
+        let server = server.clone();
+        async move { call(&server, "POST", "/api/login", "", guess).await.0 }
+    });
+    let answers = futures_util::future::join_all(guesses).await;
+    let checked = answers
+        .iter()
+        .filter(|code| **code == StatusCode::UNAUTHORIZED)
+        .count();
+    assert!(checked <= 6, "{checked} guesses were checked");
 }

@@ -470,7 +470,7 @@ async fn terminal(server: &Router, owner: &Person<'_>, mum: &Person<'_>, device:
     let elsewhere = "https://evil.example".to_owned();
     assert!(connect(&owner.cookie, elsewhere).await.is_err());
 
-    let (mut socket, _) = connect(&owner.cookie, here).await.unwrap();
+    let (mut socket, _) = connect(&owner.cookie, here.clone()).await.unwrap();
     let size = json!({ "cols": 120, "rows": 40 }).to_string();
     socket.send(Message::text(size)).await.unwrap();
     // The answer isn't part of what is typed, so finding it means it ran.
@@ -492,4 +492,20 @@ async fn terminal(server: &Router, owner: &Person<'_>, mum: &Person<'_>, device:
     };
     let answered = tokio::time::timeout(Duration::from_secs(30), waiting).await;
     assert_eq!(answered, Ok(true), "the terminal showed: {shown:?}");
+
+    // Signing out also closes the terminals that were open in that browser.
+    let login = json!({ "name": "Owner", "password": PASSWORD });
+    let (_, _, cookie) = call(server, "POST", "/api/login", "", login).await;
+    let cookie = cookie.split(';').next().unwrap();
+    let (mut socket, _) = connect(cookie, here).await.unwrap();
+    call(server, "POST", "/api/logout", cookie, Value::Null).await;
+    let closing = async {
+        while let Some(Ok(message)) = socket.next().await {
+            if message.is_close() {
+                break;
+            }
+        }
+    };
+    let closed = tokio::time::timeout(Duration::from_secs(30), closing).await;
+    assert!(closed.is_ok(), "the terminal stayed open after signing out");
 }

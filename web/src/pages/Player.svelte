@@ -246,7 +246,13 @@
   }
   async function toggleFull() {
     if (document.fullscreenElement) return document.exitFullscreen();
-    if (room.requestFullscreen) return room.requestFullscreen();
+    if (room.requestFullscreen) {
+      await room.requestFullscreen();
+      // Phones that are held upright turn the film, as people know it. Others refuse, which is fine.
+      const { orientation } = screen as { orientation?: { lock?: (to: string) => Promise<void> } };
+      if (video.videoWidth > video.videoHeight) await orientation?.lock?.("landscape").catch(() => {});
+      return;
+    }
     // iPhones only allow the video itself to fill the screen.
     (video as unknown as { webkitEnterFullscreen?: () => void }).webkitEnterFullscreen?.();
   }

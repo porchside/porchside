@@ -171,6 +171,7 @@ test("a film fills the whole screen", async () => {
   await expect.poll(isFull, { timeout: 15_000 }).toBe(true);
   await page.waitForTimeout(2500);
   await look("full-screen");
+  if (!isPhone) expect.soft(await page.evaluate(() => innerWidth > innerHeight), "the film is turned").toBe(true);
   await page.locator("video").evaluate((video: Native) => {
     if (document.fullscreenElement) void document.exitFullscreen();
     else video.webkitExitFullscreen?.();

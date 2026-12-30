@@ -98,7 +98,7 @@
   async function start(at: number) {
     waiting = true;
     problem = "";
-    time = goTo = at;
+    time = goTo = at > 0.5 ? at : 0;
     converted?.close();
     converted = null;
     const direct = `/api/media/${id}/stream`;
@@ -108,7 +108,7 @@
     } else {
       converted = new Converted(video, convertedType(info!, way), length, part, broken);
       source = converted.address;
-      void converted.load(at);
+      void converted.load(goTo);
     }
     await tick();
     await video.play().catch((error) => {
@@ -135,15 +135,23 @@
 
   function loaded() {
     if (way === "direct" && Number.isFinite(video.duration)) length = video.duration;
-    if (goTo > 0.5) video.currentTime = goTo;
-    goTo = 0;
     video.volume = volume;
+    // This goes there by itself, once that part has arrived.
+    if (converted) return converted.reach();
+    if (goTo) video.currentTime = goTo;
+    goTo = 0;
   }
 
   function seek(to: number) {
     time = Math.min(Math.max(0, to), Math.max(0, length - 1));
     if (video.readyState > 0) video.currentTime = time;
+    else if (converted) void start(time).catch((error) => (problem = message(error)));
     else goTo = time;
+  }
+
+  function skipped() {
+    goTo = 0;
+    converted?.skipped();
   }
 
   async function failed() {
@@ -266,7 +274,7 @@
     onclick={() => { if (menu) menu = false; else if (matchMedia("(pointer: fine)").matches) toggle(); }}
     ondblclick={toggleFull} onloadedmetadata={loaded} onplay={() => (paused = false)}
     onpause={() => { paused = true; save(); }}
-    ontimeupdate={() => { if (!goTo) time = video.currentTime; }} onseeking={() => converted?.skipped()}
+    ontimeupdate={() => { if (!goTo) time = video.currentTime; }} onseeking={skipped}
     onwaiting={() => (waiting = true)} onplaying={() => (waiting = false)} oncanplay={() => (waiting = false)}
     onerror={failed} onended={ended}
   >

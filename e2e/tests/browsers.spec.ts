@@ -33,7 +33,7 @@ for (const [title, converted] of [["Paper Lanterns", false], ["Night Garden", tr
     const first = await film.moment(page);
     const skips = await page.evaluate(() => (window as unknown as { skips: number }).skips);
     say(`carried on at ${first.toFixed(1)}, after ${skips} skips`);
-    expect.soft(skips, "it doesn't skip again and again").toBeLessThan(5);
+    expect.soft(skips, "it goes straight there").toBe(1);
     expect.soft(Math.abs(first - 31), "it carries on where it stopped").toBeLessThan(2.5);
 
     for (const to of [41, 12, 47, 45, 3]) {

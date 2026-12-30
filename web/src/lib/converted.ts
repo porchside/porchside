@@ -33,6 +33,8 @@ export class Converted {
   private wanted = 0;
   /** If what is loaded belongs to the current stream. */
   private fresh = false;
+  /** If the player went to where the current stream was started for. */
+  private there = false;
 
   constructor(
     private video: HTMLVideoElement,
@@ -65,8 +67,10 @@ export class Converted {
 
   /** To call whenever the player skips. */
   skipped() {
-    if (!this.covers(this.video.currentTime)) void this.load(this.video.currentTime);
-    else this.reach();
+    const at = this.video.currentTime;
+    if (!this.covers(at)) return void this.load(at);
+    this.wanted = at;
+    this.reach();
   }
 
   /** Whether a moment is loaded, or will be very soon. */
@@ -84,7 +88,7 @@ export class Converted {
     this.run.abort();
     this.run = new AbortController();
     const { signal } = this.run;
-    this.fresh = false;
+    this.fresh = this.there = false;
     this.from = this.wanted = at;
     try {
       const { url, from } = await this.part(at);
@@ -143,15 +147,21 @@ export class Converted {
   }
 
   /**
-   * Skips to the first picture. It comes a fraction late, and some browsers
-   * would wait forever for what is missing before it.
+   * Goes to the wanted moment as soon as there is something to show. Waiting
+   * for that saves a skip, and skipping twice in a row can freeze WebKit on
+   * Linux.
    */
-  private reach() {
-    const { buffered, currentTime } = this.video;
-    const first = this.fresh && buffered.length ? buffered.start(0) : 0;
-    // Browsers round the clock. Exactly the first picture could end up just
-    // before it, and this would skip again with every piece that arrives.
-    if (first > currentTime && first - currentTime < 0.5) this.video.currentTime = first + 0.001;
+  reach() {
+    const { buffered, currentTime, readyState } = this.video;
+    if (!this.fresh || !buffered.length || !readyState) return;
+    const at = this.there ? currentTime : this.wanted;
+    const first = buffered.start(0);
+    this.there = true;
+    // The first picture comes a fraction late, and some browsers would wait
+    // forever for what is missing before it. They also round the clock, so go
+    // a little further than exactly there.
+    const to = first > at && first - at < 0.5 ? first + 0.001 : at;
+    if (Math.abs(to - currentTime) > 0.0005) this.video.currentTime = to;
   }
 
   private enough() {

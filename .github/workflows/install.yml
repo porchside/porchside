@@ -146,12 +146,15 @@ jobs:
             -e SSL_CERT_FILE=/root.crt -v "$PWD/root.crt:/root.crt:ro" test-device
           docker exec attic sh -c 'echo hello > "/home/maya/over the network.txt"'
 
+      # Chrome drops its connections whenever the computer's network changes,
+      # which a new container does for a moment.
+      - run: sleep 5
       - run: npx playwright test ${{ matrix.kind }}
         working-directory: e2e
         env:
           PORCHSIDE_ADDRESS: ${{ matrix.kind == 'headscale' && 'https://home.porchside.test' || 'http://localhost:8080' }}
 
-      - name: Films play in other browsers
+      - name: Films play in every browser
         if: matrix.kind == 'standalone'
         working-directory: e2e
         run: |

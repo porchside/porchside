@@ -1,0 +1,101 @@
+# Plays films in Safari's engine on a Mac, because it uses Apple's own video
+# decoder there. The one for Linux, in install.yml, uses a different one.
+name: Films on a Mac
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths: &paths
+      - web/src/pages/Player.svelte
+      - web/src/lib/converted.ts
+      - web/src/lib/playback.ts
+      - server/src/play.rs
+      - e2e/tests/browsers.spec.ts
+      - e2e/tests/film.ts
+      - .github/workflows/mac-films.yml
+  push:
+    branches: [main, first-version]
+    paths: *paths
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  films:
+    runs-on: macos-latest
+    timeout-minutes: 30
+    env:
+      PORCHSIDE_ADDRESS: http://localhost:8080
+      TEST_USER: porchtest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - run: rustup toolchain install stable --profile minimal && rustup default stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          cache-on-failure: true
+      - name: Build Porchside, and get what the test needs
+        run: |
+          (cd web && npm ci --no-audit --no-fund && npm run build) > web.log 2>&1 & web=$!
+          (cd e2e && npm install --no-audit --no-fund && npx playwright install webkit) > e2e.log 2>&1 & e2e=$!
+          HOMEBREW_NO_AUTO_UPDATE=1 brew install --quiet ffmpeg > brew.log 2>&1 & brew=$!
+          wait $web || { tail -40 web.log; exit 1; }
+          cargo build
+          wait $e2e || { tail -40 e2e.log; exit 1; }
+          wait $brew || { tail -40 brew.log; exit 1; }
+      - name: Make up passwords
+        run: |
+          for name in OWNER_PASSWORD DEVICE_PASSWORD PORCHSIDE_SETUP_CODE; do
+            value="Aa1-$(openssl rand -hex 12)"
+            echo "::add-mask::$value"
+            echo "$name=$value" >> "$GITHUB_ENV"
+          done
+      - name: Turn on SSH and add an account with films
+        run: |
+          sudo sysadminctl -addUser "$TEST_USER" -password "$DEVICE_PASSWORD" 2>&1 | grep -v -i password || true
+          sudo createhomedir -c -u "$TEST_USER"
+          sudo dseditgroup -o edit -a "$TEST_USER" -t user com.apple.access_ssh || true
+          sudo launchctl enable system/com.openssh.sshd
+          sudo launchctl bootstrap system /System/Library/LaunchDaemons/ssh.plist || true
+          mkdir videos
+          sh e2e/make-videos.sh "$PWD/videos"
+          sudo mkdir -p "/Users/$TEST_USER/Movies"
+          sudo cp -R videos/Movies/ "/Users/$TEST_USER/Movies/"
+          sudo chown -R "$TEST_USER" "/Users/$TEST_USER/Movies"
+      - name: Start Porchside and add the films
+        run: |
+          mkdir data
+          PORCHSIDE_DATA="$PWD/data" PORCHSIDE_LISTEN=127.0.0.1:8080 nohup target/debug/porchside > porchside.log 2>&1 &
+          for _ in $(seq 1 60); do curl -fsS "$PORCHSIDE_ADDRESS/api/status" 2>/dev/null && break; sleep 1; done
+          ask() { # ask <path> <json>
+            curl -sS --fail-with-body -b cookies -c cookies -H 'Content-Type: application/json' -d "$2" "$PORCHSIDE_ADDRESS/api/$1"
+          }
+          ask setup "$(jq -n '{code: env.PORCHSIDE_SETUP_CODE, name: "Alex", password: env.OWNER_PASSWORD}')" > /dev/null
+          fingerprint=$(ask devices/probe '{"host": "127.0.0.1", "port": 22}' | jq -r .fingerprint)
+          device=$(ask devices "$(jq -n --arg fingerprint "$fingerprint" \
+            '{name: "Mac", host: "127.0.0.1", port: 22, username: env.TEST_USER, password: env.DEVICE_PASSWORD, $fingerprint}')" | jq .id)
+          ask libraries "$(jq -n --argjson device_id "$device" --arg path "/Users/$TEST_USER/Movies" \
+            '{$device_id, $path, name: "Movies", kind: "movies"}')" | jq '{name, path}'
+          curl -fsS -b cookies "$PORCHSIDE_ADDRESS/api/media" | jq -e 'map(.title) | length == 3'
+      - run: npx playwright test browsers --project webkit --repeat-each 3
+        working-directory: e2e
+      - name: What Porchside said
+        if: failure()
+        run: sed 's/#setup=.*/#setup=(hidden)/' porchside.log | tail -60
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: pictures-mac
+          path: |
+            e2e/screenshots
+            e2e/test-results
+          if-no-files-found: ignore
+          retention-days: 7

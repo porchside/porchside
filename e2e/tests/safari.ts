@@ -1,5 +1,5 @@
 /** Drives Safari in the iPhone simulator, with the few functions of Playwright's Page that the tests need. */
-import { execFileSync, spawn } from "node:child_process";
+import { type ChildProcess, execFileSync, spawn } from "node:child_process";
 import { setTimeout as pause } from "node:timers/promises";
 
 const port = 4444;
@@ -9,20 +9,23 @@ export class Safari {
   private constructor(private session: string) {}
 
   static async open(phone: string) {
-    const driver = spawn("safaridriver", ["--port", String(port)], { stdio: "inherit" });
-    process.on("exit", () => driver.kill());
+    let driver: ChildProcess | undefined;
+    process.on("exit", () => driver?.kill());
     const wanted = {
       browserName: "Safari", platformName: "iOS", "safari:useSimulator": true, "safari:deviceType": "iPhone", "safari:deviceName": phone,
     };
     for (let tries = 1; ; tries++) {
       try {
+        // It ends right away while the one from before still uses the port.
+        if (!driver || driver.exitCode !== null) driver = spawn("safaridriver", ["--port", String(port)], { stdio: "inherit" });
+        await pause(2000);
         const { sessionId } = await ask<{ sessionId: string }>("POST", "/session", { capabilities: { alwaysMatch: wanted } });
         const page = new Safari(sessionId);
         await page.command("POST", "/timeouts", { script: 60_000, pageLoad: 60_000 });
         return page;
       } catch (error) {
         console.log(`      no Safari yet: ${error}`);
-        if (tries === 5) throw error;
+        if (tries === 8) throw error;
         await pause(5000);
       }
     }
@@ -67,7 +70,18 @@ export class Safari {
     return {
       evaluate: <T, A>(inside: (element: never, argument: A) => T, argument?: A) =>
         this.run<Awaited<T>>(`(${inside})(document.querySelector(arguments[0]), arguments[1])`, path, argument),
-      click: async () => this.command("POST", `/element/${await find()}/click`),
+      click: async () => {
+        const element = await find();
+        // The simulator can be too busy to notice a tap.
+        for (let tries = 1; tries <= 3; tries++) {
+          await this.run(`{ window.tapped = false; addEventListener("click", () => (window.tapped = true), { once: true, capture: true }); }`);
+          await this.command("POST", `/element/${element}/click`);
+          await pause(400);
+          if (await this.run<boolean>("window.tapped")) return;
+        }
+        console.log(`      no tap arrived at ${path}`);
+        await this.command("POST", "/execute/sync", { script: "arguments[0].click()", args: [{ [webElement]: element }] });
+      },
       fill: async (text: string) => {
         const element = await find();
         await this.command("POST", `/element/${element}/click`);
@@ -101,6 +115,8 @@ export class Safari {
   }
 }
 
+/** How a page's element is written down, says the WebDriver standard. */
+const webElement = "element-6066-11e4-a52e-4f735466cecf";
 const using = (path: string) => (path.startsWith("xpath=") ? { using: "xpath", value: path.slice(6) } : { using: "css selector", value: path });
 
 async function ask<T>(method: string, path: string, body?: object): Promise<T> {

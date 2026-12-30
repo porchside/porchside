@@ -220,12 +220,7 @@ impl Session {
     pub async fn detect_os(&self) -> Result<String, SshError> {
         let unix = self.run("uname -s").await?;
         if unix.code == Some(0) {
-            let name = unix.text.trim().to_lowercase();
-            return Ok(if name == "darwin" {
-                "macos".into()
-            } else {
-                name
-            });
+            return Ok(system_name(&unix.text));
         }
         let windows = self.run("cmd /c ver").await?;
         if windows.text.contains("Windows") {
@@ -289,6 +284,19 @@ pub async fn open_at(sftp: &SftpSession, path: &str, offset: u64) -> Result<File
     Ok(file)
 }
 
+fn system_name(uname: &str) -> String {
+    let name = uname.trim().to_lowercase();
+    if name == "darwin" {
+        "macos".into()
+    } else if name.contains("_nt") {
+        // Windows has this command too when Git or Cygwin is installed, and
+        // answers with something like MINGW64_NT-10.0-26100.
+        "windows".into()
+    } else {
+        name
+    }
+}
+
 async fn sign_in(
     handle: &mut client::Handle<HostKeyCheck>,
     user: &str,
@@ -340,4 +348,24 @@ async fn answer_prompts(
         }
     }
     Ok(false)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::system_name;
+
+    #[test]
+    fn recognises_windows_with_unix_tools() {
+        assert_eq!(system_name("Linux\n"), "linux");
+        assert_eq!(system_name("Darwin\n"), "macos");
+        assert_eq!(system_name("FreeBSD\n"), "freebsd");
+        for name in [
+            "MINGW64_NT-10.0-26100",
+            "MSYS_NT-10.0-20348",
+            "CYGWIN_NT-10.0",
+            "Windows_NT",
+        ] {
+            assert_eq!(system_name(name), "windows");
+        }
+    }
 }

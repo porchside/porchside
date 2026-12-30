@@ -151,13 +151,24 @@ jobs:
         env:
           PORCHSIDE_ADDRESS: ${{ matrix.kind == 'headscale' && 'https://home.porchside.test' || 'http://localhost:8080' }}
 
-      - name: The relay works, and starting again keeps everything
+      - name: The relay works
         if: matrix.kind == 'headscale'
         run: |
+          docker exec attic tailscale status
           docker exec attic tailscale netcheck
           docker exec attic tailscale debug derp 999
           docker exec attic tailscale ping --c 3 porchside || true
-          docker exec attic tailscale status
+      - name: Stopping and starting again keeps everything
+        if: matrix.kind == 'headscale'
+        env:
+          COMPOSE_FILE: compose.headscale.yaml:../e2e/compose.test.yaml
+        working-directory: deploy
+        run: |
+          docker compose down
+          docker compose up -d --wait
+          curl -fsSk --resolve home.porchside.test:443:127.0.0.1 https://home.porchside.test/api/status | tee status.json
+          jq -e '.setup_needed == false' status.json
+          docker exec attic tailscale ping --until-direct=false --c 5 porchside
       - name: What the containers said
         if: always()
         run: |

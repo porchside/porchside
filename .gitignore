@@ -1,0 +1,11 @@
+/target
+**/target
+node_modules
+/web/dist
+.env
+*.db
+*.db-shm
+*.db-wal
+.DS_Store
+test-results
+playwright-report

@@ -64,11 +64,13 @@ struct MoviesPage: View {
                     if isWhole, !shelf.carryOn.isEmpty {
                         Text("Carry on watching").font(.sectionTitle).accessibilityAddTraits(.isHeader)
                         ScrollView(.horizontal) {
-                            LazyHStack(alignment: .top, spacing: Space.gap) {
+                            // A lazy one would be as high as its first film, and squeeze those with longer titles.
+                            HStack(alignment: .top, spacing: Space.gap) {
                                 ForEach(shelf.carryOn.prefix(12), id: \.key) { title in
                                     FilmCard(title: title, name: title.title).frame(width: shelfWidth)
                                 }
                             }
+                            .fixedSize(horizontal: false, vertical: true)
                             .padding(.vertical, Space.gap * 0.5)
                         }
                         .scrollClipDisabled()

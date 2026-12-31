@@ -127,9 +127,10 @@ struct CoverCard<Cover: View>: View {
         VStack(alignment: .leading, spacing: 3) {
             cover.padding(.bottom, 5)
             Text(name).font(.cardTitle).lineLimit(2).multilineTextAlignment(.leading)
-            Text(about.isEmpty ? " " : about).font(.footnote).foregroundStyle(.muted).lineLimit(1)
+            Text(about.isEmpty ? " " : about).font(.footnote).foregroundStyle(.muted).lineLimit(1).minimumScaleFactor(0.75)
         }
         #if os(tvOS)
+        .frame(maxHeight: .infinity, alignment: .top)
         .padding(18)
         .background(.surface)
         #endif

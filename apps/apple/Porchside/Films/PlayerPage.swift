@@ -89,6 +89,11 @@ struct PlayerPage: View {
     /// They are on the film, even if a phone is held upright.
     private func subtitles(_ playing: Playing) -> some View {
         let below = (area.height - area.width / playing.shape) / 2 - area.bottom
+        #if os(tvOS)
+        let buttons = Space.gap * 9
+        #else
+        let buttons = Space.gap * 7.5
+        #endif
         return VStack(spacing: 4) {
             Spacer()
             ForEach(Array(playing.said.enumerated()), id: \.offset) { _, said in
@@ -105,7 +110,7 @@ struct PlayerPage: View {
         }
         .font(.system(size: Space.gap * 1.45, weight: .medium))
         .padding(.horizontal, Space.gap * 2)
-        .padding(.bottom, max(below + Space.gap * 0.8, isShown ? Space.gap * 7.5 : Space.gap * 1.6))
+        .padding(.bottom, max(below + Space.gap * 0.8, isShown ? buttons : Space.gap * 1.6))
         .allowsHitTesting(false)
         .accessibilityElement(children: .combine)
         .accessibilityIdentifier("subtitles")

@@ -43,6 +43,7 @@ export interface User {
 export interface Access {
   files: "none" | "read" | "write";
   terminal: boolean;
+  screen: boolean;
   folder: string;
 }
 export interface Device {

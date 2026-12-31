@@ -2,6 +2,7 @@
   import ArrowLeft from "@lucide/svelte/icons/arrow-left";
   import Clapperboard from "@lucide/svelte/icons/clapperboard";
   import Folder from "@lucide/svelte/icons/folder";
+  import Monitor from "@lucide/svelte/icons/monitor";
   import Pencil from "@lucide/svelte/icons/pencil";
   import Terminal from "@lucide/svelte/icons/square-terminal";
   import Trash from "@lucide/svelte/icons/trash-2";
@@ -67,7 +68,7 @@
         .filter((user) => !user.is_admin)
         .map((user) => ({
           ...user,
-          access: access.find((item) => item.user_id === user.id)?.access ?? { files: "none", terminal: false, folder: "" },
+          access: access.find((item) => item.user_id === user.id)?.access ?? { files: "none", terminal: false, screen: false, folder: "" },
         }));
       dialog = "people";
     } catch (error) {
@@ -106,6 +107,9 @@
   <div class="tiles">
     {#if device.access.files !== "none"}
       <a href="/device/{id}/files"><Folder /><strong>Files</strong><span class="muted small">{device.access.files === "write" ? "Open, send and change files" : "Open and download files"}</span></a>
+    {/if}
+    {#if device.access.screen}
+      <a href="/device/{id}/screen"><Monitor /><strong>Screen</strong><span class="muted small">Use {device.name} as if you sat in front of it</span></a>
     {/if}
     {#if device.access.terminal}
       <a href="/device/{id}/terminal"><Terminal /><strong>Terminal</strong><span class="muted small">Run commands on {device.name}</span></a>
@@ -155,8 +159,13 @@
         <label class="check">
           <input type="checkbox" bind:checked={person.access.terminal} onchange={() => setAccess(person)} /> Can use the terminal
         </label>
+        <label class="check">
+          <input type="checkbox" bind:checked={person.access.screen} onchange={() => setAccess(person)} /> Can use the screen
+        </label>
         {#if person.access.terminal}
           <p class="small note">With the terminal, {person.name} can reach everything {device!.username} can on this device, including files outside the folder above.</p>
+        {:else if person.access.screen}
+          <p class="small note">With the screen, {person.name} can do everything that the account they sign in with can, including with files outside the folder above.</p>
         {:else if person.access.files === "write"}
           <p class="small note">
             {person.access.folder ? "" : "Someone who can change every file can also change how the device works. "}Choose a folder that only has

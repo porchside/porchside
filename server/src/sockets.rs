@@ -27,19 +27,14 @@ pub fn from_our_page(headers: &HeaderMap) -> bool {
 
 /// Ends when someone may not use a device any more. Signing out, or changing
 /// the password elsewhere, counts as well.
-pub async fn until_refused(
-    app: &App,
-    headers: &HeaderMap,
-    device: i64,
-    may: impl Fn(&Access) -> bool,
-) {
+pub async fn until_refused(app: App, headers: HeaderMap, device: i64, may: fn(&Access) -> bool) {
     let mut check = interval(CHECK_ACCESS);
     loop {
         check.tick().await;
-        let Ok(Some(user)) = find_user(app, headers) else {
+        let Ok(Some(user)) = find_user(&app, &headers) else {
             return;
         };
-        if !devices::find(app, &user, device).is_ok_and(|(_, access)| may(&access)) {
+        if !devices::find(&app, &user, device).is_ok_and(|(_, access)| may(&access)) {
             return;
         }
     }

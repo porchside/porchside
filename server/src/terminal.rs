@@ -67,10 +67,10 @@ pub async fn open(
     }
     let mut channel = channel.map_err(|_| SshError::Timeout)??;
     app.db.log(user.id, "open terminal", &device.name)?;
-    Ok(upgrade.on_upgrade(async move |mut socket| {
+    Ok(upgrade.on_upgrade(move |mut socket| async move {
         // Losing access also ends what is open, even while something is being sent.
         tokio::select! {
-            () = sockets::until_refused(&app, &headers, id, |access| access.terminal) => {}
+            () = sockets::until_refused(app, headers, id, |access| access.terminal) => {}
             () = pass_on(&mut socket, &mut channel) => {}
         }
         let _ = channel.close().await;

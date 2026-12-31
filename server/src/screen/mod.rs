@@ -285,9 +285,9 @@ pub async fn open(
     app.db.log(user.id, "open screen", &device.name)?;
     Ok(upgrade
         .max_message_size(MAX_MESSAGE)
-        .on_upgrade(async move |mut socket| {
+        .on_upgrade(move |mut socket| async move {
             // Losing access also ends what is open, even while something is being sent.
-            let refused = sockets::until_refused(&app, &headers, id, |access| access.screen);
+            let refused = sockets::until_refused(app, headers, id, |access| access.screen);
             let result = tokio::select! {
                 () = refused => Ok(()),
                 result = carry(&mut socket, line, kind) => result,

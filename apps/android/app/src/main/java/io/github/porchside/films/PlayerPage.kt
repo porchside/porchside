@@ -175,7 +175,8 @@ fun PlayerPage(home: Home, id: Long) {
         )
         // On the film, even if a phone is held upright.
         val below = (maxHeight - maxWidth / shape) / 2
-        Subtitles(playing, Modifier.align(Alignment.BottomCenter).padding(bottom = max(below + 12.dp, if (isShown) 116.dp else 24.dp)))
+        val room = if (!isShown) 24.dp else if (isTv) 156.dp else 116.dp
+        Subtitles(playing, Modifier.align(Alignment.BottomCenter).padding(bottom = max(below + 12.dp, room)))
         if (playing.isWaiting && playing.problem.isEmpty()) CircularProgressIndicator(color = Color.White)
         AnimatedVisibility(isShown, enter = fadeIn(), exit = fadeOut()) {
             Controls(playing, pause, home::back, { isChoosing = true }, act)

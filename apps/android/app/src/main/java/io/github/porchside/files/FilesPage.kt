@@ -338,7 +338,7 @@ private fun FileTile(home: Home, entry: Entry, isList: Boolean, picture: String?
                     FilePicture(home, entry, picture, 160.dp, Modifier.fillMaxWidth().aspectRatio(4f / 3f))
                     if (isChosen != null) Mark(isChosen, Modifier.align(Alignment.TopEnd).padding(6.dp))
                 }
-                Text(entry.name, Modifier.padding(top = 5.dp), style = Words.card, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                Text(entry.name, Modifier.padding(top = 5.dp), style = Words.file, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 if (!entry.folder) Muted(formatSize(entry.size), small = true)
             }
         }

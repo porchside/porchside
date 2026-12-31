@@ -79,6 +79,7 @@ object Words {
     val page = heading(30)
     val section = heading(21)
     val card = heading(17)
+    val file = heading(14)
     val small = TextStyle(fontSize = 13.sp, lineHeight = 18.sp)
     val code = TextStyle(fontFamily = FontFamily.Monospace, fontSize = 13.sp, lineHeight = 19.sp)
 }

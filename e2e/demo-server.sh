@@ -19,7 +19,7 @@ if [ "$(uname)" = Darwin ]; then
 else
   tools() {
     sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg openssh-server sqlite3 htop xvfb xauth \
-      tigervnc-standalone-server tigervnc-tools dbus-x11 xfce4-panel xfwm4 xfce4-settings feh thunar mousepad \
+      tigervnc-standalone-server tigervnc-tools dbus-x11 xfce4-panel xfwm4 xfce4-settings feh thunar tumbler mousepad \
       adwaita-icon-theme greybird-gtk-theme fonts-inter
   }
 fi
@@ -98,11 +98,15 @@ done
 echo "Water the tomatoes, and ask Sam about the ladder." > "$home/Documents/Garden plan.txt"
 echo "# Shopping" > "$home/Shopping list.md"
 touch "$home/.hushlogin"
+mkdir -p "$home/.config/htop"
+printf '%s\n' hide_userland_threads=1 show_program_path=0 > "$home/.config/htop/htoprc"
 
 # This machine plays all of the devices.
 sudo hostname attic
 echo "127.0.0.1 attic" | sudo tee -a /etc/hosts > /dev/null
 maya=$(bash e2e/add-account.sh maya)
+# New accounts there begin with the settings of many tools.
+sudo find "$maya" -mindepth 1 -maxdepth 1 -name '.*' -exec rm -rf {} +
 sudo cp -R "$home/." "$maya/"
 if [ "$(uname)" = Darwin ]; then
   # shellcheck disable=SC2016

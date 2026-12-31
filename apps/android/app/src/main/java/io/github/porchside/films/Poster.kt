@@ -48,6 +48,7 @@ import io.github.porchside.look.Space
 import io.github.porchside.look.Tile
 import io.github.porchside.look.Words
 import io.github.porchside.look.colours
+import io.github.porchside.look.isTv
 import io.github.porchside.look.night
 
 /** Red, green and blue in one number. */
@@ -123,7 +124,7 @@ fun CoverCard(
     cover: @Composable BoxScope.() -> Unit,
 ) = Tile(onClick, Modifier.fillMaxWidth().testTag(tag), onHold, enabled, plain = true, shape = Space.small, spot = spot) {
     Box(content = cover)
-    Column(Modifier.padding(4.dp, 7.dp)) {
+    Column(Modifier.padding(if (isTv) 9.dp else 4.dp, 7.dp)) {
         Text(name, style = Words.card, maxLines = 2, overflow = TextOverflow.Ellipsis)
         Muted(about, small = true)
     }

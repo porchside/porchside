@@ -5,6 +5,8 @@ set -euo pipefail
 cd
 chmod 600 .screen
 export DISPLAY=:7 XDG_CURRENT_DESKTOP=XFCE LIBGL_ALWAYS_SOFTWARE=1
+# GitHub's machines set this for everyone, to a folder that only fits their own account.
+export XDG_CONFIG_HOME=$HOME/.config
 settings=.config/xfce4/xfconf/xfce-perchannel-xml
 mkdir -p "$settings"
 photo=$HOME/Photos/Summer/IMG_2041.jpg

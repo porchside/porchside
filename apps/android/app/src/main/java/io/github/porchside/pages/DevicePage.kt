@@ -6,7 +6,9 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
@@ -58,6 +60,7 @@ import io.github.porchside.look.Toggle
 import io.github.porchside.look.Words
 import io.github.porchside.look.WorkButton
 import io.github.porchside.look.colours
+import io.github.porchside.look.isTv
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -86,13 +89,25 @@ fun DevicePage(home: Home, id: Long) {
             return@GridPage
         }
         wide {
-            Column(Modifier.fillMaxWidth().clip(Space.card).background(colours.surface).border(1.dp, colours.hairline, Space.card)) {
-                Column(Modifier.fillMaxWidth().background(colours.backdrop).padding(top = 14.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                    DeviceArt(device.shape, Modifier.heightIn(max = 170.dp), device.online)
-                }
+            val look = Modifier.fillMaxWidth().clip(Space.card).background(colours.surface).border(1.dp, colours.hairline, Space.card)
+            val words = @Composable {
                 Column(Modifier.padding(18.dp)) {
                     Text(device.name, style = Words.page)
                     Muted("${device.system}. ${device.username} at ${device.host}")
+                }
+            }
+            // A TV is wide and not high, and everything below has to be seen as well.
+            if (isTv) {
+                Row(look, verticalAlignment = Alignment.CenterVertically) {
+                    DeviceArt(device.shape, Modifier.background(colours.backdrop).padding(26.dp, 14.dp, 26.dp).height(130.dp), device.online)
+                    words()
+                }
+            } else {
+                Column(look) {
+                    Column(Modifier.fillMaxWidth().background(colours.backdrop).padding(top = 14.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                        DeviceArt(device.shape, Modifier.heightIn(max = 170.dp), device.online)
+                    }
+                    words()
                 }
             }
         }

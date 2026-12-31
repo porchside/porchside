@@ -425,10 +425,10 @@ jobs:
         if: matrix.kind == 'standalone'
         run: |
           e2e/keeps.sh remember
-          # Something is being written the whole time.
-          position=$(curl -fsS -b "$RUNNER_TEMP/keeps/owner" http://localhost:8080/api/media | jq '.[] | select(.id == 1).position')
+          # Something is being written the whole time, but nothing new.
+          progress=$(curl -fsS -b "$RUNNER_TEMP/keeps/owner" http://localhost:8080/api/media | jq -ce '.[] | select(.id == 1) | {position, duration}')
           (while sleep 0.02; do curl -s -b "$RUNNER_TEMP/keeps/owner" -X PUT -H 'Content-Type: application/json' \
-            -d "{\"position\": $position, \"duration\": 60}" http://localhost:8080/api/media/1/progress; done) & busy=$!
+            -d "$progress" http://localhost:8080/api/media/1/progress; done) & busy=$!
           sleep 1
           deploy/backup.sh "$RUNNER_TEMP/backups"
           kill $busy

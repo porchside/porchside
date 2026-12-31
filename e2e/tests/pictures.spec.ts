@@ -147,7 +147,7 @@ function arrow() {
 test("the demo", async () => {
   const browser = await chromium.launch({
     channel: "chrome", headless: false, ignoreDefaultArgs: ["--enable-automation"],
-    args: ["--window-position=0,0", "--window-size=1280,887", "--hide-scrollbars", "--autoplay-policy=no-user-gesture-required", "--mute-audio"],
+    args: ["--window-position=0,0", "--window-size=1280,920", "--hide-scrollbars", "--autoplay-policy=no-user-gesture-required", "--mute-audio"],
   });
   const page = await visit(browser, { viewport: null, colorScheme: "light" });
   await page.addInitScript(arrow);
@@ -184,6 +184,10 @@ test("the demo", async () => {
 
   const inside = await page.evaluate(() => ({ x: screenX + (outerWidth - innerWidth) / 2, y: screenY + outerHeight - innerHeight, width: innerWidth, height: innerHeight }));
   console.log(`      ${JSON.stringify(inside)}`);
+  // The page is a little shorter than the window, so that the addresses Chrome shows at the bottom aren't in the video.
+  const chrome = await page.context().newCDPSession(page);
+  await chrome.send("Emulation.setDeviceMetricsOverride", { ...size, deviceScaleFactor: 0, mobile: false });
+  await page.waitForTimeout(500);
   const recorder: ChildProcess = spawn("ffmpeg", [
     "-loglevel", "error", "-y", "-f", "x11grab", "-draw_mouse", "0", "-framerate", "30", "-video_size", `${size.width}x${size.height}`,
     "-i", `${env("DISPLAY")}+${Math.round(inside.x)},${Math.round(inside.y)}`, "-c:v", "libx264", "-preset", "ultrafast", "-crf", "8", "pictures/raw.mkv",

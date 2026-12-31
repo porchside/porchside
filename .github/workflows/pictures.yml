@@ -51,6 +51,8 @@ jobs:
           done
           ffmpeg -nostdin -loglevel error -y -i raw.mkv -an -c:v libx264 -preset slow -crf 23 -pix_fmt yuv420p -movflags +faststart demo.mp4
           ffmpeg -nostdin -loglevel error -y -i raw.mkv -an -vf "fps=12,scale=960:-2:flags=lanczos" -c:v libwebp_anim -quality 68 -compression_level 6 -loop 0 demo.webp
+          # All of the demo at a glance.
+          ffmpeg -nostdin -loglevel error -y -i demo.mp4 -vf "fps=1/1.6,scale=440:-2,tile=4x5" -frames:v 1 frames/demo.jpg
           rm raw.mkv
           ls -l
       - name: What Porchside said

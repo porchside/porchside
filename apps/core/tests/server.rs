@@ -500,27 +500,19 @@ async fn a_screen() {
     let (screen, mut socket) = open(env("PORCHSIDE_SCREEN_PASSWORD")).await;
     let size = |news: &ScreenNews| matches!(news, ScreenNews::Size { width: 1280, .. });
     watch(&mut socket, &screen, size).await;
-    // Selects a word in the terminal there, which copies it.
-    let mut messages = screen.point_at(400.0, 300.0, 0);
-    messages.push(screen.type_message("clear; echo; echo; echo from-the-core\n".into()));
+    // Taps the terminal there, types into it, and lets it copy something.
+    let fingers = Fingers::new(screen.clone());
+    fingers.down(1, 400.0, 300.0);
+    let mut messages = fingers.up(1);
+    let command = "echo from-the-core | xclip -selection clipboard\n";
+    messages.push(screen.type_message(command.into()));
     for message in messages {
         socket.send(Message::text(message)).await.unwrap();
-    }
-    sleep(Duration::from_millis(1500)).await;
-    let fingers = Fingers::new(screen.clone());
-    for y in (60..200).step_by(8) {
-        for _ in 0..2 {
-            fingers.down(1, 90.0, f64::from(y));
-            for message in fingers.up(1) {
-                socket.send(Message::text(message)).await.unwrap();
-            }
-        }
-        sleep(Duration::from_millis(400)).await;
     }
     watch(
         &mut socket,
         &screen,
-        |news| matches!(news, ScreenNews::Copied { text } if text.contains("from")),
+        |news| matches!(news, ScreenNews::Copied { text } if text.contains("from-the-core")),
     )
     .await;
 }

@@ -33,6 +33,7 @@ final class Door {
         guard home != nil else { return }
         self.reason = reason
         Vault.write(nil)
+        Pictures.forget()
         Self.lastUser = nil
         home = nil
     }
@@ -50,7 +51,7 @@ final class Door {
             enter(server, as: user)
             try? await before?.signOut()
         } catch {
-            reason = error.words
+            if let home { home.say(error.words, isBad: true) } else { reason = error.words }
         }
     }
 

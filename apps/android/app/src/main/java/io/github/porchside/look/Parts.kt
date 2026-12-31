@@ -377,8 +377,10 @@ fun Paper(title: String, onClose: () -> Unit, content: @Composable ColumnScope.(
     SeeBars(colours === night)
     Box(Modifier.fillMaxSize().background(colours.ground).semantics { testTagsAsResourceId = true }, Alignment.TopCenter) {
         Column(Modifier.fillMaxSize().safeDrawingPadding().imePadding(), horizontalAlignment = Alignment.CenterHorizontally) {
-            Row(Modifier.fillMaxWidth().padding(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                SignButton(R.drawable.sign_x, "Close", onClick = onClose)
+            val place = if (isTv) Modifier.widthIn(max = 620.dp).padding(14.dp, 26.dp, 14.dp) else Modifier.padding(6.dp)
+            Row(place.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                // A remote has its own button for this.
+                if (!isTv) SignButton(R.drawable.sign_x, "Close", onClick = onClose)
                 Text(title, Modifier.padding(start = 6.dp).semantics { heading() }, style = Words.section, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
             Column(

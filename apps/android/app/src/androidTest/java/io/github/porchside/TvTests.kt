@@ -98,5 +98,17 @@ class TvTests : AppTests() {
         choose(tag("room Settings"))
         see(tag("settings Phones and TVs"))
         picture("settings")
+        choose(tag("settings People"))
+        choose(By.text("Add someone"))
+        see(tag("person name"))
+        Thread.sleep(2_000)
+        picture("add someone")
+        // Once more if there is a keyboard to close first.
+        until("the form is closed") {
+            press(BACK)
+            Thread.sleep(1_500)
+            !phone.hasObject(tag("person name"))
+        }
+        see(By.text("Add someone"))
     }
 }

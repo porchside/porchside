@@ -55,7 +55,8 @@ final class TvTests: AppTests {
         choose(find("use Terminal"))
         let terminal = see(find("terminal"))
         try await until("there is a prompt") { (terminal.value as? String ?? "").contains("%") || (terminal.value as? String ?? "").contains("$") }
-        type("echo sum-$((40 + 2))", into: "command")
+        choose(find("command"))
+        type("echo sum-$((40 + 2))")
         try await until("the sum is there") { (terminal.value as? String ?? "").contains("sum-42") }
         picture("terminal")
     }
@@ -67,8 +68,11 @@ final class TvTests: AppTests {
         see(find("screen password"))
         picture("screen, sign in")
         // It suggests the name that the server uses for SSH.
-        type(World.screenName, into: "screen name", instead: 20)
-        type(World.screenPassword, into: "screen password")
+        choose(find("screen name"))
+        type(World.screenName, instead: 20)
+        // The keyboard goes on with the password.
+        try await Task.sleep(for: .seconds(2))
+        type(World.screenPassword)
         gone(find("screen password"), seconds: 60)
         try await Task.sleep(for: .seconds(5))
         for _ in 0 ..< 4 { remote.press(.right) }
@@ -76,7 +80,8 @@ final class TvTests: AppTests {
         remote.press(.playPause)
         see(app.buttons["Back to the screen"])
         picture("screen, tools")
-        type("touch /tmp/typed-by-an-apple-tv", into: "typing")
+        choose(find("typing"))
+        type("touch /tmp/typed-by-an-apple-tv")
         choose(app.buttons["Enter"])
         choose(app.buttons["Close the screen"])
         see(find("use Screen"))

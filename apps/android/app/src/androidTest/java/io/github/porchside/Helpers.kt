@@ -118,12 +118,8 @@ abstract class AppTests {
 
     /** The key at the lower right of the keyboard on the screen. */
     fun done() {
-        if (!isTv) return tap(doneKey)
-        // A TV's keyboard only listens to the remote. It begins at the letter q.
-        see(doneKey)
-        press(DOWN, 3)
-        press(RIGHT, 6)
-        press(KeyEvent.KEYCODE_DPAD_CENTER)
+        // A TV's keyboard only listens to the remote.
+        if (isTv) choose(doneKey, By.focused(true).pkg("com.google.android.inputmethod.latin")) else tap(doneKey)
     }
 
     /** Things move while pages open. */
@@ -206,14 +202,14 @@ abstract class AppTests {
     }
 
     /** Moves towards something, like someone who looks at the TV, and presses it. */
-    fun choose(what: BySelector) {
+    fun choose(what: BySelector, now: BySelector = By.focused(true)) {
         phone.wait(Until.hasObject(what), 10_000)
         var before: String? = null
         var isAcross = false
         repeat(50) {
             if (isChosen(what)) return press(KeyEvent.KEYCODE_DPAD_CENTER)
             val goal = runCatching { phone.findObject(what)?.visibleBounds }.getOrNull()
-            val chosen = runCatching { phone.findObject(By.focused(true))?.let { "${it.resourceName} ${it.visibleBounds}" to it.visibleBounds } }.getOrNull()
+            val chosen = runCatching { phone.findObject(now)?.let { "${it.resourceName} ${it.visibleBounds}" to it.visibleBounds } }.getOrNull()
             // There is nothing in that direction, so the other one comes first.
             if (chosen != null && chosen.first == before) isAcross = !isAcross
             before = chosen?.first

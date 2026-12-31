@@ -6,7 +6,7 @@ on:
   pull_request:
     paths: &paths [apps/core/**, apps/android/**, apps/licences.py, apps/art/**, e2e/*.sh, .github/workflows/android.yml, .github/workflows/device.yml]
   push:
-    branches: [main, screens, apps-next]
+    branches: [main, screens, apps-next, android-next]
     paths: *paths
 
 concurrency:

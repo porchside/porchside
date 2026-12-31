@@ -145,12 +145,13 @@ class AppTests: XCTestCase {
         remote.press(.select)
     }
 
-    /// The keyboard of a TV fills the whole screen until someone is done.
-    func type(_ text: String, into name: String, instead old: Int = 0, file: StaticString = #filePath, line: UInt = #line) {
-        choose(find(name), file: file, line: line)
-        see(app.keyboards.firstMatch)
-        app.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: old) + text + "\n")
-        gone(app.keyboards.firstMatch, file: file, line: line)
+    /// The keyboard of a TV fills the whole screen. It begins at the letter a,
+    /// and has a button at the bottom for being done.
+    func type(_ text: String, instead old: Int = 0, file: StaticString = #filePath, line: UInt = #line) {
+        see(app.keyboards.firstMatch, file: file, line: line)
+        app.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: old) + text)
+        for _ in 0 ..< 3 { remote.press(.down) }
+        remote.press(.select)
     }
 
     func go(to room: String) {

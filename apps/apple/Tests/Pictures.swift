@@ -19,6 +19,13 @@ final class Pictures: AppTests {
         #endif
     }
 
+    /// Phones are held upright and tablets aren't.
+    private func hold() {
+        #if os(iOS)
+        XCUIDevice.shared.orientation = UIDevice.current.userInterfaceIdiom == .phone ? .portrait : .landscapeLeft
+        #endif
+    }
+
     /// Films and other screens are wide.
     private func turn() {
         #if os(iOS)
@@ -36,7 +43,7 @@ final class Pictures: AppTests {
         try await still("code")
         try await World.ask("pair/code/\(code)", ["allow": true])
         #else
-        XCUIDevice.shared.orientation = .portrait
+        hold()
         try await openLink("Maya")
         #endif
         see(app.buttons["device Attic server"], seconds: 40)
@@ -44,6 +51,7 @@ final class Pictures: AppTests {
     }
 
     func test2Films() async throws {
+        hold()
         try await openHome(owner: "Maya", device: "Attic server")
         go(to: "Movies")
         see(find("film Sintel"))
@@ -58,6 +66,7 @@ final class Pictures: AppTests {
     }
 
     func test3Files() async throws {
+        hold()
         try await openHome(owner: "Maya", device: "Attic server")
         open("device Attic server")
         try await still("device", after: 1)
@@ -68,6 +77,7 @@ final class Pictures: AppTests {
 
     #if os(iOS)
     func test4Terminal() async throws {
+        hold()
         try await openHome(owner: "Maya", device: "Attic server")
         open("device Attic server")
         open("use Terminal")
@@ -78,6 +88,7 @@ final class Pictures: AppTests {
     }
 
     func test5Screen() async throws {
+        hold()
         try await openHome(owner: "Maya", device: "Attic server")
         open("device Attic server")
         open("use Screen")

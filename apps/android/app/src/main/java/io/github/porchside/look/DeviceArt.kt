@@ -49,8 +49,8 @@ fun DeviceArt(shape: String, modifier: Modifier = Modifier, on: Boolean = true) 
         translate((size.width - 200 * scale) / 2, (size.height - 130 * scale) / 2) {
             scale(scale, Offset.Zero) {
                 if (on) {
-                    val glow = Brush.radialGradient(listOf(colours.lampGlow, Color.Transparent), Offset(100f, 72f), 100f)
-                    scale(1f, 0.68f, Offset(100f, 72f)) { drawCircle(glow, 100f, Offset(100f, 72f)) }
+                    val glow = Brush.radialGradient(listOf(colours.lampGlow, Color.Transparent), Offset(100f, 66f), 100f)
+                    scale(1f, 0.64f, Offset(100f, 66f)) { drawCircle(glow, 100f, Offset(100f, 66f)) }
                 }
                 drawLine(colours.ink.copy(alpha = 0.18f), Offset(14f, 116f), Offset(186f, 116f), 2f, StrokeCap.Round)
                 for (stroke in strokes) {

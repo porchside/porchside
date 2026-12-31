@@ -3,7 +3,9 @@ import SwiftUI
 
 #if os(tvOS)
 private let columns = [GridItem(.adaptive(minimum: 260), spacing: Space.gap, alignment: .top)]
+private let shelfWidth: CGFloat = 260
 #else
+private let shelfWidth: CGFloat = 126
 private let columns = [GridItem(.adaptive(minimum: 104, maximum: 190), spacing: Space.gap, alignment: .top)]
 #endif
 
@@ -65,7 +67,7 @@ struct MoviesPage: View {
                         ScrollView(.horizontal) {
                             LazyHStack(alignment: .top, spacing: Space.gap) {
                                 ForEach(shelf.carryOn.prefix(12), id: \.key) { title in
-                                    FilmCard(title: title, name: title.title).frame(width: Space.gap * 9)
+                                    FilmCard(title: title, name: title.title).frame(width: shelfWidth)
                                 }
                             }
                             .padding(.vertical, Space.gap * 0.5)

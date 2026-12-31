@@ -380,7 +380,7 @@ private val FileKind.sign
 @Composable
 private fun NameForm(home: Home, title: String, action: String, first: String, onClose: () -> Unit, work: suspend (String) -> Unit) = Paper(title, onClose) {
     var name by remember { mutableStateOf(first) }
-    Field("Name", name, tag = "file name", last = true) { name = it }
+    Field("Name", name, tag = "file name", first = true, last = true) { name = it }
     WorkButton(home, action, enabled = name.isNotEmpty() && "/" !in name) { work(name) }
 }
 

@@ -36,7 +36,7 @@ struct PlayerPage: View {
         .animation(.easeOut(duration: 0.2), value: isShown)
         .environment(\.colorScheme, .dark)
         .foregroundStyle(.white)
-        .tint(.lamp)
+        .accent(.lamp)
         #if os(iOS)
         .statusBarHidden(!isShown)
         .persistentSystemOverlays(isShown ? .automatic : .hidden)

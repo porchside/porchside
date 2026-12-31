@@ -18,7 +18,7 @@ struct PorchsideApp: App {
                 }
             }
             .environment(door)
-            .tint(.leaf)
+            .accent(.leaf)
             .foregroundStyle(.ink)
             .preferredColorScheme(appearance.scheme)
             .onOpenURL { door.open($0) }

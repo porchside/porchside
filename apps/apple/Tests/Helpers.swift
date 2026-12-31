@@ -112,15 +112,17 @@ class AppTests: XCTestCase {
 
     /// Moves until something is chosen. The ways are tried one after the other.
     func reach(_ thing: XCUIElement, _ ways: [XCUIRemote.Button], file: StaticString = #filePath, line: UInt = #line) {
-        see(thing, file: file, line: line)
+        // What is further down isn't there until someone gets near it.
+        _ = thing.waitForExistence(timeout: 20)
         for _ in 0 ..< 4 {
             for way in ways {
                 for _ in 0 ..< 6 {
-                    if thing.hasFocus { return }
+                    if thing.exists, thing.hasFocus { return }
                     remote.press(way)
                 }
             }
         }
+        see(thing, seconds: 5, file: file, line: line)
         XCTAssertTrue(thing.hasFocus, "The remote can't get to \(thing)", file: file, line: line)
     }
 

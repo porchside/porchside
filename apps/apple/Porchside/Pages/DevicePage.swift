@@ -1,6 +1,12 @@
 import PorchsideCore
 import SwiftUI
 
+#if os(tvOS)
+private let tileWidth: CGFloat = 380
+#else
+private let tileWidth: CGFloat = 154
+#endif
+
 struct DevicePage: View {
     let id: Int64
     @Environment(Home.self) private var home
@@ -19,7 +25,7 @@ struct DevicePage: View {
             if let device = home.device(id) {
                 VStack(spacing: Space.gap) {
                     hero(device)
-                    LazyVGrid(columns: [GridItem(.adaptive(minimum: Space.gap * 11), spacing: Space.gap)], spacing: Space.gap) {
+                    LazyVGrid(columns: [GridItem(.adaptive(minimum: tileWidth), spacing: Space.gap)], spacing: Space.gap) {
                         ForEach(device.uses(in: home)) { use in
                             Button { use.open(device, in: home) } label: { tile(use, device) }
                                 .tileStyle()
@@ -62,6 +68,20 @@ struct DevicePage: View {
     }
 
     private func hero(_ device: Device) -> some View {
+        #if os(tvOS)
+        HStack(spacing: Space.gap * 1.2) {
+            DeviceArt(shape: device.shape, isOn: device.online)
+                .frame(width: 440)
+                .padding([.horizontal, .top], Space.gap * 0.7)
+                .background(.backdrop)
+            VStack(alignment: .leading, spacing: 4) {
+                Text(device.name).font(.pageTitle)
+                Text("\(device.system). \(device.username) at \(device.host)").foregroundStyle(.muted)
+            }
+            Spacer(minLength: 0)
+        }
+        .card(round: 24)
+        #else
         VStack(alignment: .leading, spacing: 0) {
             DeviceArt(shape: device.shape, isOn: device.online)
                 .frame(maxHeight: Space.gap * 13)
@@ -75,6 +95,7 @@ struct DevicePage: View {
             .padding(Space.inset * 1.4)
         }
         .card(round: 24)
+        #endif
     }
 
     private func tile(_ use: Use, _ device: Device) -> some View {

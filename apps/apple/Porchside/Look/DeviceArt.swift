@@ -12,10 +12,14 @@ struct DeviceArt: View {
             context.translateBy(x: (size.width - 200 * scale) / 2, y: (size.height - 130 * scale) / 2)
             context.scaleBy(x: scale, y: scale)
             if isOn {
-                context.drawLayer { glow in
-                    glow.addFilter(.blur(radius: 16))
-                    glow.fill(Path(ellipseIn: CGRect(x: 8, y: 16, width: 184, height: 112)), with: .color(.lampGlow))
-                }
+                var glow = context
+                glow.translateBy(x: 100, y: 66)
+                glow.scaleBy(x: 1, y: 0.64)
+                let light = Gradient(colors: [.lampGlow, .lampGlow.opacity(0)])
+                glow.fill(
+                    Path(ellipseIn: CGRect(x: -100, y: -100, width: 200, height: 200)),
+                    with: .radialGradient(light, center: .zero, startRadius: 0, endRadius: 100)
+                )
             }
             let floor = Path { path in
                 path.move(to: CGPoint(x: 14, y: 116))

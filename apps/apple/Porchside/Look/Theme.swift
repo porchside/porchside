@@ -47,6 +47,15 @@ extension View {
         #endif
     }
 
+    /// Colours the buttons. On a TV they would be pale on pale, and there the one that is chosen has to stand out.
+    func accent(_ colour: Color) -> some View {
+        #if os(tvOS)
+        self
+        #else
+        tint(colour)
+        #endif
+    }
+
     /// Lets go of what only phones have.
     func smallTitle() -> some View {
         #if os(tvOS)

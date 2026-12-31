@@ -14,7 +14,7 @@ struct Welcome: View {
                     Logo(size: 74)
                     if let found { TvSignIn(found: found) { self.found = nil } } else { FindServer { found = $0 } }
                 }
-                .frame(maxWidth: 760, alignment: .leading)
+                .frame(maxWidth: found == nil ? 760 : 1400, alignment: .leading)
                 if found == nil { Devices().frame(maxWidth: .infinity) }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -227,7 +227,7 @@ private struct TvSignIn: View {
                 }
                 Button("Another address", action: onBack)
             }
-            .frame(minWidth: 700, alignment: .leading)
+            .frame(width: 800, alignment: .leading)
             if let code { Squares(rows: code.squares).frame(width: 520) }
         }
         .task(id: round) { if !needsWarning { await wait() } }

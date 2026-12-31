@@ -66,6 +66,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
@@ -94,6 +95,7 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.testTagsAsResourceId
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
@@ -207,7 +209,7 @@ fun Problem(text: String) {
 @Composable
 fun Field(
     label: String, value: String, modifier: Modifier = Modifier, hint: String = "", secret: Boolean = false, tag: String = label,
-    type: KeyboardType = KeyboardType.Text, last: Boolean = false, onDone: (() -> Unit)? = null, onChange: (String) -> Unit,
+    type: KeyboardType = KeyboardType.Text, first: Boolean = false, last: Boolean = false, onDone: (() -> Unit)? = null, onChange: (String) -> Unit,
 ) {
     val focus = LocalFocusManager.current
     val around = remember { FocusRequester() }
@@ -232,6 +234,7 @@ fun Field(
             typed.setTextAndPlaceCursorAtEnd(value)
         }
     }
+    LaunchedEffect(Unit) { if (first) (if (isTv) around else inside).requestFocus() }
     val isLast = last || onDone != null
     val keyboard = KeyboardOptions(
         KeyboardCapitalization.None, autoCorrectEnabled = false, if (secret) KeyboardType.Password else type, if (isLast) ImeAction.Done else ImeAction.Next,
@@ -270,7 +273,7 @@ fun Field(
             )
         }
     }
-    if (!isTv) return field(whole, OutlinedTextFieldDefaults.colors())
+    if (!isTv) return field(whole.focusRequester(inside), OutlinedTextFieldDefaults.colors())
 
     val source = remember { MutableInteractionSource() }
     val isFocused by source.collectIsFocusedAsState()
@@ -341,11 +344,13 @@ fun WorkButton(home: Home, text: String, busy: String = text, enabled: Boolean =
 }
 
 /** A form that comes up over a page. */
+@OptIn(ExperimentalComposeUiApi::class)
 @Composable
 fun Paper(title: String, onClose: () -> Unit, content: @Composable ColumnScope.() -> Unit) = Dialog(
     onClose, DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false, dismissOnClickOutside = false),
 ) {
-    Box(Modifier.fillMaxSize().background(colours.ground), Alignment.TopCenter) {
+    SeeBars(colours === night)
+    Box(Modifier.fillMaxSize().background(colours.ground).semantics { testTagsAsResourceId = true }, Alignment.TopCenter) {
         Column(Modifier.fillMaxSize().safeDrawingPadding().imePadding(), horizontalAlignment = Alignment.CenterHorizontally) {
             Row(Modifier.fillMaxWidth().padding(6.dp), verticalAlignment = Alignment.CenterVertically) {
                 SignButton(R.drawable.sign_x, "Close", onClick = onClose)

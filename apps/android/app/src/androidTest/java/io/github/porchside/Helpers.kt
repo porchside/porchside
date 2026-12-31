@@ -68,9 +68,17 @@ abstract class AppTests {
     /** Opens the app where someone is signed in, no matter what the tests before this one did. */
     fun openHome(owner: String = "Alex", device: String = "Attic") {
         openApp()
-        if (phone.wait(Until.hasObject(tag("device $device")), 15_000)) return
-        openLink(owner)
-        see(tag("device $device"), 60)
+        repeat(6) {
+            if (phone.wait(Until.hasObject(tag("device $device")), 6_000)) return
+            if (phone.hasObject(tag("address"))) {
+                openLink(owner)
+                see(tag("device $device"), 60)
+                return
+            }
+            // It opens where someone was.
+            phone.findObject(By.text("Close the screen"))?.click() ?: phone.pressBack()
+        }
+        throw AssertionError("There is no way to the devices")
     }
 
     /** As if the phone's camera had read the picture on another screen. */

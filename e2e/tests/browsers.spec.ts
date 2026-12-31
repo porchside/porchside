@@ -30,7 +30,12 @@ for (const [title, converted] of [["Paper Lanterns", false], ["Night Garden", tr
     const start = page.getByRole("button", { name: "Play", exact: true });
     if (await start.isVisible()) await start.click();
     await film.playing(page);
-    const first = await film.moment(page);
+    // The first picture can come a moment after the sound.
+    let first = await film.moment(page);
+    for (let tries = 0; first < 0 && tries < 20; tries++) {
+      await page.waitForTimeout(100);
+      first = await film.moment(page);
+    }
     const skips = await page.evaluate(() => (window as unknown as { skips: number }).skips);
     say(`carried on at ${first.toFixed(1)}, after ${skips} skips`);
     expect.soft(skips, "it goes straight there").toBe(1);

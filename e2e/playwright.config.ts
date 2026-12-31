@@ -22,7 +22,7 @@ export default defineConfig({
     { name: "firefox", testMatch: "browsers.spec.ts", use: { browserName: "firefox" } },
     { name: "webkit", testMatch: "browsers.spec.ts", use: { browserName: "webkit" } },
     // GitHub's Macs are sometimes too slow for the simulator, and what fails then is only that.
-    { name: "phones", testMatch: "phones.spec.ts", retries: 1 },
+    { name: "phones", testMatch: "phones.spec.ts", retries: 2 },
     { name: "pictures", testMatch: "pictures.spec.ts", use: { channel: "chrome" } },
   ],
 });

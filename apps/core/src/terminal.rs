@@ -251,9 +251,17 @@ fn row(screen: &vt100::Screen, row: u16, columns: u16) -> Row {
             _ => runs.push(run),
         }
     }
-    let is_empty = |run: &Run| run.paper.is_none() && !run.underline && run.text.trim().is_empty();
-    while runs.last().is_some_and(is_empty) {
-        runs.pop();
+    // Nobody sees the empty space at the end.
+    while let Some(last) = runs.last_mut()
+        && last.paper.is_none()
+        && !last.underline
+        && last.text.ends_with(' ')
+    {
+        last.text.pop();
+        last.columns -= 1;
+        if last.text.is_empty() {
+            runs.pop();
+        }
     }
     Row { runs }
 }

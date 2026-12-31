@@ -157,8 +157,8 @@ jobs:
         if: runner.os == 'Linux' && !cancelled()
         run: |
           export PATH="$ANDROID_HOME/platform-tools:$PATH"
-          adb pull /sdcard/Android/data/io.github.porchside/files/pictures pictures | tail -1
           adb logcat -d -b crash | tail -60
+          adb pull /sdcard/Android/data/io.github.porchside/files/pictures pictures | tail -1 || mkdir -p pictures
           adb logcat -d --pid="$(adb shell pidof io.github.porchside || echo 1)" | tail -3000 > pictures/log.txt
 
       # Anything that nobody seems to use is taken out of it, so it can break by itself.

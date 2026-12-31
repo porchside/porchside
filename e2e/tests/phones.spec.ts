@@ -290,6 +290,8 @@ test("the screen of a device can be used", async () => {
   });
   await expect.poll(colours, { timeout: 60_000 }).toBeGreaterThan(5);
   await look("screen");
+  // The window there has to be in use before anyone can type into it.
+  if (!isPhone) await page.locator("canvas").click();
   await button("Keyboard").click();
   await page.waitForTimeout(2500);
   if (isPhone) {

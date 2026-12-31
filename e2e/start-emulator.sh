@@ -25,8 +25,17 @@ for _ in $(seq 200); do
   sleep 2
 done
 adb shell getprop sys.boot_completed | grep 1
-adb reverse tcp:8080 tcp:8080
+# Right after the start, the connection sometimes breaks once more.
+keep_trying() {
+  for _ in $(seq 20); do
+    timeout 20 adb "$@" && return
+    sleep 3
+    timeout 10 adb reconnect offline || true
+  done
+  return 1
+}
+keep_trying reverse tcp:8080 tcp:8080
 # So that Android doesn't put tips in front.
-adb shell settings put secure immersive_mode_confirmations confirmed
+keep_trying shell settings put secure immersive_mode_confirmations confirmed
 # Tests don't have to wait for things to move.
-[ -z "${FOR_APPS:-}" ] || for speed in window_animation_scale transition_animation_scale animator_duration_scale; do adb shell settings put global "$speed" 0; done
+[ -z "${FOR_APPS:-}" ] || for speed in window_animation_scale transition_animation_scale animator_duration_scale; do keep_trying shell settings put global "$speed" 0; done

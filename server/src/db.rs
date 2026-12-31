@@ -116,6 +116,7 @@ const MIGRATIONS: &[&str] = &[
     ",
     // What is inside each video is read again, now with its subtitles.
     "UPDATE media SET info = NULL;",
+    "ALTER TABLE device_access ADD COLUMN screen INTEGER NOT NULL DEFAULT 0;",
 ];
 
 #[derive(Clone)]

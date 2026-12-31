@@ -13,7 +13,9 @@ pub mod names;
 pub mod network;
 pub mod play;
 pub mod sandbox;
+pub mod screen;
 pub mod serve;
+pub mod sockets;
 pub mod ssh;
 pub mod subtitles;
 pub mod terminal;
@@ -101,6 +103,8 @@ pub fn router(app: App) -> Router {
         .route("/api/devices/{id}/archive", get(archive::download))
         .route("/api/devices/{id}/folder", post(files::new_folder))
         .route("/api/devices/{id}/rename", post(files::rename))
+        .route("/api/devices/{id}/screen", get(screen::ways))
+        .route("/api/devices/{id}/screen/open", get(screen::open))
         .route("/api/devices/{id}/terminal", get(terminal::open))
         .route("/api/key", post(key::replace))
         .route("/api/copies", get(copies::list).post(copies::start))

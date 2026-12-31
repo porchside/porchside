@@ -1,0 +1,504 @@
+//! RDP, which Windows and some screen sharing on Linux use. IronRDP does the
+//! hard part.
+
+use std::{
+    net::{Ipv4Addr, SocketAddr},
+    sync::Once,
+};
+
+use ironrdp::{
+    connector::{
+        BitmapConfig, ClientConnector, ClientConnectorState, Config, ConnectionResult,
+        ConnectorError, ConnectorErrorKind, ConnectorResult, Credentials, DesktopSize,
+        connection_activation::{ConnectionActivationSequence, ConnectionActivationState},
+        sspi::generator::NetworkRequest,
+    },
+    core::WriteBuf,
+    dvc::DrdynvcClient,
+    graphics::image_processing::PixelFormat,
+    input::{Database, MouseButton, MousePosition, Operation, WheelRotations},
+    pdu::{
+        gcc::{ConnectionType, KeyboardType, RdpVersion},
+        geometry::InclusiveRectangle,
+        rdp::{
+            capability_sets::{
+                MajorPlatformType, RailSupportLevel, client_codecs_capabilities,
+            },
+            client_info::{CompressionType, PerformanceFlags, TimezoneInfo},
+        },
+    },
+    session::{ActiveStage, ActiveStageBuilder, ActiveStageOutput, SessionError, image::DecodedImage},
+};
+use ironrdp_egfx::client::{GraphicsPipelineClient, GraphicsPipelineHandler};
+use ironrdp_tokio::{
+    FramedWrite, MovableTokioFramed, NetworkClient, connect_begin, connect_finalize,
+    mark_as_upgraded, single_sequence_step_read,
+};
+use tokio::{
+    sync::mpsc,
+    time::{Duration, sleep, timeout},
+};
+use tokio_rustls::rustls;
+
+use super::{
+    Line, SIGN_IN_TIMEOUT, Said, ScreenError, SignIn,
+    keys::{character, scancode},
+    picture::{Area, Cursor, View},
+    strange,
+};
+
+/// What Windows can show, within what is useful.
+const WIDTHS: std::ops::RangeInclusive<u16> = 640..=3840;
+const HEIGHTS: std::ops::RangeInclusive<u16> = 480..=2160;
+/// What one step of a wheel is worth.
+const STEP: i16 = 120;
+/// Some programs lose letters that arrive faster than anyone can type.
+const LETTERS_AT_ONCE: usize = 20;
+const PAUSE: Duration = Duration::from_millis(15);
+
+type Result<T> = std::result::Result<T, ScreenError>;
+type Framed<S> = MovableTokioFramed<S>;
+
+/// Signing in never has to ask anything else on the network. It would only do
+/// so for a company's server, and that shouldn't be reached through here.
+struct NoNetwork;
+
+impl NetworkClient for NoNetwork {
+    async fn send(&mut self, _request: &NetworkRequest) -> ConnectorResult<Vec<u8>> {
+        Err(ConnectorError::new(
+            "sign in",
+            ConnectorErrorKind::AccessDenied,
+        ))
+    }
+}
+
+struct Handler;
+impl GraphicsPipelineHandler for Handler {}
+
+fn refused(error: ConnectorError) -> ScreenError {
+    tracing::debug!(%error, "RDP sign-in failed");
+    match error.kind() {
+        ConnectorErrorKind::Credssp(_) | ConnectorErrorKind::AccessDenied => ScreenError::Refused,
+        _ => strange(error.to_string()),
+    }
+}
+
+impl From<SessionError> for ScreenError {
+    fn from(error: SessionError) -> Self {
+        strange(error.to_string())
+    }
+}
+
+#[expect(deprecated, reason = "every field has to be named, also the old one")]
+fn config(sign_in: SignIn) -> Result<Config> {
+    let (domain, username) = match sign_in.username.split_once('\\') {
+        Some((domain, name)) => (Some(domain.to_owned()), name.to_owned()),
+        None => (None, sign_in.username),
+    };
+    let codecs = client_codecs_capabilities(&[]).map_err(strange)?;
+    Ok(Config {
+        credentials: Credentials::UsernamePassword {
+            username,
+            password: sign_in.password,
+        },
+        domain,
+        enable_tls: true,
+        enable_credssp: true,
+        // The kind from before TLS, which was never safe.
+        enable_standard_rdp_security: false,
+        keyboard_type: KeyboardType::IBM_ENHANCED,
+        keyboard_subtype: 0,
+        keyboard_layout: 0,
+        keyboard_functional_keys_count: 12,
+        connection_type: ConnectionType::Lan,
+        ime_file_name: String::new(),
+        dig_product_id: String::new(),
+        desktop_size: DesktopSize {
+            // It has to be even.
+            width: sign_in.width.clamp(*WIDTHS.start(), *WIDTHS.end()) & !1,
+            height: sign_in.height.clamp(*HEIGHTS.start(), *HEIGHTS.end()) & !1,
+        },
+        monitor_layout: None,
+        bitmap: Some(BitmapConfig {
+            lossy_compression: true,
+            color_depth: 32,
+            codecs,
+            drawing_orders: false,
+        }),
+        client_build: 0,
+        client_name: "Porchside".into(),
+        client_dir: String::new(),
+        platform: MajorPlatformType::UNIX,
+        enable_server_pointer: true,
+        pointer_software_rendering: false,
+        request_data: None,
+        autologon: true,
+        enable_audio_playback: false,
+        enable_audio_capture: false,
+        redirect_multiple_audio_devices: false,
+        audio_playback_mode: None,
+        compression_type: Some(CompressionType::Rdp61),
+        multitransport_flags: None,
+        support_dyn_vc_gfx_protocol: true,
+        rdp_version: RdpVersion::V5_PLUS,
+        performance_flags: PerformanceFlags::default() | PerformanceFlags::ENABLE_FONT_SMOOTHING,
+        desktop_scale_factor: 0,
+        desktop_physical_size: None,
+        desktop_orientation: None,
+        device_scale_factor: None,
+        monitor_extended_layout: None,
+        relative_mouse_input: false,
+        hardware_id: None,
+        license_cache: None,
+        timezone_info: TimezoneInfo::default(),
+        dynamic_time_zone: None,
+        alternate_shell: String::new(),
+        work_dir: String::new(),
+        remote_application_mode: false,
+        rail_support_level: RailSupportLevel::empty(),
+    })
+}
+
+pub async fn run(
+    line: impl Line,
+    sign_in: SignIn,
+    view: &View,
+    said: mpsc::Receiver<Said>,
+) -> Result<()> {
+    let config = config(sign_in)?;
+    let (result, mut framed) = timeout(SIGN_IN_TIMEOUT, start(line, config))
+        .await
+        .map_err(|_| ScreenError::Timeout)??;
+
+    let DesktopSize { width, height } = result.desktop_size;
+    let stage = ActiveStageBuilder {
+        static_channels: result.static_channels,
+        user_channel_id: result.user_channel_id,
+        io_channel_id: result.io_channel_id,
+        message_channel_id: result.message_channel_id,
+        share_id: result.share_id,
+        compression_type: result.compression_type,
+        enable_server_pointer: result.enable_server_pointer,
+        pointer_software_rendering: result.pointer_software_rendering,
+    }
+    .build();
+    let mut screen = Screen {
+        stage,
+        image: DecodedImage::new(PixelFormat::RgbA32, width, height),
+        view,
+        size: (0, 0),
+        input: Database::new(),
+        buttons: 0,
+    };
+    screen.check_size()?;
+    let restart = result.activation_factory;
+    screen.follow(&mut framed, said, || restart.create()).await
+}
+
+async fn start<S: Line>(
+    line: S,
+    config: Config,
+) -> Result<(ConnectionResult, Framed<tokio_rustls::client::TlsStream<S>>)> {
+    static TLS: Once = Once::new();
+    // It fails if something else has chosen one already, which is just as good.
+    TLS.call_once(|| {
+        let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
+    });
+
+    let nowhere = SocketAddr::from((Ipv4Addr::LOCALHOST, 0));
+    let graphics = GraphicsPipelineClient::new(Box::new(Handler), None);
+    let mut connector = ClientConnector::new(config, nowhere)
+        .with_static_channel(DrdynvcClient::new().with_dynamic_channel(graphics));
+    let mut framed = Framed::new(line);
+    let upgrade = connect_begin(&mut framed, &mut connector)
+        .await
+        .map_err(refused)?;
+    let ClientConnectorState::EnhancedSecurityUpgrade { selected_protocol } = &connector.state
+    else {
+        return Err(strange("how it keeps this private"));
+    };
+    if selected_protocol.is_standard_rdp_security() {
+        return Err(ScreenError::Unsupported(
+            "This device only offers an old kind of remote desktop that isn't safe.",
+        ));
+    }
+    // Devices make their certificates up themselves, so there is nothing to
+    // compare one with. That it is the right device is known from its SSH key,
+    // and this connection stays inside of that one.
+    let (line, certificate) =
+        ironrdp_tls::upgrade(framed.into_inner_no_leftover(), "localhost").await?;
+    let key = ironrdp_tls::extract_tls_server_public_key(&certificate)
+        .ok_or_else(|| strange("its certificate"))?
+        .to_owned();
+    let upgraded = mark_as_upgraded(upgrade, &mut connector);
+    let mut framed = Framed::new(line);
+    let result = connect_finalize(
+        upgraded,
+        connector,
+        &mut framed,
+        &mut NoNetwork,
+        "localhost".to_owned().into(),
+        key,
+        None,
+    )
+    .await
+    .and_then(ironrdp::connector::ConnectionOutcome::into_connected)
+    .map_err(refused)?;
+    Ok((result, framed))
+}
+
+struct Screen<'a> {
+    stage: ActiveStage,
+    image: DecodedImage,
+    view: &'a View,
+    size: (u16, u16),
+    /// Which keys and buttons the device believes to be held.
+    input: Database,
+    buttons: u8,
+}
+
+impl Screen<'_> {
+    async fn follow<S: Line>(
+        &mut self,
+        framed: &mut Framed<S>,
+        mut said: mpsc::Receiver<Said>,
+        restart: impl Fn() -> ConnectionActivationSequence,
+    ) -> Result<()> {
+        loop {
+            // Reading can be interrupted at any time without losing anything.
+            let outputs = tokio::select! {
+                read = framed.read_pdu() => {
+                    let (action, data) = read?;
+                    let at = framed.last_read_at();
+                    self.stage.process(&mut self.image, action, &data, at)?
+                }
+                said = said.recv() => {
+                    let Some(said) = said else {
+                        return Ok(());
+                    };
+                    self.pass_on(framed, said).await?;
+                    continue;
+                }
+            };
+            self.check_size()?;
+            for output in outputs {
+                match output {
+                    ActiveStageOutput::ResponseFrame(frame) => framed.write_all(&frame).await?,
+                    ActiveStageOutput::GraphicsUpdate(part) => self.draw(&part)?,
+                    ActiveStageOutput::PointerHidden => self.view.point(Cursor::default()),
+                    ActiveStageOutput::PointerBitmap(pointer) => self.view.point(Cursor {
+                        x: pointer.hotspot_x.into(),
+                        y: pointer.hotspot_y.into(),
+                        width: pointer.width.into(),
+                        height: pointer.height.into(),
+                        pixels: pointer.bitmap_data.clone(),
+                    }),
+                    // Windows does this when the size changes or someone signs in.
+                    ActiveStageOutput::DeactivateAll => {
+                        self.start_again(framed, restart()).await?;
+                    }
+                    ActiveStageOutput::Terminate(reason) => {
+                        use ironrdp::session::GracefulDisconnectReason::Other;
+                        return Err(match reason {
+                            Other(reason) => ScreenError::ClosedBecause(reason),
+                            _ => ScreenError::Closed,
+                        });
+                    }
+                    _ => {}
+                }
+            }
+        }
+    }
+
+    async fn start_again<S: Line>(
+        &mut self,
+        framed: &mut Framed<S>,
+        mut steps: ConnectionActivationSequence,
+    ) -> Result<()> {
+        let mut answer = WriteBuf::new();
+        let work = async {
+            loop {
+                answer.clear();
+                let step = single_sequence_step_read(framed, &mut steps, &mut answer);
+                if step.await.map_err(refused)?.size().is_some() {
+                    framed.write_all(answer.filled()).await?;
+                }
+                if let Some(size) = finish(&steps, &mut self.stage) {
+                    return size;
+                }
+            }
+        };
+        let DesktopSize { width, height } = timeout(SIGN_IN_TIMEOUT, work)
+            .await
+            .map_err(|_| ScreenError::Timeout)??;
+        self.image = DecodedImage::new(PixelFormat::RgbA32, width, height);
+        self.check_size()
+    }
+
+    fn check_size(&mut self) -> Result<()> {
+        let size = (self.image.width(), self.image.height());
+        if size != self.size {
+            self.size = size;
+            if !self.view.resize(size.0.into(), size.1.into()) {
+                return Err(strange("its size"));
+            }
+        }
+        Ok(())
+    }
+
+    fn draw(&self, part: &InclusiveRectangle) -> Result<()> {
+        let right = part.right.min(self.size.0.saturating_sub(1));
+        let bottom = part.bottom.min(self.size.1.saturating_sub(1));
+        if part.left > right || part.top > bottom {
+            return Ok(());
+        }
+        let area = Area {
+            x: part.left.into(),
+            y: part.top.into(),
+            width: usize::from(right - part.left) + 1,
+            height: usize::from(bottom - part.top) + 1,
+        };
+        let stride = self.image.stride();
+        let start = area.y * stride + area.x * self.image.bytes_per_pixel();
+        let pixels = self.image.data().get(start..).unwrap_or_default();
+        if self.view.draw(area, pixels, stride) {
+            Ok(())
+        } else {
+            Err(strange("a picture outside of the screen"))
+        }
+    }
+
+    async fn pass_on<S: Line>(&mut self, framed: &mut Framed<S>, said: Said) -> Result<()> {
+        let mut groups = self.operations(said).into_iter().peekable();
+        while let Some(operations) = groups.next() {
+            let events = self.input.apply(operations);
+            for output in self.stage.process_fastpath_input(&mut self.image, &events)? {
+                if let ActiveStageOutput::ResponseFrame(frame) = output {
+                    framed.write_all(&frame).await?;
+                }
+            }
+            if groups.peek().is_some() {
+                sleep(PAUSE).await;
+            }
+        }
+        Ok(())
+    }
+
+    /// In groups, with a short pause between them.
+    fn operations(&mut self, said: Said) -> Vec<Vec<Operation>> {
+        let one = match said {
+            Said::Pointer { x, y, buttons } => {
+                let (x, y) = self.view.locate(x, y);
+                let mut operations = vec![Operation::MouseMove(MousePosition { x, y })];
+                for (bit, button) in [
+                    (1, MouseButton::Left),
+                    (2, MouseButton::Middle),
+                    (4, MouseButton::Right),
+                ] {
+                    if (buttons ^ self.buttons) & bit != 0 {
+                        operations.push(if buttons & bit != 0 {
+                            Operation::MouseButtonPressed(button)
+                        } else {
+                            Operation::MouseButtonReleased(button)
+                        });
+                    }
+                }
+                self.buttons = buttons;
+                operations
+            }
+            Said::Wheel { x, y } => [(y.saturating_neg(), true), (x, false)]
+                .into_iter()
+                .filter(|(steps, _)| *steps != 0)
+                .flat_map(|(steps, is_vertical)| {
+                    // More than two steps don't fit into one message.
+                    let step = Operation::WheelRotations(WheelRotations {
+                        is_vertical,
+                        rotation_units: STEP * steps.signum(),
+                    });
+                    vec![step; steps.unsigned_abs().min(10).into()]
+                })
+                .collect(),
+            Said::Key { code, key, down } => self.key(&code, &key, down),
+            Said::Text { text } => {
+                let letters: Vec<Operation> = text
+                    .chars()
+                    .flat_map(|letter| match letter {
+                        '\r' => Vec::new(),
+                        '\n' => press("Enter"),
+                        '\t' => press("Tab"),
+                        letter => vec![
+                            Operation::UnicodeKeyPressed(letter),
+                            Operation::UnicodeKeyReleased(letter),
+                        ],
+                    })
+                    .collect();
+                return letters
+                    .chunks(LETTERS_AT_ONCE)
+                    .map(<[Operation]>::to_vec)
+                    .collect();
+            }
+            Said::Copied { .. } | Said::Drawn => Vec::new(),
+        };
+        vec![one]
+    }
+
+    /// Letters are sent as what they are, because the keyboard that the device
+    /// knows may have them in other places. Shortcuts need the place itself.
+    fn key(&self, code: &str, key: &str, down: bool) -> Vec<Operation> {
+        let held = |code| scancode(code).is_some_and(|key| self.input.is_key_pressed(key));
+        let shortcut = ["ControlLeft", "ControlRight", "AltLeft", "MetaLeft", "MetaRight"]
+            .into_iter()
+            .any(held);
+        let place = scancode(code);
+        let letter = character(key).filter(|letter| *letter != ' ');
+        if !down {
+            // It may have begun as either of the two.
+            let letter = letter.map(Operation::UnicodeKeyReleased);
+            let place = place.map(Operation::KeyReleased);
+            return letter.into_iter().chain(place).collect();
+        }
+        match (letter, place) {
+            (Some(letter), _) if !shortcut => vec![Operation::UnicodeKeyPressed(letter)],
+            (_, Some(place)) => vec![Operation::KeyPressed(place)],
+            (Some(letter), None) => vec![Operation::UnicodeKeyPressed(letter)],
+            (None, None) => Vec::new(),
+        }
+    }
+}
+
+fn press(code: &str) -> Vec<Operation> {
+    let key = scancode(code).into_iter();
+    key.flat_map(|key| [Operation::KeyPressed(key), Operation::KeyReleased(key)])
+        .collect()
+}
+
+/// Tells the session how it goes on, once all steps are done.
+fn finish(
+    steps: &ConnectionActivationSequence,
+    stage: &mut ActiveStage,
+) -> Option<Result<DesktopSize>> {
+    let ConnectionActivationState::Finalized {
+        desktop_size,
+        share_id,
+        enable_server_pointer,
+        pointer_software_rendering,
+        static_channel_chunk_size,
+        ..
+    } = steps.connection_activation_state()
+    else {
+        return None;
+    };
+    let works = stage.reactivate(
+        steps.io_channel_id(),
+        steps.user_channel_id(),
+        share_id,
+        enable_server_pointer,
+        pointer_software_rendering,
+        static_channel_chunk_size,
+    );
+    Some(if works {
+        Ok(desktop_size)
+    } else {
+        Err(strange("how it starts again"))
+    })
+}

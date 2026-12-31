@@ -100,6 +100,8 @@ pub enum Files {
 pub struct Access {
     pub files: Files,
     pub terminal: bool,
+    #[serde(default)]
+    pub screen: bool,
     /// Limits files to one folder. Empty means every folder.
     #[serde(default)]
     pub folder: String,
@@ -110,6 +112,7 @@ impl Access {
         Self {
             files: Files::Write,
             terminal: true,
+            screen: true,
             folder: String::new(),
         }
     }
@@ -122,7 +125,8 @@ impl Access {
                 _ => Files::None,
             },
             terminal: row.get(first + 1)?,
-            folder: row.get(first + 2)?,
+            screen: row.get(first + 2)?,
+            folder: row.get(first + 3)?,
         })
     }
 }
@@ -141,7 +145,7 @@ pub fn find(app: &App, user: &User, id: i64) -> ApiResult<(Device, Access)> {
             }
             db.query_row(
                 &format!(
-                    "SELECT {COLUMNS}, files, terminal, folder FROM devices
+                    "SELECT {COLUMNS}, files, terminal, screen, folder FROM devices
                      JOIN device_access ON device_id = devices.id AND user_id = ?2
                      WHERE devices.id = ?1"
                 ),
@@ -186,7 +190,7 @@ fn visible(app: &App, user: &User) -> ApiResult<Vec<(Device, Access)>> {
                 .collect();
         }
         db.prepare(&format!(
-            "SELECT {COLUMNS}, files, terminal, folder FROM devices
+            "SELECT {COLUMNS}, files, terminal, screen, folder FROM devices
              JOIN device_access ON device_id = devices.id AND user_id = ?1
              ORDER BY grp, devices.name"
         ))?
@@ -489,7 +493,7 @@ pub async fn list_access(
     user.require_admin()?;
     let people = app.db.with(|db| {
         db.prepare(
-            "SELECT user_id, files, terminal, folder FROM device_access WHERE device_id = ?1",
+            "SELECT user_id, files, terminal, screen, folder FROM device_access WHERE device_id = ?1",
         )?
         .query_map([id], |row| {
             Ok(json!({ "user_id": row.get::<_, i64>(0)?, "access": Access::from_row(row, 1)? }))
@@ -512,18 +516,26 @@ pub async fn set_access(
         return Err(ApiError::bad("Choose a full folder path, starting with /."));
     }
     app.db.with(|db| {
-        if access.files == Files::None && !access.terminal {
+        if access.files == Files::None && !access.terminal && !access.screen {
             return db.execute(
                 "DELETE FROM device_access WHERE device_id = ?1 AND user_id = ?2",
                 [id, person],
             );
         }
         db.execute(
-            "INSERT INTO device_access (device_id, user_id, files, terminal, folder)
-             SELECT ?1, id, ?3, ?4, ?5 FROM users WHERE id = ?2
+            "INSERT INTO device_access (device_id, user_id, files, terminal, screen, folder)
+             SELECT ?1, id, ?3, ?4, ?5, ?6 FROM users WHERE id = ?2
              ON CONFLICT (device_id, user_id) DO UPDATE
-             SET files = excluded.files, terminal = excluded.terminal, folder = excluded.folder",
-            (id, person, access.files as i64, access.terminal, folder),
+             SET files = excluded.files, terminal = excluded.terminal,
+                 screen = excluded.screen, folder = excluded.folder",
+            (
+                id,
+                person,
+                access.files as i64,
+                access.terminal,
+                access.screen,
+                folder,
+            ),
         )
     })?;
     app.db.log(user.id, "change access", &device.name)?;

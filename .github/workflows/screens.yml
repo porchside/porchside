@@ -1,0 +1,144 @@
+# Looks at the real screens of a Mac, Windows and Linux, and types on them.
+name: Real screens
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths: ["server/**", Cargo.lock, .github/workflows/screens.yml]
+  push:
+    branches: [main, screens]
+    paths: ["server/**", Cargo.lock, .github/workflows/screens.yml]
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install stable --profile minimal -c clippy,rustfmt && rustup default stable
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          cache-on-failure: true
+      - run: |
+          cargo fmt --all
+          cargo metadata --format-version 1 > /dev/null
+          git add -AN && git diff > tidy.patch
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: tidy
+          path: tidy.patch
+      - run: cargo clippy --all-targets -- -D warnings
+      - run: cargo test --lib --test accounts --test hostile
+
+  screens:
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: Mac, os: macos-26, port: 5900 }
+          - { name: Windows, os: windows-latest, port: 3389 }
+          - { name: "Linux, RDP", os: ubuntu-latest, port: 3389 }
+          - { name: "Linux, VNC", os: ubuntu-latest, port: 5900 }
+    env:
+      PORCHSIDE_TEST_USER: porchtest
+      PORCHSIDE_SCREEN_PORT: ${{ matrix.port }}
+      PORCHSIDE_PICTURES: ${{ github.workspace }}/pictures
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install stable --profile minimal && rustup default stable
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          cache-on-failure: true
+      - run: cargo test --test screens --no-run
+      - name: Make up a password for the test account
+        run: |
+          password="Aa1-$(openssl rand -hex 12)"
+          echo "::add-mask::$password"
+          echo "PORCHSIDE_TEST_PASSWORD=$password" >> "$GITHUB_ENV"
+      - name: Turn on SSH and add the account (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          sudo useradd -m -s /bin/bash "$PORCHSIDE_TEST_USER"
+          echo "$PORCHSIDE_TEST_USER:$PORCHSIDE_TEST_PASSWORD" | sudo chpasswd
+          echo "PasswordAuthentication yes" | sudo tee /etc/ssh/sshd_config.d/00-test.conf
+          sudo systemctl restart ssh
+          sudo apt-get update -q
+          sudo apt-get install -qy --no-install-recommends xterm openbox
+      - name: Share a screen with RDP (Linux)
+        if: runner.os == 'Linux' && matrix.port == 3389
+        run: |
+          sudo apt-get install -qy --no-install-recommends xrdp xorgxrdp dbus-x11
+          printf 'openbox &\nexec xterm -maximized -fa Monospace -fs 14\n' |
+            sudo -u "$PORCHSIDE_TEST_USER" tee "/home/$PORCHSIDE_TEST_USER/.xsession"
+          sudo systemctl restart xrdp
+          # It has its own way to ask for a password, inside of the picture.
+          echo "PORCHSIDE_ASKS_LATER=yes" >> "$GITHUB_ENV"
+      - name: Share a screen with VNC (Linux)
+        if: runner.os == 'Linux' && matrix.port == 5900
+        run: |
+          sudo apt-get install -qy --no-install-recommends tigervnc-standalone-server tigervnc-tools
+          password=$(openssl rand -hex 4)
+          echo "::add-mask::$password"
+          echo "PORCHSIDE_SCREEN_PASSWORD=$password" >> "$GITHUB_ENV"
+          home="/home/$PORCHSIDE_TEST_USER"
+          echo "$password" | vncpasswd -f | sudo -u "$PORCHSIDE_TEST_USER" tee "$home/secret" > /dev/null
+          sudo -u "$PORCHSIDE_TEST_USER" bash -c "cd $home && chmod 600 secret &&
+            (setsid Xtigervnc :0 -localhost -rfbport 5900 -geometry 1280x800 -SecurityTypes VncAuth -PasswordFile secret > vnc.log 2>&1 &) &&
+            sleep 3 && export DISPLAY=:0 HOME=$home &&
+            (setsid openbox > /dev/null 2>&1 &) &&
+            (setsid xterm -maximized -fa Monospace -fs 14 > /dev/null 2>&1 &)"
+      - name: Turn on SSH and the screen (macOS)
+        if: runner.os == 'macOS'
+        run: |
+          # The account that is signed in, so that there is something to see.
+          echo "PORCHSIDE_TEST_USER=$USER" >> "$GITHUB_ENV"
+          sudo dscl . -passwd "/Users/$USER" "$PORCHSIDE_TEST_PASSWORD"
+          sudo dseditgroup -o edit -a "$USER" -t user com.apple.access_ssh || true
+          sudo launchctl enable system/com.openssh.sshd
+          sudo launchctl bootstrap system /System/Library/LaunchDaemons/ssh.plist || true
+          sudo defaults write /var/db/launchd.db/com.apple.launchd/overrides.plist com.apple.screensharing -dict Disabled -bool false || true
+          sudo launchctl enable system/com.apple.screensharing
+          sudo launchctl bootstrap system /System/Library/LaunchDaemons/com.apple.screensharing.plist || true
+          open -a Terminal
+          sleep 5
+          nc -z 127.0.0.1 5900 && echo "Screen sharing is on"
+      - name: Turn on SSH and the screen (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          if (-not (Get-Service sshd -ErrorAction SilentlyContinue)) {
+            Add-WindowsCapability -Online -Name OpenSSH.Server~~~~0.0.1.0 | Out-Null
+          }
+          Start-Service sshd
+          $password = ConvertTo-SecureString $env:PORCHSIDE_TEST_PASSWORD -AsPlainText -Force
+          New-LocalUser $env:PORCHSIDE_TEST_USER -Password $password | Out-Null
+          Add-LocalGroupMember -SID S-1-5-32-545 -Member $env:PORCHSIDE_TEST_USER
+          Add-LocalGroupMember -SID S-1-5-32-555 -Member $env:PORCHSIDE_TEST_USER
+          if (Get-LocalGroup "OpenSSH Users" -ErrorAction SilentlyContinue) {
+            Add-LocalGroupMember -Group "OpenSSH Users" -Member $env:PORCHSIDE_TEST_USER
+          }
+          Set-ItemProperty "HKLM:\System\CurrentControlSet\Control\Terminal Server" fDenyTSConnections 0
+          Start-Service TermService
+          Start-Sleep 5
+          Get-NetTCPConnection -LocalPort 3389 -State Listen | Format-Table
+      - run: cargo test --test screens -- --ignored --nocapture
+        env:
+          RUST_LOG: porchside=debug
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !cancelled() }}
+        with:
+          name: screens ${{ matrix.name }}
+          path: pictures

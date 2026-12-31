@@ -14,7 +14,7 @@ use std::{
 
 use base64::{Engine, prelude::BASE64_STANDARD};
 use russh::{
-    Channel, ChannelMsg, MethodKind,
+    Channel, ChannelMsg, ChannelStream, MethodKind,
     client::{self, AuthResult, KeyboardInteractiveAuthResponse},
     keys::{HashAlg, PrivateKey, PrivateKeyWithHashAlg, PublicKeyOrCertificate},
 };
@@ -286,6 +286,15 @@ impl Session {
             .await?;
         channel.request_shell(false).await?;
         Ok(channel)
+    }
+
+    /// A connection to something that only the device itself can reach.
+    pub async fn tunnel(&self, port: u16) -> Result<ChannelStream<client::Msg>, SshError> {
+        let channel = self
+            .handle
+            .channel_open_direct_tcpip("127.0.0.1", port.into(), "127.0.0.1", 0)
+            .await?;
+        Ok(channel.into_stream())
     }
 
     pub async fn run(&self, command: &str) -> Result<Output, SshError> {

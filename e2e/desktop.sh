@@ -1,11 +1,10 @@
 #!/usr/bin/env bash
 # The desktop of a made-up computer, for the pictures in the README. Its screen
-# is shared with the password in ~/.screen.
+# is shared with the password in ~/.config/screen.
 set -euo pipefail
 cd
-chmod 600 .screen
+chmod 600 .config/screen
 export DISPLAY=:7 XDG_CURRENT_DESKTOP=XFCE LIBGL_ALWAYS_SOFTWARE=1
-# GitHub's machines set this for everyone, to a folder that only fits their own account.
 export XDG_CONFIG_HOME=$HOME/.config
 settings=.config/xfce4/xfconf/xfce-perchannel-xml
 mkdir -p "$settings"
@@ -52,8 +51,16 @@ cat > "$settings/xfwm4.xml" <<'XML'
 </channel>
 XML
 start() { setsid -f "$@" > /dev/null 2>&1 < /dev/null; }
-setsid -f Xtigervnc :7 -localhost -rfbport 5900 -geometry 1440x900 -depth 24 -SecurityTypes VncAuth -PasswordFile .screen > .screen.log 2>&1 < /dev/null
+setsid -f Xtigervnc :7 -localhost -rfbport 5900 -geometry 1440x900 -depth 24 -SecurityTypes VncAuth -PasswordFile .config/screen > /dev/null 2>&1 < /dev/null
 sleep 3
 feh --no-fehbg --bg-fill "$photo"
 start dbus-run-session -- bash -c 'xfwm4 & xfsettingsd & xfce4-panel --disable-wm-check & sleep 6; mousepad "Documents/Garden plan.txt" & thunar Photos/Summer & wait'
-sleep 12
+# The text is in front and in the middle, where the demo clicks before it writes.
+window() { # window <name> <x,y,width,height>
+  for _ in $(seq 40); do wmctrl -r "$1" -e "0,$2" && return; sleep 1; done
+}
+window "Summer" 60,50,680,470
+window "Garden plan" 620,330,740,440
+sleep 2
+wmctrl -a "Garden plan"
+sleep 3

@@ -19,7 +19,7 @@ if [ "$(uname)" = Darwin ]; then
 else
   tools() {
     sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg openssh-server sqlite3 htop xvfb xauth \
-      tigervnc-standalone-server tigervnc-tools dbus-x11 xfce4-panel xfwm4 xfce4-settings feh thunar tumbler mousepad \
+      tigervnc-standalone-server tigervnc-tools dbus-x11 xfce4-panel xfwm4 xfce4-settings feh thunar tumbler mousepad wmctrl \
       adwaita-icon-theme greybird-gtk-theme fonts-inter
   }
 fi
@@ -114,13 +114,15 @@ if [ "$(uname)" = Darwin ]; then
   bash e2e/mac-screen.sh
 else
   # shellcheck disable=SC2016
-  echo 'PS1="\[\e[32m\]\u@\h\[\e[0m\]:\[\e[34m\]\w\[\e[0m\]\$ "; alias ls="ls --color=auto"' | sudo tee /etc/profile.d/demo.sh > /dev/null
+  echo 'PS1="\[\e[32m\]\u@\h\[\e[0m\]:\[\e[34m\]\w\[\e[0m\]\$ "; alias ls="ls --color=auto"; unset HISTFILE' | sudo tee /etc/profile.d/demo.sh > /dev/null
+  # GitHub's machines set this for everyone, to a folder that only fits their own account.
+  sudo sed -i '/^XDG_CONFIG_HOME=/d' /etc/environment
   # A small desktop, with one of the photos on it.
-  echo "$SCREEN_PASSWORD" | vncpasswd -f | sudo tee "$maya/.screen" > /dev/null
-  sudo cp e2e/desktop.sh "$maya/.desktop.sh"
+  echo "$SCREEN_PASSWORD" | vncpasswd -f | sudo tee "$maya/.config/screen" > /dev/null
+  sudo cp e2e/desktop.sh "$maya/.config/desktop.sh"
 fi
 sudo chown -R maya "$maya"
-[ "$(uname)" = Darwin ] || sudo -u maya -H bash "$maya/.desktop.sh"
+[ "$(uname)" = Darwin ] || sudo -u maya -H bash "$maya/.config/desktop.sh"
 
 mkdir data
 start() {

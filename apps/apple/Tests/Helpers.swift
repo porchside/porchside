@@ -72,7 +72,7 @@ class AppTests: XCTestCase {
         #if os(tvOS)
         try choose(yes)
         #else
-        yes.tap()
+        try ready(yes).tap()
         #endif
     }
 
@@ -174,9 +174,37 @@ class AppTests: XCTestCase {
     #else
     // With fingers
 
+    /// Something that stands still and that nothing covers. Otherwise a tap
+    /// goes nowhere, without an error.
+    func ready(_ thing: XCUIElement, file: StaticString = #filePath, line: UInt = #line) throws -> XCUIElement {
+        try see(thing, file: file, line: line)
+        var before = CGRect.null
+        for _ in 0 ..< 20 {
+            let here = (try? thing.snapshot().frame) ?? .null
+            if !here.isNull, here == before, thing.isHittable { return thing }
+            before = here
+            Thread.sleep(forTimeInterval: 0.2)
+        }
+        // It may be further down, and a tap goes there by itself.
+        return thing
+    }
+
     /// Opens something on a page.
     func open(_ name: String, file: StaticString = #filePath, line: UInt = #line) throws {
-        tapUntilGone(try see(find(name), file: file, line: line))
+        tapUntilGone(try ready(find(name), file: file, line: line))
+    }
+
+    /// Closes a page that iOS shows over the app. If a tap comes too early,
+    /// that page hides its buttons instead, until someone touches it.
+    func leave(with button: XCUIElement, backTo thing: XCUIElement, file: StaticString = #filePath, line: UInt = #line) throws {
+        for _ in 0 ..< 6 {
+            if button.exists, button.isHittable { button.tap() } else { app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.6)).tap() }
+            for _ in 0 ..< 12 {
+                Thread.sleep(forTimeInterval: 0.3)
+                if thing.exists, thing.isHittable { return }
+            }
+        }
+        try giveUp("\(thing) doesn't come back", file, line)
     }
 
     /// While a page is still on its way in or out, nothing hears a tap.
@@ -193,11 +221,11 @@ class AppTests: XCTestCase {
     func go(to room: String) throws {
         // Below the page on an iPhone, and beside it on an iPad.
         let places = [app.tabBars.buttons[room], app.cells[room].firstMatch, app.buttons[room].firstMatch]
-        try see(places.first(where: \.exists) ?? places[0]).tap()
+        try ready(places.first(where: \.exists) ?? places[0]).tap()
     }
 
     func type(_ text: String, into name: String) throws {
-        let field = try see(find(name))
+        let field = try ready(find(name))
         field.tap()
         field.typeText(text)
     }
@@ -256,7 +284,7 @@ class AppTests: XCTestCase {
     }
 
     func openScreen() throws {
-        let name = try see(find("screen name"))
+        let name = try ready(find("screen name"))
         picture("screen, sign in")
         // It suggests the name that the server uses for SSH.
         name.tap()

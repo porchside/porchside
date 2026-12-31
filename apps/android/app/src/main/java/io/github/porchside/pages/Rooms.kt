@@ -65,6 +65,7 @@ import io.github.porchside.base.Room
 import io.github.porchside.base.Route
 import io.github.porchside.files.FilesPage
 import io.github.porchside.files.TransferPill
+import io.github.porchside.files.Viewer
 import io.github.porchside.films.MoviesPage
 import io.github.porchside.films.PlayerPage
 import io.github.porchside.films.ShowPage
@@ -120,6 +121,7 @@ fun Rooms(door: Door, home: Home) {
                 is Route.Files -> FilesPage(home, route.device, route.path)
                 is Route.Show -> ShowPage(home, route.title)
                 is Route.Settings -> PartPage(door, home, route.part)
+                is Route.File -> Viewer(home, route.name, route.address, route.kind)
                 is Route.Film -> Dark { PlayerPage(home, route.id) }
                 is Route.Screen -> Dark { ScreenPage(home, route.device) }
                 is Route.Terminal -> Dark { TerminalPage(home, route.device) }
@@ -194,7 +196,7 @@ private fun Notes(home: Home) {
 @Composable
 fun GridPage(
     title: String, onBack: (() -> Unit)? = null, least: Dp = 160.dp, onRefresh: (suspend () -> Unit)? = null,
-    actions: @Composable RowScope.() -> Unit = {}, content: LazyGridScope.() -> Unit,
+    actions: @Composable RowScope.() -> Unit = {}, isList: Boolean = false, content: LazyGridScope.() -> Unit,
 ) = Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.End))) {
     val gap = Space.gap
     Row(Modifier.fillMaxWidth().heightIn(min = 56.dp).padding(start = if (onBack == null) gap else 4.dp, end = 6.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -209,9 +211,9 @@ fun GridPage(
     val scope = rememberCoroutineScope()
     val grid: @Composable () -> Unit = {
         LazyVerticalGrid(
-            GridCells.Adaptive(least), Modifier.fillMaxSize().testTag("page"),
+            if (isList) GridCells.Fixed(1) else GridCells.Adaptive(least), Modifier.fillMaxSize().testTag("page"),
             contentPadding = PaddingValues(gap, 8.dp, gap, 90.dp),
-            verticalArrangement = Arrangement.spacedBy(gap), horizontalArrangement = Arrangement.spacedBy(gap), content = content,
+            verticalArrangement = Arrangement.spacedBy(if (isList) 2.dp else gap), horizontalArrangement = Arrangement.spacedBy(gap), content = content,
         )
     }
     if (onRefresh == null || isTv) {

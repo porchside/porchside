@@ -26,6 +26,6 @@ rm -rf "$out"
 # Reads the names from a build for this computer, because the ones for phones
 # don't keep them.
 cargo build --lib
-library=$(ls target/debug/libporchside_core.{so,dylib} 2> /dev/null | head -1)
+library=$(find target/debug -maxdepth 1 -name 'libporchside_core.so' -o -maxdepth 1 -name 'libporchside_core.dylib' | head -1)
 cargo run --quiet --features bindgen --bin uniffi-bindgen -- generate "$library" --language kotlin --no-format --out-dir "$out/kotlin"
 cargo ndk "${names[@]}" --platform 26 -o "$out/libraries" build --release --lib

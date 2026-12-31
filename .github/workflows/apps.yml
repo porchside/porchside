@@ -155,3 +155,47 @@ jobs:
           name: apple-logs
           path: ${{ runner.temp }}/*OS.log
           retention-days: 3
+
+  android:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    defaults:
+      run:
+        working-directory: apps/android
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install stable --profile minimal && rustup default stable
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: apps/core
+          cache-on-failure: true
+      - uses: taiki-e/install-action@fe39cc19c8f6b1bc171c48a13a5da942d7cdecbd # v2.91.13
+        with:
+          tool: cargo-ndk@4.1.2
+      - name: Build what the apps share
+        run: ./build-core.sh x86_64
+      - name: Make the wrapper
+        run: |
+          [ -f gradlew ] || gradle wrapper --gradle-version 9.9.4 --distribution-type bin --no-daemon
+          ls -la . gradle/wrapper && cat gradle/wrapper/gradle-wrapper.properties
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: wrapper
+          path: |
+            apps/android/gradlew
+            apps/android/gradlew.bat
+            apps/android/gradle/wrapper
+      - name: Build the app
+        run: |
+          export JAVA_HOME=$JAVA_HOME_21_X64
+          ./gradlew --no-daemon --console=plain --stacktrace assembleDebug > "$RUNNER_TEMP/build.log" 2>&1 || failed=1
+          grep -E '^(e|w): |error:|warning:|What went wrong|BUILD|^> [A-Z]' "$RUNNER_TEMP/build.log" | sed "s|file://$PWD/||" | sort -u | cut -c1-400 | head -150
+          [ -z "${failed:-}" ] || { tail -40 "$RUNNER_TEMP/build.log" | cut -c1-300; exit 1; }
+      - name: Check the app
+        run: |
+          export JAVA_HOME=$JAVA_HOME_21_X64
+          ./gradlew --no-daemon --console=plain lintDebug > "$RUNNER_TEMP/lint.log" 2>&1 && exit 0
+          cat app/build/reports/lint-results-debug.txt || tail -60 "$RUNNER_TEMP/lint.log"
+          exit 1

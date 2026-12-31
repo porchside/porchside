@@ -21,15 +21,22 @@ import androidx.compose.ui.semantics.testTagsAsResourceId
 import io.github.porchside.base.Door
 import io.github.porchside.core.Invitation
 import io.github.porchside.core.isExposed
+import io.github.porchside.files.Fetching
 import io.github.porchside.look.Look
 import io.github.porchside.look.PlainButton
 import io.github.porchside.look.colours
 import io.github.porchside.pages.Rooms
 import io.github.porchside.pages.Welcome
+import kotlin.concurrent.thread
 import kotlinx.coroutines.launch
 
 class PorchsideApp : Application() {
     val door by lazy { Door(this) }
+
+    override fun onCreate() {
+        super.onCreate()
+        thread { Fetching.tidy(this) }
+    }
 }
 
 class MainActivity : ComponentActivity() {

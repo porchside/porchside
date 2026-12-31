@@ -7,6 +7,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import io.github.porchside.core.Device
 import io.github.porchside.core.FileAccess
+import io.github.porchside.core.FileKind
 import io.github.porchside.core.Problem
 import io.github.porchside.core.Server
 import io.github.porchside.core.Shelf
@@ -33,17 +34,18 @@ sealed interface Route {
     data class Settings(val part: Part) : Route
 
     // These fill the whole screen.
+    data class File(val name: String, val address: String, val kind: FileKind) : Route
     data class Film(val id: Long) : Route
     data class Screen(val device: Device) : Route
     data class Terminal(val device: Device) : Route
 
-    val isWhole get() = this is Film || this is Screen || this is Terminal
+    val isWhole get() = this is File || this is Film || this is Screen || this is Terminal
 }
 
 class Note(val text: String, val bad: Boolean)
 
 /** Where someone is signed in, and what the pages have in common. */
-class Home(app: Application, val server: Server, user: User, private val door: Door) {
+class Home(val app: Application, val server: Server, user: User, private val door: Door) {
     val scope: CoroutineScope = MainScope()
     var user by mutableStateOf(user)
         private set

@@ -167,7 +167,7 @@ jobs:
         run: bash e2e/release-app.sh
 
       - name: What was typed on the other screen arrived there
-        if: ${{ !inputs.pictures && !endsWith(inputs.device, 'TV') }}
+        if: ${{ !inputs.pictures }}
         run: ls /tmp/typed-by-*
       - name: What Porchside said
         if: failure()

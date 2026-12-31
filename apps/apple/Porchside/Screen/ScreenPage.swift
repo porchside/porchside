@@ -216,6 +216,7 @@ struct ScreenPage: View {
                     line.type(text)
                     text = ""
                 }
+                .accessibilityIdentifier("typing")
             HStack {
                 Button("Enter") { line.press(Key(code: "Enter", key: "Enter")) }
                 Button("Backspace") { line.press(Key(code: "Backspace", key: "Backspace")) }

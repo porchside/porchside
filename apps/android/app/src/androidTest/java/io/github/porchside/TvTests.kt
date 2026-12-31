@@ -84,6 +84,10 @@ class TvTests : AppTests() {
         press(BACK)
         see(By.text("Back to the screen"))
         picture("screen, tools")
+        choose(tag("Type something"))
+        keys("touch /tmp/typed-by-an-android-tv")
+        done()
+        choose(By.text("Enter"))
         choose(By.text("Close the screen"))
         see(tag("use Screen"))
     }

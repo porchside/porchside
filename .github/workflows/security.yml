@@ -83,5 +83,14 @@ jobs:
     if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    permissions:
+      packages: read
+    env:
+      GRYPE_REGISTRY_AUTH_AUTHORITY: ghcr.io
+      GRYPE_REGISTRY_AUTH_USERNAME: ${{ github.actor }}
+      GRYPE_REGISTRY_AUTH_PASSWORD: ${{ github.token }}
     steps:
-      - run: docker run --rm anchore/grype:v0.124.0 registry:ghcr.io/porchside/porchside:latest --only-fixed --fail-on high
+      # It signs in, so that this also works while the image isn't public.
+      - run: >-
+          docker run --rm -e GRYPE_REGISTRY_AUTH_AUTHORITY -e GRYPE_REGISTRY_AUTH_USERNAME -e GRYPE_REGISTRY_AUTH_PASSWORD
+          anchore/grype:v0.124.0 registry:ghcr.io/porchside/porchside:latest --only-fixed --fail-on high

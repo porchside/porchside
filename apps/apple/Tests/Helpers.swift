@@ -84,8 +84,8 @@ class AppTests: XCTestCase {
         return thing
     }
 
-    func gone(_ thing: XCUIElement, file: StaticString = #filePath, line: UInt = #line) {
-        XCTAssertTrue(thing.waitForNonExistence(timeout: 20), "\(thing) is still there", file: file, line: line)
+    func gone(_ thing: XCUIElement, seconds: TimeInterval = 20, file: StaticString = #filePath, line: UInt = #line) {
+        XCTAssertTrue(thing.waitForNonExistence(timeout: seconds), "\(thing) is still there", file: file, line: line)
     }
 
     func until(_ what: String, seconds: TimeInterval = 40, file: StaticString = #filePath, line: UInt = #line, _ isTrue: () -> Bool) async throws {
@@ -142,6 +142,14 @@ class AppTests: XCTestCase {
     func choose(_ thing: XCUIElement, file: StaticString = #filePath, line: UInt = #line) {
         reach(thing, file: file, line: line)
         remote.press(.select)
+    }
+
+    /// The keyboard of a TV fills the whole screen until someone is done.
+    func type(_ text: String, into name: String, instead old: Int = 0, file: StaticString = #filePath, line: UInt = #line) {
+        choose(find(name), file: file, line: line)
+        see(app.keyboards.firstMatch)
+        app.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: old) + text + "\n")
+        gone(app.keyboards.firstMatch, file: file, line: line)
     }
 
     func go(to room: String) {

@@ -191,8 +191,9 @@ jobs:
         run: |
           export JAVA_HOME=$JAVA_HOME_21_X64
           ./gradlew --no-daemon --console=plain --stacktrace assembleDebug > "$RUNNER_TEMP/build.log" 2>&1 || failed=1
-          grep -E '^(e|w): |error:|warning:|What went wrong|BUILD|^> [A-Z]' "$RUNNER_TEMP/build.log" | sed "s|file://$PWD/||" | sort -u | cut -c1-400 | head -150
-          [ -z "${failed:-}" ] || { tail -40 "$RUNNER_TEMP/build.log" | cut -c1-300; exit 1; }
+          grep -E '^(e|w): ' "$RUNNER_TEMP/build.log" | sed "s|file://$PWD/||" | sort -u | cut -c1-400 | head -150 || true
+          grep -A 25 'What went wrong' "$RUNNER_TEMP/build.log" | grep -v '^	at ' | cut -c1-600 || true
+          [ -z "${failed:-}" ]
       - name: Check the app
         run: |
           export JAVA_HOME=$JAVA_HOME_21_X64

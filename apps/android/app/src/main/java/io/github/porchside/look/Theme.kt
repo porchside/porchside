@@ -1,5 +1,6 @@
 package io.github.porchside.look
 
+import android.content.Context
 import android.content.pm.PackageManager
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -12,10 +13,8 @@ import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Immutable
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
@@ -48,14 +47,20 @@ val night = Colours(
 )
 
 private val LocalColours = staticCompositionLocalOf { light }
-val LocalIsTv = staticCompositionLocalOf { false }
 
 val colours: Colours @Composable get() = LocalColours.current
-val isTv: Boolean @Composable get() = LocalIsTv.current
+
+/** Never changes while the app runs. */
+var isTv = false
+    private set
+
+fun lookAtDevice(context: Context) {
+    isTv = context.packageManager.hasSystemFeature(PackageManager.FEATURE_LEANBACK)
+}
 
 /** Distances that fit a phone in the hand or a TV across the room. */
 object Space {
-    val gap @Composable get() = if (isTv) 18.dp else 14.dp
+    val gap get() = if (isTv) 18.dp else 14.dp
     val inset = 14.dp
     val card = RoundedCornerShape(20.dp)
     val small = RoundedCornerShape(12.dp)
@@ -75,17 +80,13 @@ object Words {
 
 @Composable
 fun Look(appearance: String, content: @Composable () -> Unit) {
-    val context = LocalContext.current
-    val onTv = remember { context.packageManager.hasSystemFeature(PackageManager.FEATURE_LEANBACK) }
     // A bright wall is too much in a dark living room.
     val isDark = when (appearance) {
         "light" -> false
         "dark" -> true
-        else -> onTv || isSystemInDarkTheme()
+        else -> isTv || isSystemInDarkTheme()
     }
-    Colouring(if (isDark) night else light, isDark) {
-        CompositionLocalProvider(LocalIsTv provides onTv, content = content)
-    }
+    Colouring(if (isDark) night else light, isDark, content)
 }
 
 /** Films, terminals and screens are always dark. */

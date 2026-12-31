@@ -4,17 +4,37 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-(cd web && npm ci --no-audit --no-fund && npm run build) > web.log 2>&1 & web=$!
-(cd e2e && npm ci --no-audit --no-fund) > e2e.log 2>&1 & e2e=$!
+# The apps bring their own pages, and have a screen to look at as well.
+FOR_APPS=${FOR_APPS:-}
+
+work=()
+begin() { # begin <name> <command…>
+  local name=$1
+  shift
+  "$@" > "$name.log" 2>&1 &
+  work+=("$!:$name")
+}
+npm_ci() { (cd "$1" && npm ci --no-audit --no-fund); }
 if [ "$(uname)" = Darwin ]; then
-  HOMEBREW_NO_AUTO_UPDATE=1 brew install --quiet ffmpeg > ffmpeg.log 2>&1 & ffmpeg=$!
+  export HOMEBREW_NO_AUTO_UPDATE=1
+  begin tools brew install --quiet ffmpeg
 else
-  (sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg openssh-server) > ffmpeg.log 2>&1 & ffmpeg=$!
+  tools=(ffmpeg openssh-server)
+  [ -z "$FOR_APPS" ] || tools+=(tigervnc-standalone-server tigervnc-tools xterm openbox)
+  install() { sudo apt-get update && sudo apt-get install -y --no-install-recommends "${tools[@]}"; }
+  begin tools install
 fi
-wait $web || { tail -40 web.log; exit 1; }
+if [ -n "$FOR_APPS" ]; then
+  mkdir -p web/dist
+  echo '<!doctype html>' > web/dist/index.html
+else
+  begin e2e npm_ci e2e
+  (npm_ci web && cd web && npm run build) > web.log 2>&1 || { tail -40 web.log; exit 1; }
+fi
 cargo build
-wait $e2e || { tail -40 e2e.log; exit 1; }
-wait $ffmpeg || { tail -40 ffmpeg.log; exit 1; }
+for one in "${work[@]}"; do
+  wait "${one%%:*}" || { tail -40 "${one#*:}.log"; exit 1; }
+done
 
 if [ "$(uname)" = Darwin ]; then
   home=/Users/$TEST_USER
@@ -30,12 +50,22 @@ else
   echo "PasswordAuthentication yes" | sudo tee /etc/ssh/sshd_config.d/01-test.conf
   sudo systemctl restart ssh
 fi
+if [ -n "$FOR_APPS" ] && [ "$(uname)" = Darwin ]; then
+  bash e2e/mac-screen.sh
+elif [ -n "$FOR_APPS" ]; then
+  echo "$SCREEN_PASSWORD" | vncpasswd -f | sudo -u "$TEST_USER" tee "$home/.screen" > /dev/null
+  sudo -u "$TEST_USER" bash -c "cd $home && chmod 600 .screen && export HOME=$home DISPLAY=:7 &&
+    (setsid Xtigervnc :7 -localhost -rfbport 5900 -geometry 1280x800 -SecurityTypes VncAuth -PasswordFile .screen > /tmp/screen.log 2>&1 &) &&
+    sleep 3 && (setsid openbox > /dev/null 2>&1 &) && (setsid xterm -maximized -fa Monospace -fs 14 > /dev/null 2>&1 &)"
+fi
+
 mkdir videos data
 sh e2e/make-videos.sh "$PWD/videos"
 sudo mkdir -p "$home/Movies" "$home/Pictures" "$home/Notes"
 sudo cp -R videos/Movies/. "$home/Movies/"
+sudo cp -R videos/Shows "$home/"
 echo "Water the tomatoes" | sudo tee "$home/Notes/garden.txt" > /dev/null
-sudo chown -R "$TEST_USER" "$home/Movies" "$home/Pictures" "$home/Notes"
+sudo chown -R "$TEST_USER" "$home/Movies" "$home/Pictures" "$home/Notes" "$home/Shows"
 
 PORCHSIDE_DATA="$PWD/data" PORCHSIDE_LISTEN=127.0.0.1:8080 nohup target/debug/porchside > porchside.log 2>&1 &
 for _ in $(seq 60); do curl -fsS "$PORCHSIDE_ADDRESS/api/status" 2> /dev/null && break; sleep 1; done
@@ -49,4 +79,5 @@ for name in Attic Kitchen "Garden shed"; do
     '{$name, host: "127.0.0.1", port: 22, username: env.TEST_USER, password: env.DEVICE_PASSWORD, $fingerprint}')" | jq .id
 done
 ask libraries "$(jq -n --arg path "$home/Movies" '{device_id: 1, $path, name: "Films", kind: "movies"}')" | jq '{name, path}'
-curl -fsS -b cookies "$PORCHSIDE_ADDRESS/api/media" | jq -e 'map(.title) | length == 3'
+[ -z "$FOR_APPS" ] || ask libraries "$(jq -n --arg path "$home/Shows" '{device_id: 1, $path, name: "Shows", kind: "shows"}')" | jq '{name, path}'
+curl -fsS -b cookies "$PORCHSIDE_ADDRESS/api/media" | jq -e 'map(select(.episode == null)) | length == 3'

@@ -35,7 +35,6 @@ import java.io.File
 import java.io.IOException
 import java.io.OutputStream
 import java.util.UUID
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.ensureActive
@@ -120,8 +119,7 @@ class Fetching(val name: String, val total: Long) {
                     got += count
                 }
             }
-        } catch (error: IOException) {
-            if (error is CancellationException) throw error
+        } catch (_: IOException) {
             throw Problem.Unreachable("The connection was lost.")
         } finally {
             Porter.end()

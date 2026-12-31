@@ -14,7 +14,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import io.github.porchside.R
 import io.github.porchside.base.Home
-import io.github.porchside.core.Library
+import io.github.porchside.core.MediaLibrary
 import io.github.porchside.core.LibraryKind
 import io.github.porchside.core.Sharing
 import io.github.porchside.core.User
@@ -35,12 +35,12 @@ import io.github.porchside.look.colours
 /** The folders that movies come from. */
 @Composable
 fun Libraries(home: Home) {
-    var libraries by remember { mutableStateOf<List<Library>>(emptyList()) }
+    var libraries by remember { mutableStateOf<List<MediaLibrary>>(emptyList()) }
     var scanning by remember { mutableStateOf<Long?>(null) }
-    var sharing by remember { mutableStateOf<Library?>(null) }
+    var sharing by remember { mutableStateOf<MediaLibrary?>(null) }
     var isAdding by remember { mutableStateOf(false) }
     val load = suspend { libraries = home.server.libraries() }
-    val scan = { library: Library ->
+    val scan = { library: MediaLibrary ->
         scanning = library.id
         home.attempt {
             try {
@@ -108,7 +108,7 @@ private fun AddLibrary(home: Home, onAdded: suspend () -> Unit, onClose: () -> U
 }
 
 @Composable
-private fun ShareLibrary(home: Home, library: Library, onClose: () -> Unit) = Paper("Share ${library.name}", onClose) {
+private fun ShareLibrary(home: Home, library: MediaLibrary, onClose: () -> Unit) = Paper("Share ${library.name}", onClose) {
     var people by remember { mutableStateOf<List<User>>(emptyList()) }
     var everyone by remember { mutableStateOf(false) }
     var chosen by remember { mutableStateOf<Set<Long>>(emptySet()) }

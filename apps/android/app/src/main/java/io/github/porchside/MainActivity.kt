@@ -19,12 +19,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.testTagsAsResourceId
 import io.github.porchside.base.Door
+import io.github.porchside.base.rememberNearby
 import io.github.porchside.core.Invitation
 import io.github.porchside.core.isExposed
 import io.github.porchside.files.Fetching
 import io.github.porchside.look.Look
 import io.github.porchside.look.PlainButton
 import io.github.porchside.look.colours
+import io.github.porchside.look.lookAtDevice
 import io.github.porchside.pages.Rooms
 import io.github.porchside.pages.Welcome
 import kotlin.concurrent.thread
@@ -35,6 +37,7 @@ class PorchsideApp : Application() {
 
     override fun onCreate() {
         super.onCreate()
+        lookAtDevice(this)
         thread { Fetching.tidy(this) }
     }
 }
@@ -72,12 +75,16 @@ class MainActivity : ComponentActivity() {
 @Composable
 private fun Invited(door: Door, invitation: Invitation) {
     val scope = rememberCoroutineScope()
+    val nearby = rememberNearby()
     AlertDialog(
         { door.invitation = null },
         confirmButton = {
             PlainButton("Sign in") {
                 door.invitation = null
-                scope.launch { door.accept(invitation) }
+                scope.launch {
+                    nearby.ask(invitation.address)
+                    door.accept(invitation)
+                }
             }
         },
         dismissButton = { PlainButton("Cancel") { door.invitation = null } },

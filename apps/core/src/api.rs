@@ -171,7 +171,7 @@ pub enum LibraryKind {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, uniffi::Record)]
-pub struct Library {
+pub struct MediaLibrary {
     pub id: i64,
     pub device_id: i64,
     pub device: String,
@@ -772,7 +772,7 @@ impl Server {
 
     // Films
 
-    pub async fn libraries(&self) -> Result<Vec<Library>> {
+    pub async fn libraries(&self) -> Result<Vec<MediaLibrary>> {
         self.get("libraries").await
     }
 
@@ -782,7 +782,7 @@ impl Server {
         path: String,
         name: String,
         kind: LibraryKind,
-    ) -> Result<Library> {
+    ) -> Result<MediaLibrary> {
         let form = json!({ "device_id": device, "path": path, "name": name, "kind": kind });
         self.ask("POST", "libraries", Some(form)).await
     }

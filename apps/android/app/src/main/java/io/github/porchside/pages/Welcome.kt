@@ -36,6 +36,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.porchside.base.Connection
 import io.github.porchside.base.Door
+import io.github.porchside.base.rememberNearby
 import io.github.porchside.base.words
 import io.github.porchside.core.Code
 import io.github.porchside.core.Found
@@ -112,6 +113,7 @@ private fun FindServer(door: Door, onFound: (Found) -> Unit) {
     var problem by remember { mutableStateOf("") }
     var isLooking by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
+    val nearby = rememberNearby()
     val find = {
         if (!isLooking && address.isNotEmpty()) {
             isLooking = true
@@ -119,7 +121,7 @@ private fun FindServer(door: Door, onFound: (Found) -> Unit) {
             door.reason = ""
             scope.launch {
                 try {
-                    onFound(findServer(address, Connection))
+                    onFound(nearby.reach(address) { findServer(address, Connection) })
                 } catch (error: Exception) {
                     if (error is CancellationException) throw error
                     problem = error.words

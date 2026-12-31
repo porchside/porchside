@@ -4,9 +4,9 @@ import SwiftUI
 /// The folders that movies come from.
 struct Libraries: View {
     @Environment(Home.self) private var home
-    @State private var libraries: [Library] = []
+    @State private var libraries: [MediaLibrary] = []
     @State private var scanning: Int64?
-    @State private var sharing: Library?
+    @State private var sharing: MediaLibrary?
     @State private var isAdding = false
 
     var body: some View {
@@ -23,7 +23,7 @@ struct Libraries: View {
         .sheet(item: $sharing) { ShareLibrary(library: $0) }
     }
 
-    private func card(_ library: Library) -> some View {
+    private func card(_ library: MediaLibrary) -> some View {
         VStack(alignment: .leading, spacing: Space.gap) {
             VStack(alignment: .leading, spacing: 2) {
                 Text(library.name).font(.cardTitle)
@@ -55,7 +55,7 @@ struct Libraries: View {
 
     private func load() async throws { libraries = try await home.server.libraries() }
 
-    private func scan(_ library: Library) {
+    private func scan(_ library: MediaLibrary) {
         scanning = library.id
         Task {
             await home.attempt {
@@ -69,7 +69,7 @@ struct Libraries: View {
     }
 }
 
-extension Library: @retroactive Identifiable {}
+extension MediaLibrary: @retroactive Identifiable {}
 
 private struct AddLibrary: View {
     let onAdded: () async throws -> Void
@@ -126,7 +126,7 @@ private struct AddLibrary: View {
 }
 
 private struct ShareLibrary: View {
-    let library: Library
+    let library: MediaLibrary
     @Environment(Home.self) private var home
     @Environment(\.dismiss) private var dismiss
     @State private var people: [User] = []

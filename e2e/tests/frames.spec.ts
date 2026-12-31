@@ -14,6 +14,7 @@ async function put(page: Page, name: string, content: string) {
     #all { display: flex; align-items: center; width: max-content }
     img { display: block; box-sizing: border-box; object-fit: cover; object-position: top }
     .phone { width: 370px; height: 804px; border-radius: 46px; border: 9px solid #1c2623 }
+    .phone[alt="Android phone"] { border-radius: 34px }
     .tablet { width: 1600px; border-radius: 52px; border: 26px solid #1c2623 }
     .tv { width: 1600px; border-radius: 12px; border: 12px solid #1c2623 }
     .foot { width: 420px; height: 12px; margin: 34px auto 0; border-radius: 6px; background: #1c2623 }
@@ -26,7 +27,7 @@ async function put(page: Page, name: string, content: string) {
 test("the apps get their frames", async ({ browser }) => {
   const page = await (await browser.newContext({ viewport: { width: 1700, height: 1400 }, deviceScaleFactor: 1 })).newPage();
   const phones = [["iPhone", "devices"], ["Android phone", "movies"], ["iPhone", "files"], ["Android phone", "terminal"]];
-  await put(page, "apps-phones", phones.map(([device, name]) => `<img class="phone" src="${shot(device, name)}" style="margin-left:${device === phones[0][0] && name === phones[0][1] ? 0 : 36}px">`).join(""));
+  await put(page, "apps-phones", phones.map(([device, name]) => `<img class="phone" alt="${device}" src="${shot(device, name)}" style="margin-left:${device === phones[0][0] && name === phones[0][1] ? 0 : 36}px">`).join(""));
   await put(page, "apps-tablet", `<img class="tablet" src="${shot("iPad", "screen")}">`);
   for (const [device, name] of [["Apple TV", "movies"], ["Android TV", "devices"]]) {
     await put(page, `apps-${device.toLowerCase().replace(" ", "-")}`, `<div><img class="tv" src="${shot(device, name)}"><div class="foot"></div></div>`);

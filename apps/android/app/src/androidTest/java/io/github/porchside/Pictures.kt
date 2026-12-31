@@ -25,6 +25,8 @@ class Pictures : AppTests() {
     @Before
     fun tidy() {
         shell("settings put global sysui_demo_allowed 1")
+        // It takes the phone a moment to notice.
+        SystemClock.sleep(1_000)
         for (one in listOf("enter", "clock -e hhmm 0941", "battery -e level 100 -e plugged false", "network -e wifi show -e level 4 -e fully true", "notifications -e visible false")) {
             shell("am broadcast -a com.android.systemui.demo -e command $one")
         }

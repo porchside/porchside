@@ -70,6 +70,29 @@ export class Safari {
     await this.run(`document.execCommand("insertText", false, arguments[0])`, text);
   }
 
+  /**
+   * Taps, and says whether the page noticed. On a busy Mac that can take
+   * seconds, and tapping again too early would press a button twice.
+   */
+  private async tap(element: string) {
+    for (let tries = 1; tries <= 2; tries++) {
+      await this.run(
+        `{
+          // A tap from before that comes late is for another element.
+          window.wanted = arguments[0];
+          window.tapped = false;
+          addEventListener("click", (event) => (window.tapped ||= event.composedPath().includes(window.wanted)), true);
+        }`,
+        { [webElement]: element },
+      );
+      await this.command("POST", `/element/${element}/click`);
+      for (const end = Date.now() + 5000; Date.now() < end; await pause(200)) {
+        if (await this.run<boolean>("window.tapped")) return true;
+      }
+    }
+    return false;
+  }
+
   locator(path: string) {
     const find = async () => Object.values(await this.command<Record<string, string>>("POST", "/element", using(path)))[0];
     return {
@@ -77,19 +100,13 @@ export class Safari {
         this.run<Awaited<T>>(`(${inside})(document.querySelector(arguments[0]), arguments[1])`, path, argument),
       click: async () => {
         const element = await find();
-        // The simulator can be too busy to notice a tap.
-        for (let tries = 1; tries <= 3; tries++) {
-          await this.run(`{ window.tapped = false; addEventListener("click", () => (window.tapped = true), { once: true, capture: true }); }`);
-          await this.command("POST", `/element/${element}/click`);
-          await pause(400);
-          if (await this.run<boolean>("window.tapped")) return;
-        }
+        if (await this.tap(element)) return;
         console.log(`      no tap arrived at ${path}`);
         await this.command("POST", "/execute/sync", { script: "arguments[0].click()", args: [{ [webElement]: element }] });
       },
       fill: async (text: string) => {
         const element = await find();
-        await this.command("POST", `/element/${element}/click`);
+        await this.tap(element);
         await this.command("POST", `/element/${element}/value`, { text });
         await pause(500);
         if ((await this.command("GET", `/element/${element}/property/value`)) === text) return;
@@ -97,10 +114,11 @@ export class Safari {
         console.log("      the keyboard didn't work, so the text is filled in");
         await this.run(
           `{
-            const field = document.activeElement;
-            field.value = arguments[0];
+            const [field, text] = arguments;
+            field.value = text;
             field.dispatchEvent(new InputEvent("input", { bubbles: true, inputType: "insertText" }));
           }`,
+          { [webElement]: element },
           text,
         );
       },

@@ -442,7 +442,7 @@
 </div>
 
 <style>
-  .room { position: fixed; inset: 0; background: #000; color: #fff; overflow: hidden; color-scheme: dark; --accent-soft: rgb(255 255 255 / 0.16); --accent: #ffc04d; }
+  .room { position: fixed; inset: 0; background: #000; color: #fff; overflow: hidden; -webkit-user-select: none; user-select: none; color-scheme: dark; --accent-soft: rgb(255 255 255 / 0.16); --accent: #ffc04d; }
   .quiet { cursor: none; }
   video { width: 100%; height: 100%; }
   video::cue { background: rgb(0 0 0 / 0.55); color: #fff; font-family: "Figtree Variable", system-ui, sans-serif; }

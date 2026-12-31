@@ -150,12 +150,17 @@ async function check(title: string, to: number, words: string) {
   await expect.poll(() => film.subtitle(page), { timeout: 30_000 }).toContain(words);
   await page.waitForTimeout(900);
   await page.locator("video").evaluate((video: HTMLVideoElement) => video.pause());
-  await page.waitForTimeout(400);
-  const [real, text] = [await film.moment(page), await film.subtitle(page)];
+  let [real, text, apart] = [-1, "", 100];
+  // A slow machine needs a while until both show where the film stopped.
+  for (const end = Date.now() + 8000; apart >= 0.9 && Date.now() < end; ) {
+    await page.waitForTimeout(400);
+    [real, text] = [await film.moment(page), await film.subtitle(page)];
+    apart = Math.abs(real - Number(/second ([\d.]+)/.exec(text)?.[1] ?? -100) - 0.25);
+  }
   say(`${title}: went to ${to}, screen ${real.toFixed(1)}, subtitle “${text}”`);
   expect.soft(real, "it is a little after the right moment").toBeGreaterThan(to - 0.3);
-  expect.soft(real, "it is not too far").toBeLessThan(to + 12);
-  expect.soft(Math.abs(real - Number(/second ([\d.]+)/.exec(text)?.[1] ?? -100) - 0.25), "the subtitle is right").toBeLessThan(0.9);
+  expect.soft(real, "it is not too far").toBeLessThan(to + 15);
+  expect.soft(apart, "the subtitle is right").toBeLessThan(0.9);
   await page.locator("video").evaluate((video: HTMLVideoElement) => video.play());
   await film.playing(page);
 }

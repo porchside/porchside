@@ -121,11 +121,18 @@ jobs:
       - name: Turn on SSH and the screen (macOS)
         if: runner.os == 'macOS'
         run: |
-          # The account of this machine, because that is signed in on its screen.
-          # Without the first line, a new password would need the old one.
+          # The account of this machine, because that is signed in on its screen. A new password
+          # would need the old one, so it gets the same as an account that is made for this.
           echo "PORCHSIDE_TEST_USER=$USER" >> "$GITHUB_ENV"
-          sudo dscl . -delete "/Users/$USER" AuthenticationAuthority
-          sudo dscl . -passwd "/Users/$USER" "$PORCHSIDE_TEST_PASSWORD"
+          sudo sysadminctl -addUser porchtest -password "$PORCHSIDE_TEST_PASSWORD" 2>&1 | grep -v "$PORCHSIDE_TEST_PASSWORD" || true
+          accounts=/var/db/dslocal/nodes/Default/users
+          password=$(sudo plutil -extract ShadowHashData.0 raw "$accounts/porchtest.plist")
+          echo "::add-mask::$password"
+          sudo plutil -replace ShadowHashData -json '[]' "$accounts/$USER.plist"
+          sudo plutil -insert ShadowHashData.0 -data "$password" "$accounts/$USER.plist"
+          sudo plutil -replace authentication_authority -json '[";ShadowHash;HASHLIST:<SALTED-SHA512-PBKDF2,SRP-RFC5054-4096-SHA512-PBKDF2>"]' "$accounts/$USER.plist"
+          sudo killall opendirectoryd
+          sleep 5
           dscl . -authonly "$USER" "$PORCHSIDE_TEST_PASSWORD" && echo "The new password works"
           sudo dseditgroup -o edit -a "$USER" -t user com.apple.access_ssh || true
           sudo launchctl enable system/com.openssh.sshd

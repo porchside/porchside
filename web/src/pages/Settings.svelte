@@ -37,8 +37,10 @@
   let people = $state<Person[]>([]);
   let libraries = $state<Library[]>([]);
   let devices = $state<Device[]>([]);
-  let tokens = $state<{ id: number; name: string; created_at: number; used_at: number | null }[]>([]);
-  let places = $state<{ id: number; name: string; created_at: number; used_at: number; this: boolean }[]>([]);
+  type Token = { id: number; name: string; created_at: number; used_at: number | null };
+  let tokens = $state<Token[]>([]);
+  type Place = { id: number; name: string; created_at: number; used_at: number; this: boolean };
+  let places = $state<Place[]>([]);
   let dialog = $state<"" | "phone" | "tv" | "key" | "person" | "library" | "share" | "token" | "join">("");
   let removing = $state<{ title: string; text: string; action?: string; run: () => Promise<unknown> } | null>(null);
   let busy = $state(false);
@@ -54,7 +56,7 @@
 
   async function load() {
     try {
-      [tokens, places] = await Promise.all([api("GET", "/tokens"), api("GET", "/sessions")]);
+      [tokens, places] = await Promise.all([api<Token[]>("GET", "/tokens"), api<Place[]>("GET", "/sessions")]);
       if (!admin) return;
       [people, libraries, devices, network] = await Promise.all([
         api<Person[]>("GET", "/users"),

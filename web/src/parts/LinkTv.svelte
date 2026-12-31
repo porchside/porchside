@@ -20,7 +20,9 @@
     busy = false;
   }
   const address = () => `/pair/code/${encodeURIComponent(typed.trim())}`;
-  const look = () => attempt(async () => (found = await api("GET", address())));
+  const look = () => attempt(async () => {
+    found = await api<{ name: string; address: string }>("GET", address());
+  });
   const answer = (allow: boolean) => attempt(async () => {
     await api("POST", address(), { allow });
     done = allow ? `${found!.name} is signed in now.` : "It stays signed out.";

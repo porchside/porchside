@@ -114,6 +114,23 @@ class AppTests: XCTestCase {
     }
 
     #if os(tvOS)
+    /// Opens something on a page.
+    func open(_ name: String, file: StaticString = #filePath, line: UInt = #line) throws {
+        #if os(tvOS)
+        try choose(find(name), file: file, line: line)
+        #else
+        let thing = try see(find(name), file: file, line: line)
+        // While the page before is still on its way out, nothing hears a tap.
+        for _ in 0 ..< 3 {
+            thing.tap()
+            for _ in 0 ..< 12 {
+                Thread.sleep(forTimeInterval: 0.3)
+                if !thing.exists || !thing.isHittable { return }
+            }
+        }
+        #endif
+    }
+
     // With the remote
 
     let remote = XCUIRemote.shared

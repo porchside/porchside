@@ -24,10 +24,10 @@ final class PhoneTests: AppTests {
 
     func test2Files() async throws {
         try await openHome()
-        app.buttons["device Attic"].tap()
+        try open("device Attic")
         try see(find("use Files"))
         picture("device")
-        find("use Files").tap()
+        try open("use Files")
         try see(find("file Notes"))
         picture("files")
 
@@ -45,7 +45,7 @@ final class PhoneTests: AppTests {
         try see(app.buttons["Delete"]).tap()
         try gone(find("file Seeds 2027"))
 
-        try see(find("file Notes")).tap()
+        try open("file Notes")
         try see(find("file garden.txt")).press(forDuration: 1)
         try see(app.buttons["Send to a device"]).tap()
         try see(find("to Kitchen")).tap()
@@ -60,7 +60,7 @@ final class PhoneTests: AppTests {
         close.tap()
 
         app.navigationBars.buttons.firstMatch.tap()
-        try see(find("file Pictures")).tap()
+        try open("file Pictures")
         try see(find("file garden.txt"))
     }
 
@@ -73,7 +73,7 @@ final class PhoneTests: AppTests {
         // One that it plays by itself, one with a sound that it doesn't know,
         // and one that has to be converted.
         for title in ["Paper Lanterns", "Night Garden", "Old Reel"] {
-            try see(find("film \(title)")).tap()
+            try open("film \(title)")
             try await watch(from: 3)
             picture("film \(title)")
             app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.2)).tap()
@@ -86,15 +86,15 @@ final class PhoneTests: AppTests {
         // It remembers where someone was.
         try see(app.staticTexts["Carry on watching"])
         scroll(to: find("show The Long Porch"))
-        try see(find("show The Long Porch")).tap()
+        try open("show The Long Porch")
         try see(find("film Episode 1"))
         picture("show")
     }
 
     func test4Terminal() async throws {
         try await openHome()
-        app.buttons["device Attic"].tap()
-        try see(find("use Terminal")).tap()
+        try open("device Attic")
+        try open("use Terminal")
         let terminal = try see(find("terminal"))
         let shown = { terminal.value as? String ?? "" }
         try await until("there is a prompt") { shown().contains("$") || shown().contains("%") }
@@ -112,8 +112,8 @@ final class PhoneTests: AppTests {
 
     func test5Screen() async throws {
         try await openHome()
-        app.buttons["device Attic"].tap()
-        try see(find("use Screen")).tap()
+        try open("device Attic")
+        try open("use Screen")
         try openScreen()
         try await Task.sleep(for: .seconds(3))
         app.buttons["Keyboard"].tap()
@@ -130,10 +130,10 @@ final class PhoneTests: AppTests {
         try see(find("settings You"))
         picture("settings")
         scroll(to: find("licences"))
-        try see(find("licences")).tap()
+        try open("licences")
         try see(app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'async-trait'")).firstMatch)
         app.navigationBars.buttons.firstMatch.tap()
-        try see(find("settings People")).tap()
+        try open("settings People")
         try see(app.buttons["Add someone"]).tap()
         try type("Sam", into: "person name")
         try type("a long enough password", into: "first password")

@@ -10,15 +10,6 @@ final class Pictures: AppTests {
         picture(name)
     }
 
-    /// Opens something on a page.
-    private func open(_ name: String) throws {
-        #if os(tvOS)
-        try choose(find(name))
-        #else
-        try see(find(name)).tap()
-        #endif
-    }
-
     /// Phones are held upright and tablets aren't.
     private func hold() {
         #if os(iOS)

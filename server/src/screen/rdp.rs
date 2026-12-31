@@ -8,7 +8,7 @@ use std::{
 };
 
 use ironrdp::{
-    cliprdr::{Cliprdr, CliprdrClient, CliprdrSvcMessages, Client, pdu::ClipboardFormatId},
+    cliprdr::{Client, Cliprdr, CliprdrClient, CliprdrSvcMessages, pdu::ClipboardFormatId},
     connector::{
         BitmapConfig, ClientConnector, ClientConnectorState, Config, ConnectionResult,
         ConnectorError, ConnectorErrorKind, ConnectorResult, Credentials, DesktopSize,
@@ -608,7 +608,10 @@ mod tests {
     #[test]
     fn shortcuts_are_what_is_written_on_the_key() {
         let place = |code| scancode(code).map(Pressed::Place);
-        assert_eq!(what_to_press("KeyQ", "a", false), Some(Pressed::Letter('a')));
+        assert_eq!(
+            what_to_press("KeyQ", "a", false),
+            Some(Pressed::Letter('a'))
+        );
         assert_eq!(what_to_press("KeyQ", "a", true), place("KeyA"));
         assert_eq!(what_to_press("Digit1", "&", true), place("Digit1"));
         assert_eq!(what_to_press("KeyA", "\u{e5}", true), place("KeyA"));

@@ -296,13 +296,18 @@ async fn a_real_screen() {
     let (copy, paste) = match std::env::consts::OS {
         "windows" => ("clip", "powershell -c Get-Clipboard"),
         "macos" => ("pbcopy", "pbpaste"),
-        _ => ("xclip -selection clipboard", "xclip -o -selection clipboard"),
+        _ => (
+            "xclip -selection clipboard",
+            "xclip -o -selection clipboard",
+        ),
     };
     viewer.write(&format!("echo from there| {copy}")).await;
     viewer.watch(Duration::from_secs(3)).await;
     let copied = viewer.copied.as_deref().map(str::trim);
     assert_eq!(copied, Some("from there"));
-    viewer.say(json!({ "type": "copied", "text": "from here" })).await;
+    viewer
+        .say(json!({ "type": "copied", "text": "from here" }))
+        .await;
     viewer.write(&format!("{paste} > pasted.txt")).await;
     viewer.watch(Duration::from_secs(5)).await;
     viewer.save("4-pasted");
@@ -310,8 +315,13 @@ async fn a_real_screen() {
     let path = format!("/api/devices/{device}/download?path={home}/pasted.txt");
     let request = axum::http::Request::get(path).header(header::COOKIE, &cookie);
     let request = request.body(axum::body::Body::empty()).unwrap();
-    let response = tower::ServiceExt::oneshot(server.clone(), request).await.unwrap();
-    let bytes = http_body_util::BodyExt::collect(response.into_body()).await.unwrap().to_bytes();
+    let response = tower::ServiceExt::oneshot(server.clone(), request)
+        .await
+        .unwrap();
+    let bytes = http_body_util::BodyExt::collect(response.into_body())
+        .await
+        .unwrap()
+        .to_bytes();
     let pasted: String = String::from_utf8_lossy(&bytes).replace('\0', "");
     assert!(pasted.contains("from here"), "{pasted:?}");
     println!("both clipboards arrived");

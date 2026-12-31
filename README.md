@@ -4,7 +4,7 @@ Your files, movies and terminals from all your devices, in one place.
 Self-hosted, and works with [Headscale](https://github.com/juanfont/headscale).
 
 <p align="center">
-  <a href="docs/pictures/demo.mp4"><img src="docs/pictures/demo.webp" width="900" alt="Opening photos on a server, playing a movie with subtitles, and running a command in the terminal"></a>
+  <a href="docs/pictures/demo.mp4"><img src="docs/pictures/demo.webp" width="900" alt="Opening photos on a server, playing a movie with subtitles, running a command in the terminal, and typing on the server's own screen"></a>
   <br>
   <sub>Porchside with made-up devices. <a href="docs/pictures/demo.mp4">Watch it as a video</a></sub>
 </p>
@@ -42,13 +42,32 @@ Screens and the apps are finished in the code, but aren't in a release yet.
   </tr>
   <tr>
     <td width="50%"><b>Terminal</b><br><img src="docs/pictures/terminal.webp" alt="A terminal on a server, running htop"></td>
-    <td width="50%"><b>People</b><br><picture><source media="(prefers-color-scheme: dark)" srcset="docs/pictures/people-dark.webp"><img src="docs/pictures/people-light.webp" alt="Choosing what each person may do on a device"></picture></td>
+    <td width="50%"><b>Screen</b><br><img src="docs/pictures/screen.webp" alt="The desktop of a Linux computer in the browser, with a text file and a folder of photos open"></td>
   </tr>
 </table>
 
 **On a phone**, in the browser, with nothing to install:
 
 <p align="center"><img src="docs/pictures/phones.webp" width="900" alt="Devices, files, movies and the terminal on a phone"></p>
+
+## The apps
+
+Native apps do the same on phones, tablets and TVs, all with your own Porchside.
+On a TV you sign in with your phone, and the remote moves the pointer on another
+computer's screen. [What works where, and how to build them](docs/apps.md)
+
+<p align="center"><img src="docs/pictures/apps-phones.webp" width="900" alt="Devices, movies, files and the terminal in the apps for iPhone and Android"></p>
+
+<table>
+  <tr>
+    <td width="50%"><b>Apple TV</b><br><img src="docs/pictures/apps-apple-tv.webp" alt="Movies on an Apple TV, with the ones to carry on watching first"></td>
+    <td width="50%"><b>Android TV</b><br><img src="docs/pictures/apps-android-tv.webp" alt="Every device as a card on an Android TV"></td>
+  </tr>
+  <tr>
+    <td width="50%"><b>iPad</b><br><img src="docs/pictures/apps-tablet.webp" alt="The screen of a Mac on an iPad"></td>
+    <td width="50%"><b>With only the remote</b><br><img src="docs/pictures/apps-tour.webp" alt="Going through the devices and starting a movie on a TV"></td>
+  </tr>
+</table>
 
 Porchside is installed once, on one computer. The other devices only need an
 SSH server, which macOS, Windows and Linux already include. Movies pass through

@@ -81,10 +81,6 @@ for (const colorScheme of ["light", "dark"] as const) {
     await expect(watch(page, "Big Buck Bunny")).toBeVisible();
     await page.waitForTimeout(1500);
     await still(page, `movies-${colorScheme}`);
-    await page.goto(`${home}/device/1`);
-    await page.getByRole("button", { name: "Who can use it" }).click();
-    await expect(page.getByRole("heading", { name: "Sam" })).toBeVisible();
-    await still(page, `people-${colorScheme}`);
     if (colorScheme === "dark") return;
     await terminal(page, ["ls Photos/Summer", "htop -u maya"]);
     await page.waitForTimeout(3000);
@@ -124,7 +120,7 @@ test("pictures of a phone", async ({ browser }) => {
 test("the pictures get round corners, and the phones stand side by side", async ({ browser }) => {
   const image = (name: string) => `data:image/png;base64,${readFileSync(`pictures/${name}.png`).toString("base64")}`;
   const page = await (await browser.newContext({ viewport: { width: 1640, height: 1100 }, deviceScaleFactor: 1 })).newPage();
-  for (const name of ["devices-light", "devices-dark", "files-light", "files-dark", "movies-light", "movies-dark", "people-light", "people-dark", "terminal", "player", "screen"]) {
+  for (const name of ["devices-light", "devices-dark", "files-light", "files-dark", "movies-light", "movies-dark", "terminal", "player", "screen"]) {
     await page.setContent(`<body style="margin:0;background:none"><img id="all" src="${image(name)}"
       style="display:block;width:1600px;box-sizing:border-box;border-radius:22px;border:2px solid rgb(128 128 128 / 0.35)">`);
     await page.locator("#all").screenshot({ path: `pictures/done-${name}.png`, omitBackground: true });

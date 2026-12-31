@@ -150,6 +150,7 @@ jobs:
           adb install -t debug/app-debug.apk
           adb install -t androidTest/debug/app-debug-androidTest.apk
           app=io.github.porchside
+          adb reverse tcp:8080 tcp:8080
           adb shell am instrument -w -e class "$app.$tests" -e address "$PORCHSIDE_ADDRESS" -e password "$OWNER_PASSWORD" -e screenPassword "$SCREEN_PASSWORD" \
             "$app.test/androidx.test.runner.AndroidJUnitRunner" | tee "$RUNNER_TEMP/test.log" | grep -vE '^\s+at (org.junit|java|android|androidx.test.internal)' | cut -c1-500
           grep -q '^OK (' "$RUNNER_TEMP/test.log"

@@ -24,6 +24,7 @@ import androidx.compose.ui.graphics.toArgb
 import androidx.core.content.getSystemService
 import io.github.porchside.base.Typing
 import io.github.porchside.base.isFromRemote
+import io.github.porchside.base.needsNoHelp
 import io.github.porchside.base.showKeyboard
 import io.github.porchside.core.Cursor
 import io.github.porchside.core.Held
@@ -122,6 +123,9 @@ class TerminalView(context: Context, private val line: TerminalLine) : View(cont
         },
         { line.press(TerminalKey.BACKSPACE) },
     )
+
+    override fun onKeyPreIme(keyCode: Int, event: KeyEvent) =
+        event.action == KeyEvent.ACTION_DOWN && !event.isFromRemote && !event.isSystem && needsNoHelp && onKeyDown(keyCode, event)
 
     override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean {
         if (event.isFromRemote && keyCode in KeyEvent.KEYCODE_DPAD_UP..KeyEvent.KEYCODE_DPAD_CENTER) return super.onKeyDown(keyCode, event)

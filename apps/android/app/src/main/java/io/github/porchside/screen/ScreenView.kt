@@ -151,6 +151,9 @@ class ScreenView(context: Context, private val line: ScreenLine, private val onT
     override fun onCreateInputConnection(outAttrs: EditorInfo): InputConnection =
         Typing(this, outAttrs, line::type) { line.press(Key("Backspace", "Backspace")) }
 
+    /** The other device has its own help for typing. */
+    override fun onKeyPreIme(keyCode: Int, event: KeyEvent) = !event.isFromRemote && follow(event, event.action == KeyEvent.ACTION_DOWN)
+
     override fun onKeyDown(keyCode: Int, event: KeyEvent) = follow(event, true) || super.onKeyDown(keyCode, event)
 
     override fun onKeyUp(keyCode: Int, event: KeyEvent) = follow(event, false) || super.onKeyUp(keyCode, event)

@@ -34,8 +34,20 @@ keep_trying() {
   done
   return 1
 }
-keep_trying reverse tcp:8080 tcp:8080
 # So that Android doesn't put tips in front.
 keep_trying shell settings put secure immersive_mode_confirmations confirmed
 # Tests don't have to wait for things to move.
 [ -z "${FOR_APPS:-}" ] || for speed in window_animation_scale transition_animation_scale animator_duration_scale; do keep_trying shell settings put global "$speed" 0; done
+# When the connection breaks, the device forgets the port, so it has to last.
+lasts=0
+for _ in $(seq 30); do
+  if timeout 10 adb reverse --list 2> /dev/null | grep -q 8080; then
+    lasts=$((lasts + 1))
+    [ $lasts -lt 5 ] || break
+  else
+    lasts=0
+    keep_trying reverse tcp:8080 tcp:8080
+  fi
+  sleep 2
+done
+adb reverse --list | grep 8080

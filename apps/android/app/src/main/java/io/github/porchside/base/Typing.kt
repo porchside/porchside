@@ -7,9 +7,11 @@ import android.view.KeyEvent
 import android.view.View
 import android.view.inputmethod.BaseInputConnection
 import android.view.inputmethod.EditorInfo
+import android.view.inputmethod.InputMethodManager
 import androidx.activity.compose.LocalActivity
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.core.content.getSystemService
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
@@ -61,6 +63,16 @@ fun KeyboardLeavesToo() {
 }
 
 val View.hasKeyboard get() = ViewCompat.getRootWindowInsets(this)?.isVisible(WindowInsetsCompat.Type.ime()) == true
+
+/** Languages that are typed with the help of the keyboard's app, even on a real keyboard. */
+private val withHelp = setOf("am", "hi", "ja", "ko", "th", "vi", "yue", "zh")
+
+/**
+ * Whether the keys of a real keyboard can skip the keyboard's app. It keeps
+ * some of them for a moment and lets others through, which mixes up letters.
+ */
+val View.needsNoHelp: Boolean
+    get() = context.getSystemService<InputMethodManager>()?.currentInputMethodSubtype?.languageTag?.substringBefore('-') !in withHelp
 
 /** A TV's remote sends arrows too, but it isn't a keyboard. */
 val KeyEvent.isFromRemote get() = isTv && device?.keyboardType != InputDevice.KEYBOARD_TYPE_ALPHABETIC

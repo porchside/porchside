@@ -13,6 +13,7 @@
     <!-- Many people reach their own server without a certificate, inside a
          network that already protects everything. The app says when it isn't. -->
     <application
+        android:name=".PorchsideApp"
         android:allowBackup="false"
         android:banner="@drawable/banner"
         android:dataExtractionRules="@xml/keep_here"

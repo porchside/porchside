@@ -1,0 +1,344 @@
+package io.github.porchside.look
+
+import android.content.ClipData
+import androidx.annotation.DrawableRes
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsFocusedAsState
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.LocalTextStyle
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.ripple
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.scale
+import androidx.compose.ui.focus.FocusDirection
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.platform.ClipEntry
+import androidx.compose.ui.platform.LocalClipboard
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import io.github.porchside.R
+import io.github.porchside.base.Home
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.launch
+
+@Composable
+fun Sign(@DrawableRes id: Int, name: String? = null, size: Dp = 24.dp, tint: Color = colours.ink, modifier: Modifier = Modifier) =
+    Icon(painterResource(id), name, modifier.size(size), tint)
+
+@Composable
+fun SignButton(@DrawableRes id: Int, name: String, tint: Color = colours.ink, onClick: () -> Unit) {
+    val source = remember { MutableInteractionSource() }
+    val isFocused by source.collectIsFocusedAsState()
+    val ring = if (isFocused) Modifier.border(3.dp, colours.lamp, CircleShape) else Modifier
+    IconButton(onClick, Modifier.size(48.dp).then(ring), interactionSource = source) { Sign(id, name, 22.dp, tint) }
+}
+
+@Composable
+fun Muted(text: String, modifier: Modifier = Modifier, small: Boolean = false) =
+    Text(text, modifier, colours.muted, style = if (small) Words.small else LocalTextStyle.current)
+
+@Composable
+fun Heading(text: String, modifier: Modifier = Modifier) = Text(text, modifier.semantics { heading() }, style = Words.section)
+
+/** Something to press, with a card's look, for fingers and remotes. */
+@Composable
+fun Tile(
+    onClick: () -> Unit, modifier: Modifier = Modifier, onHold: (() -> Unit)? = null, enabled: Boolean = true, chosen: Boolean = false,
+    plain: Boolean = false, shape: Shape = Space.card, content: @Composable ColumnScope.() -> Unit,
+) {
+    val source = remember { MutableInteractionSource() }
+    val isFocused by source.collectIsFocusedAsState()
+    val size by animateFloatAsState(if (isFocused && isTv) 1.05f else 1f, label = "focus")
+    val line = when {
+        isFocused -> BorderStroke(3.dp, colours.lamp)
+        chosen -> BorderStroke(2.dp, colours.leaf)
+        plain -> null
+        else -> BorderStroke(1.dp, colours.hairline)
+    }
+    Column(
+        modifier
+            .scale(size)
+            .clip(shape)
+            .background(if (chosen) colours.softLeaf else if (plain) Color.Transparent else colours.surface)
+            .then(if (line == null) Modifier else Modifier.border(line, shape))
+            .combinedClickable(source, ripple(), enabled, role = Role.Button, onLongClick = onHold, onClick = onClick)
+            .semantics { if (chosen) selected = true }
+            .alpha(if (enabled) 1f else 0.5f),
+        content = content,
+    )
+}
+
+/** Something that only lies there. */
+@Composable
+fun Card(modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) = Column(
+    modifier.fillMaxWidth().background(colours.surface, Space.card).border(1.dp, colours.hairline, Space.card).padding(Space.inset),
+    Arrangement.spacedBy(10.dp), content = content,
+)
+
+/** The one thing to do on a page. */
+@Composable
+fun MainButton(text: String, modifier: Modifier = Modifier, enabled: Boolean = true, onClick: () -> Unit) {
+    val source = remember { MutableInteractionSource() }
+    val isFocused by source.collectIsFocusedAsState()
+    Button(
+        onClick, modifier.fillMaxWidth().heightIn(min = 50.dp), enabled, RoundedCornerShape(14.dp), interactionSource = source,
+        border = if (isFocused) BorderStroke(3.dp, colours.lamp) else null,
+    ) { Text(text, style = Words.card) }
+}
+
+@Composable
+fun PlainButton(text: String, modifier: Modifier = Modifier, enabled: Boolean = true, @DrawableRes sign: Int? = null, danger: Boolean = false, onClick: () -> Unit) {
+    val source = remember { MutableInteractionSource() }
+    val isFocused by source.collectIsFocusedAsState()
+    TextButton(
+        onClick, modifier.heightIn(min = 48.dp), enabled, interactionSource = source, border = if (isFocused) BorderStroke(3.dp, colours.lamp) else null,
+    ) {
+        val colour = if (danger) colours.danger else colours.leaf
+        if (sign != null) Sign(sign, size = 20.dp, tint = colour)
+        Text(text, Modifier.padding(start = if (sign == null) 0.dp else 8.dp), colour)
+    }
+}
+
+/** What went wrong, in words. */
+@Composable
+fun Problem(text: String) {
+    if (text.isEmpty()) return
+    Row(
+        Modifier.fillMaxWidth().background(colours.softDanger, Space.small).padding(Space.inset).testTag("problem")
+            .semantics { liveRegion = LiveRegionMode.Polite },
+        Arrangement.spacedBy(10.dp), Alignment.CenterVertically,
+    ) {
+        Sign(R.drawable.sign_triangle_alert, size = 20.dp, tint = colours.danger)
+        Text(text, color = colours.danger)
+    }
+}
+
+/** Something to type into. */
+@Composable
+fun Field(
+    label: String, value: String, modifier: Modifier = Modifier, hint: String = "", secret: Boolean = false, tag: String = label,
+    type: KeyboardType = KeyboardType.Text, last: Boolean = false, onDone: (() -> Unit)? = null, onChange: (String) -> Unit,
+) {
+    val focus = LocalFocusManager.current
+    OutlinedTextField(
+        value, onChange,
+        modifier.fillMaxWidth().testTag(tag).onPreviewKeyEvent { event ->
+            // The arrows of a remote would never leave otherwise.
+            val way = when (event.key) {
+                Key.DirectionDown -> FocusDirection.Down
+                Key.DirectionUp -> FocusDirection.Up
+                else -> return@onPreviewKeyEvent false
+            }
+            if (event.type == KeyEventType.KeyDown) focus.moveFocus(way)
+            true
+        },
+        label = { Text(label) },
+        supportingText = if (hint.isEmpty()) null else ({ Text(hint) }),
+        visualTransformation = if (secret) PasswordVisualTransformation() else VisualTransformation.None,
+        keyboardOptions = KeyboardOptions(
+            KeyboardCapitalization.None, autoCorrectEnabled = false, if (secret) KeyboardType.Password else type,
+            if (last || onDone != null) ImeAction.Done else ImeAction.Next,
+        ),
+        keyboardActions = KeyboardActions(onDone = {
+            focus.clearFocus()
+            onDone?.invoke()
+        }),
+        singleLine = true, shape = Space.small,
+    )
+}
+
+@Composable
+fun Toggle(text: String, on: Boolean, onChange: (Boolean) -> Unit) = Row(
+    Modifier.fillMaxWidth().clip(Space.small)
+        .combinedClickable(onClick = { onChange(!on) }, role = Role.Switch)
+        .padding(vertical = 6.dp, horizontal = 4.dp),
+    Arrangement.spacedBy(12.dp), Alignment.CenterVertically,
+) {
+    Text(text, Modifier.weight(1f))
+    Switch(on, null)
+}
+
+/** One of a few. */
+@Composable
+fun <T> Choose(all: List<Pair<T, String>>, chosen: T, modifier: Modifier = Modifier, onChoose: (T) -> Unit) =
+    SingleChoiceSegmentedButtonRow(modifier.fillMaxWidth()) {
+        all.forEachIndexed { place, (value, name) ->
+            SegmentedButton(value == chosen, { onChoose(value) }, SegmentedButtonDefaults.itemShape(place, all.size)) { Text(name, maxLines = 1) }
+        }
+    }
+
+/** A button that does something, and says what went wrong. */
+@Composable
+fun WorkButton(home: Home, text: String, busy: String = text, enabled: Boolean = true, work: suspend () -> Unit) {
+    var problem by remember { mutableStateOf("") }
+    var isBusy by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+    Problem(problem)
+    MainButton(if (isBusy) busy else text, enabled = enabled && !isBusy) {
+        isBusy = true
+        problem = ""
+        scope.launch {
+            try {
+                work()
+            } catch (error: Exception) {
+                if (error is CancellationException) throw error
+                problem = home.wordsFor(error)
+            }
+            isBusy = false
+        }
+    }
+}
+
+/** A form that comes up over a page. */
+@Composable
+fun Paper(title: String, onClose: () -> Unit, content: @Composable ColumnScope.() -> Unit) = Dialog(
+    onClose, DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false, dismissOnClickOutside = false),
+) {
+    Box(Modifier.fillMaxSize().background(colours.ground), Alignment.TopCenter) {
+        Column(Modifier.fillMaxSize().safeDrawingPadding().imePadding(), horizontalAlignment = Alignment.CenterHorizontally) {
+            Row(Modifier.fillMaxWidth().padding(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                SignButton(R.drawable.sign_x, "Close", onClick = onClose)
+                Text(title, Modifier.padding(start = 6.dp).semantics { heading() }, style = Words.section, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+            Column(
+                Modifier.widthIn(max = 620.dp).fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp),
+                Arrangement.spacedBy(16.dp), content = content,
+            )
+        }
+    }
+}
+
+/** Asks before something is gone. */
+@Composable
+fun Confirm(title: String, text: String, action: String = "Remove", onClose: () -> Unit, onYes: () -> Unit) = AlertDialog(
+    onClose,
+    confirmButton = {
+        PlainButton(action, danger = true) {
+            onClose()
+            onYes()
+        }
+    },
+    dismissButton = { PlainButton("Cancel", onClick = onClose) },
+    title = { Text(title) }, text = { Text(text) },
+    containerColor = colours.raised,
+)
+
+class Action(val name: String, @param:DrawableRes val sign: Int, val danger: Boolean = false, val run: () -> Unit)
+
+@Composable
+fun Menu(actions: List<Action>, open: Boolean, onClose: () -> Unit) = DropdownMenu(open, onClose, containerColor = colours.raised) {
+    for (action in actions) {
+        val colour = if (action.danger) colours.danger else colours.ink
+        DropdownMenuItem(
+            { Text(action.name, color = colour) },
+            {
+                onClose()
+                action.run()
+            },
+            leadingIcon = { Sign(action.sign, size = 20.dp, tint = colour) },
+        )
+    }
+}
+
+@Composable
+fun MenuButton(@DrawableRes sign: Int, name: String, actions: List<Action>) = Box {
+    var isOpen by remember { mutableStateOf(false) }
+    SignButton(sign, name) { isOpen = true }
+    Menu(actions, isOpen) { isOpen = false }
+}
+
+/** For pages where nothing is yet. */
+@Composable
+fun Nothing(title: String, text: String, action: String = "", onAction: () -> Unit = {}) = Column(
+    Modifier.fillMaxWidth().padding(24.dp), Arrangement.spacedBy(12.dp), Alignment.CenterHorizontally,
+) {
+    DeviceArt("server", Modifier.widthIn(max = 200.dp), on = false)
+    Heading(title)
+    Text(text, color = colours.muted, textAlign = TextAlign.Center)
+    if (action.isNotEmpty()) MainButton(action, Modifier.widthIn(max = 300.dp), onClick = onAction)
+}
+
+/** Something to run on another computer. */
+@Composable
+fun Command(text: String) = Row(
+    Modifier.fillMaxWidth().background(colours.backdrop, Space.small).padding(start = 14.dp, top = 6.dp, bottom = 6.dp),
+    verticalAlignment = Alignment.CenterVertically,
+) {
+    val clipboard = LocalClipboard.current
+    val scope = rememberCoroutineScope()
+    SelectionContainer(Modifier.weight(1f)) { Text(text, style = Words.code) }
+    if (!isTv) {
+        SignButton(R.drawable.sign_copy, "Copy") {
+            scope.launch { clipboard.setClipEntry(ClipEntry(ClipData.newPlainText("Porchside", text))) }
+        }
+    }
+}

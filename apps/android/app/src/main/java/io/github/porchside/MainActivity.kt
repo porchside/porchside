@@ -1,0 +1,84 @@
+package io.github.porchside
+
+import android.app.Application
+import android.content.Intent
+import android.os.Bundle
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.key
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.ExperimentalComposeUiApi
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.testTagsAsResourceId
+import io.github.porchside.base.Door
+import io.github.porchside.core.Invitation
+import io.github.porchside.core.isExposed
+import io.github.porchside.look.Look
+import io.github.porchside.look.PlainButton
+import io.github.porchside.look.colours
+import io.github.porchside.pages.Rooms
+import io.github.porchside.pages.Welcome
+import kotlinx.coroutines.launch
+
+class PorchsideApp : Application() {
+    val door by lazy { Door(this) }
+}
+
+class MainActivity : ComponentActivity() {
+    private val door get() = (application as PorchsideApp).door
+
+    @OptIn(ExperimentalComposeUiApi::class)
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        enableEdgeToEdge()
+        if (savedInstanceState == null) follow(intent)
+        setContent {
+            Look(door.appearance) {
+                // The tests find things by these names.
+                Box(Modifier.fillMaxSize().background(colours.ground).semantics { testTagsAsResourceId = true }) {
+                    val home = door.home
+                    if (home == null) Welcome(door) else key(home) { Rooms(door, home) }
+                    door.invitation?.let { Invited(door, it) }
+                }
+            }
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        follow(intent)
+    }
+
+    private fun follow(intent: Intent?) {
+        if (intent?.action == Intent.ACTION_VIEW) intent.dataString?.let(door::open)
+    }
+}
+
+@Composable
+private fun Invited(door: Door, invitation: Invitation) {
+    val scope = rememberCoroutineScope()
+    AlertDialog(
+        { door.invitation = null },
+        confirmButton = {
+            PlainButton("Sign in") {
+                door.invitation = null
+                scope.launch { door.accept(invitation) }
+            }
+        },
+        dismissButton = { PlainButton("Cancel") { door.invitation = null } },
+        title = { Text("Sign in?") },
+        text = {
+            val warning = if (isExposed(invitation.address)) " That address isn't protected, so others on the way can read what you do." else ""
+            Text("This app then uses the Porchside at ${invitation.address}.$warning")
+        },
+        containerColor = colours.raised,
+    )
+}

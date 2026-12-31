@@ -43,6 +43,7 @@ dependencies {
     implementation(libs.activity)
     implementation(libs.lifecycle)
     implementation(libs.core)
+    implementation(libs.exif)
     implementation(libs.exoplayer)
     implementation(libs.exoplayer.okhttp)
     implementation(libs.okhttp)

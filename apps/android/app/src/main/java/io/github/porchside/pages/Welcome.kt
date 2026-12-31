@@ -41,6 +41,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.porchside.base.Connection
 import io.github.porchside.base.Door
+import io.github.porchside.base.isRefusal
 import io.github.porchside.base.rememberNearby
 import io.github.porchside.base.words
 import io.github.porchside.core.Code
@@ -172,6 +173,8 @@ private fun SignIn(door: Door, found: Found, onBack: () -> Unit) {
                 } catch (error: Exception) {
                     if (error is CancellationException) throw error
                     problem = error.words
+                    // Nobody can see what is wrong with it, so it is typed anew.
+                    if (!isNew && error.isRefusal) password = ""
                 }
                 isBusy = false
             }

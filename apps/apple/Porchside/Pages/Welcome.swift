@@ -182,6 +182,8 @@ struct SignIn: View {
                 door.enter(server, as: user)
             } catch {
                 problem = error.words
+                // Nobody can see what is wrong with it, so it is typed anew.
+                if !isNew, case .Refused = error as? Problem { password = "" }
             }
             isBusy = false
         }

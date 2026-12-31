@@ -377,12 +377,16 @@ private struct Licences: View {
                 Text("What it is made with").font(.pageTitle)
                 #endif
                 ForEach(parts.indices, id: \.self) { part in
-                    Text(parts[part])
-                        .font(.system(.footnote, design: .monospaced))
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        #if os(tvOS)
-                        .focusable()
-                        #endif
+                    // The names come first, and then the licence that they share.
+                    let halves = parts[part].split(separator: "\n\n", maxSplits: 1)
+                    VStack(alignment: .leading, spacing: Space.gap * 0.7) {
+                        Text(halves[0]).font(.callout.weight(.semibold))
+                        if halves.count > 1 { Text(halves[1]).font(.system(.footnote, design: .monospaced)).foregroundStyle(.muted) }
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    #if os(tvOS)
+                    .focusable()
+                    #endif
                 }
             }
             .padding(Space.gap)

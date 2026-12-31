@@ -27,12 +27,20 @@ enum World {
     }
 }
 
+/// Ends a test at the first thing that isn't as it should be. The rest would
+/// only wait for things that can't come.
+struct Ended: Error {}
+
 @MainActor
 class AppTests: XCTestCase {
     let app = XCUIApplication()
 
+    private func end(_ why: String, _ file: StaticString, _ line: UInt) throws -> Never {
+        XCTFail(why, file: file, line: line)
+        throw Ended()
+    }
+
     override func setUp() async throws {
-        continueAfterFailure = false
         // So that nobody has to type it, which takes long with a remote.
         app.launchArguments = ["-address", World.address]
     }
@@ -50,7 +58,7 @@ class AppTests: XCTestCase {
         app.launch()
         if app.buttons["device \(device)"].waitForExistence(timeout: 30) { return }
         try await openLink(owner)
-        see(app.buttons["device \(device)"], seconds: 60)
+        try see(app.buttons["device \(device)"], seconds: 60)
     }
 
     /// As if the camera had read the picture on another screen.
@@ -60,9 +68,9 @@ class AppTests: XCTestCase {
         var link = URLComponents(string: "porchside://pair")!
         link.queryItems = [URLQueryItem(name: "server", value: World.address), URLQueryItem(name: "secret", value: offer["secret"] as? String)]
         app.open(link.url!)
-        let yes = see(app.alerts.buttons["Sign in"])
+        let yes = try see(app.alerts.buttons["Sign in"])
         #if os(tvOS)
-        choose(yes)
+        try choose(yes)
         #else
         yes.tap()
         #endif
@@ -79,13 +87,13 @@ class AppTests: XCTestCase {
     }
 
     @discardableResult
-    func see(_ thing: XCUIElement, seconds: TimeInterval = 30, file: StaticString = #filePath, line: UInt = #line) -> XCUIElement {
-        XCTAssertTrue(thing.waitForExistence(timeout: seconds), "\(thing) isn't there", file: file, line: line)
+    func see(_ thing: XCUIElement, seconds: TimeInterval = 30, file: StaticString = #filePath, line: UInt = #line) throws -> XCUIElement {
+        guard thing.waitForExistence(timeout: seconds) else { try end("\(thing) isn't there", file, line) }
         return thing
     }
 
-    func gone(_ thing: XCUIElement, seconds: TimeInterval = 20, file: StaticString = #filePath, line: UInt = #line) {
-        XCTAssertTrue(thing.waitForNonExistence(timeout: seconds), "\(thing) is still there", file: file, line: line)
+    func gone(_ thing: XCUIElement, seconds: TimeInterval = 20, file: StaticString = #filePath, line: UInt = #line) throws {
+        guard thing.waitForNonExistence(timeout: seconds) else { try end("\(thing) is still there", file, line) }
     }
 
     func until(_ what: String, seconds: TimeInterval = 40, file: StaticString = #filePath, line: UInt = #line, _ isTrue: () -> Bool) async throws {
@@ -94,7 +102,7 @@ class AppTests: XCTestCase {
             if isTrue() { return }
             try await Task.sleep(for: .milliseconds(300))
         }
-        XCTFail("Not within \(Int(seconds)) seconds: \(what)", file: file, line: line)
+        try end("Not within \(Int(seconds)) seconds: \(what)", file, line)
     }
 
     /// Keeps what is on the screen.
@@ -111,7 +119,7 @@ class AppTests: XCTestCase {
     let remote = XCUIRemote.shared
 
     /// Moves towards something, like someone who looks at the TV.
-    func reach(_ thing: XCUIElement, file: StaticString = #filePath, line: UInt = #line) {
+    func reach(_ thing: XCUIElement, file: StaticString = #filePath, line: UInt = #line) throws {
         _ = thing.waitForExistence(timeout: 10)
         let chosen = app.descendants(matching: .any).matching(NSPredicate(format: "hasFocus == true"))
         var before = CGRect.null
@@ -130,7 +138,7 @@ class AppTests: XCTestCase {
             remote.press(here.isNull ? .down : way(from: here, to: thing.frame, isAcross: isAcross))
         }
         let here = chosen.allElementsBoundByIndex.map { "\($0.identifier) \($0.label) \($0.frame)" }
-        XCTFail("The remote can't get to \(thing), and is at \(here)", file: file, line: line)
+        try end("The remote can't get to \(thing), and is at \(here)", file, line)
     }
 
     private func way(from: CGRect, to: CGRect, isAcross: Bool) -> XCUIRemote.Button {
@@ -140,36 +148,41 @@ class AppTests: XCTestCase {
         return (isAcross ? across ?? along : along ?? across) ?? (abs(down) > abs(right) ? (down > 0 ? .down : .up) : right > 0 ? .right : .left)
     }
 
-    func choose(_ thing: XCUIElement, file: StaticString = #filePath, line: UInt = #line) {
-        reach(thing, file: file, line: line)
+    func choose(_ thing: XCUIElement, file: StaticString = #filePath, line: UInt = #line) throws {
+        try reach(thing, file: file, line: line)
         remote.press(.select)
     }
 
     /// The keyboard of a TV fills the whole screen. It begins at the letter a,
     /// and has a button at the bottom for being done.
-    func type(_ text: String, instead old: Int = 0, file: StaticString = #filePath, line: UInt = #line) {
-        see(app.keyboards.firstMatch, file: file, line: line)
+    func type(_ text: String, instead old: Int = 0, file: StaticString = #filePath, line: UInt = #line) throws {
+        try see(app.keyboards.firstMatch, file: file, line: line)
         app.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: old) + text)
         for _ in 0 ..< 3 { remote.press(.down) }
         remote.press(.select)
     }
 
-    func go(to room: String) {
+    func go(to room: String) throws {
         for _ in 0 ..< 6 where !app.tabBars.buttons.allElementsBoundByIndex.contains(where: \.hasFocus) { remote.press(.up) }
-        reach(app.tabBars.buttons[room])
+        try reach(app.tabBars.buttons[room])
     }
     #else
     // With fingers
 
-    func go(to room: String) {
+    func go(to room: String) throws {
         let button = app.tabBars.buttons[room].exists ? app.tabBars.buttons[room] : app.buttons[room].firstMatch
-        see(button).tap()
+        try see(button).tap()
     }
 
-    func type(_ text: String, into name: String) {
-        let field = see(find(name))
+    func type(_ text: String, into name: String) throws {
+        let field = try see(find(name))
         field.tap()
         field.typeText(text)
+    }
+
+    /// What is further down isn't there until someone gets near it.
+    func scroll(to thing: XCUIElement) {
+        for _ in 0 ..< 10 where !thing.isHittable { app.swipeUp(velocity: .slow) }
     }
 
     /// Phones offer to keep the password.
@@ -180,17 +193,16 @@ class AppTests: XCTestCase {
         }
     }
 
-    func openScreen() {
-        let name = find("screen name")
-        see(name)
+    func openScreen() throws {
+        let name = try see(find("screen name"))
         picture("screen, sign in")
         // It suggests the name that the server uses for SSH.
         name.tap()
         name.press(forDuration: 1)
         if app.menuItems["Select All"].waitForExistence(timeout: 3) { app.menuItems["Select All"].tap() }
         name.typeText(XCUIKeyboardKey.delete.rawValue + World.screenName)
-        type(World.screenPassword + "\n", into: "screen password")
-        see(app.buttons["Keyboard"], seconds: 60)
+        try type(World.screenPassword + "\n", into: "screen password")
+        try see(app.buttons["Keyboard"], seconds: 60)
         noThanks()
     }
     #endif
@@ -239,6 +251,6 @@ class AppTests: XCTestCase {
             }
             try await Task.sleep(for: .milliseconds(700))
         }
-        XCTFail(last, file: file, line: line)
+        try end(last, file, line)
     }
 }

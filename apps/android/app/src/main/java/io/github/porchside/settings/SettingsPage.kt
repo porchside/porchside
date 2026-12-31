@@ -24,6 +24,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import io.github.porchside.R
 import io.github.porchside.base.Door
@@ -218,7 +219,13 @@ fun Licences(home: Home) {
         parts = withContext(Dispatchers.IO) { assets.open("licences.txt").use { it.readBytes().decodeToString() }.split('\u000C') }
     }
     GridPage("What it is made with", home::back, isList = true) {
-        items(parts) { Text(it, if (isTv) Modifier.focusable() else Modifier, style = Words.code) }
+        items(parts) { part ->
+            // The names come first, and then the licence that they share.
+            Column(if (isTv) Modifier.focusable() else Modifier, verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text(part.substringBefore("\n\n"), fontWeight = FontWeight.SemiBold)
+                Text(part.substringAfter("\n\n", ""), color = colours.muted, style = Words.code)
+            }
+        }
     }
 }
 

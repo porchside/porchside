@@ -94,6 +94,8 @@ jobs:
           xcrun simctl bootstatus "$SIMULATOR"
           # What someone types goes to the keyboard on the screen.
           defaults write com.apple.iphonesimulator ConnectHardwareKeyboard -bool false
+          # A new iPhone explains its keyboard, on top of it.
+          xcrun simctl spawn "$SIMULATOR" defaults write com.apple.keyboard.preferences DidShowContinuousPathIntroduction -bool true || true
           export TEST_RUNNER_PORCHSIDE_ADDRESS=$PORCHSIDE_ADDRESS TEST_RUNNER_OWNER_PASSWORD=$OWNER_PASSWORD
           export TEST_RUNNER_SCREEN_NAME=$SCREEN_NAME TEST_RUNNER_SCREEN_PASSWORD=$DEVICE_PASSWORD
           if [ "$PICTURES" = true ]; then
@@ -107,7 +109,7 @@ jobs:
           xcodebuild test-without-building -project Porchside.xcodeproj -scheme Porchside -destination "$DESTINATION" "${which[@]}" \
             -test-timeouts-enabled YES -default-test-execution-time-allowance 300 -maximum-test-execution-time-allowance 480 \
             -derivedDataPath "$RUNNER_TEMP/build" -resultBundlePath "$RUNNER_TEMP/result.xcresult" 2>&1 | tee "$RUNNER_TEMP/test.log" |
-            grep --line-buffered -E "^Test Case|: error:|isn't there|Executed" | sed -l -E 's/^(.{600}).*/\1/'
+            grep --line-buffered -E "^Test Case|: error:|isn't there|Executed|^Look: " | sed -l -E 's/^(.{600}).*/\1/'
       - name: Record the app
         if: ${{ inputs.device == 'Apple TV' && inputs.pictures }}
         run: |
@@ -135,6 +137,8 @@ jobs:
           mkdir -p pictures
           jq -r '.[].attachments[] | select(.exportedFileName | endswith(".png")) | [.exportedFileName, .suggestedHumanReadableName] | @tsv' "$RUNNER_TEMP/attachments/manifest.json" |
             while IFS=$'\t' read -r file name; do cp "$RUNNER_TEMP/attachments/$file" "pictures/${name%%_*}.png"; done
+          xcrun simctl spawn "$SIMULATOR" log show --last 40m --style compact --predicate 'process == "Porchside" AND (messageType == error OR messageType == fault)' |
+            cut -c1-600 | tail -3000 > pictures/log.txt || true
           ls pictures
 
       - name: Use the app
@@ -180,6 +184,13 @@ jobs:
         run: |
           sed 's/#setup=.*/#setup=(hidden)/' porchside.log | tail -60
           tail -20 "$RUNNER_TEMP/test.log" | cut -c1-300 || true
+      - name: Keep passwords out of what others can read
+        if: ${{ !cancelled() }}
+        run: |
+          export SCREEN_PASSWORD DEVICE_PASSWORD OWNER_PASSWORD
+          for file in "$RUNNER_TEMP/test.log" pictures/log.txt; do
+            [ ! -f "$file" ] || perl -pi -e 'for my $one (@ENV{qw(OWNER_PASSWORD DEVICE_PASSWORD SCREEN_PASSWORD)}) { s/\Q$one\E/***/g if $one }' "$file"
+          done
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: ${{ !cancelled() }}
         with:

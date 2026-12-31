@@ -122,3 +122,7 @@ val Throwable.words: String
         is Problem.Refused -> reason
         else -> message ?: "Something went wrong."
     }
+
+/** Whether the server got it and said no, and not just that nobody answered. */
+val Throwable.isRefusal: Boolean
+    get() = this is Problem.Refused

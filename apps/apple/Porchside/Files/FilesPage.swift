@@ -1,7 +1,9 @@
-import PhotosUI
 import PorchsideCore
-import QuickLook
 import SwiftUI
+#if os(iOS)
+import PhotosUI
+import QuickLook
+#endif
 
 /// One folder of a device.
 struct FilesPage: View {

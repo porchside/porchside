@@ -134,12 +134,18 @@ jobs:
       - name: Build the app
         run: |
           xcodebuild -version
-          failed=0
-          for system in iOS tvOS; do
+          build() {
             xcodebuild build -project Porchside.xcodeproj -scheme Porchside -configuration Debug \
-              -destination "generic/platform=$system Simulator" -derivedDataPath "$RUNNER_TEMP/$system" ARCHS=arm64 \
-              > "$RUNNER_TEMP/$system.log" 2>&1 || failed=1
+              -destination "generic/platform=$1 Simulator" -derivedDataPath "$RUNNER_TEMP/$1" ARCHS=arm64 > "$RUNNER_TEMP/$1.log" 2>&1
+          }
+          build iOS & ios=$!
+          build tvOS & tvos=$!
+          failed=0
+          wait $ios || failed=1
+          wait $tvos || failed=1
+          for system in iOS tvOS; do
             echo "== $system"
-            grep -E '(error|warning): |BUILD (FAILED|SUCCEEDED)' "$RUNNER_TEMP/$system.log" | sort -u || tail -40 "$RUNNER_TEMP/$system.log"
+            sed "s|$PWD/||" "$RUNNER_TEMP/$system.log" | grep -E 'error:|warning:' | sort -u | head -80
+            tail -12 "$RUNNER_TEMP/$system.log"
           done
           exit $failed

@@ -17,12 +17,13 @@ struct Viewer: View {
     @Environment(\.dismiss) private var dismiss
     @State private var player: AVPlayer?
     @State private var text = ""
+    @State private var isUnknown = false
 
     var body: some View {
         Group {
             switch what.kind {
             case .video, .audio:
-                VideoPlayer(player: player)
+                if isUnknown { unknown } else { VideoPlayer(player: player) }
             case .image:
                 Photo(address: what.address, size: 1920, mode: .fit) { isMissing in
                     if isMissing {
@@ -42,7 +43,7 @@ struct Viewer: View {
                         #endif
                 }
             default:
-                ContentUnavailableView(what.name, systemImage: what.kind.icon, description: Text("This kind of file can't be shown here."))
+                unknown
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -61,10 +62,21 @@ struct Viewer: View {
         .onDisappear { player?.pause() }
     }
 
+    private var unknown: some View {
+        ContentUnavailableView(what.name, systemImage: what.kind.icon, description: Text("This kind of file can't be shown here."))
+            .environment(\.colorScheme, .dark)
+    }
+
     private func open() async {
         switch what.kind {
         case .video, .audio:
             guard let asset = AVURLAsset(what.address, server: home.server) else { return }
+            let canPlay = try? await asset.load(.isPlayable)
+            guard !Task.isCancelled else { return }
+            guard canPlay == true else {
+                isUnknown = true
+                return
+            }
             Sound.turnOn()
             let player = AVPlayer(playerItem: AVPlayerItem(asset: asset))
             self.player = player

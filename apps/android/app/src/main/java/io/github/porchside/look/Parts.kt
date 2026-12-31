@@ -24,6 +24,7 @@ import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
@@ -65,6 +66,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.ExperimentalComposeUiApi
@@ -322,7 +324,7 @@ fun Toggle(text: String, on: Boolean, onChange: (Boolean) -> Unit) {
     val isFocused by source.collectIsFocusedAsState()
     Row(
         Modifier.fillMaxWidth().ring(isFocused, Space.small, colours.lamp).clip(Space.small)
-            .combinedClickable(source, ripple(), role = Role.Switch, onClick = { onChange(!on) })
+            .toggleable(on, source, ripple(), role = Role.Switch, onValueChange = onChange)
             .padding(vertical = 6.dp, horizontal = 4.dp),
         Arrangement.spacedBy(12.dp), Alignment.CenterVertically,
     ) {
@@ -368,6 +370,9 @@ fun WorkButton(home: Home, text: String, busy: String = text, enabled: Boolean =
     }
 }
 
+/** What just happened, which has to be seen over a form as well. */
+val LocalNotes = staticCompositionLocalOf<@Composable () -> Unit> { {} }
+
 /** A form that comes up over a page. */
 @OptIn(ExperimentalComposeUiApi::class)
 @Composable
@@ -388,6 +393,7 @@ fun Paper(title: String, onClose: () -> Unit, content: @Composable ColumnScope.(
                 Arrangement.spacedBy(16.dp), content = content,
             )
         }
+        LocalNotes.current()
     }
 }
 

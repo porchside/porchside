@@ -34,6 +34,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -103,9 +104,9 @@ fun FilesPage(home: Home, device: Long, path: String) {
     val context = LocalContext.current
     val settings = (context.applicationContext as PorchsideApp).door.settings
     var isList by remember { mutableStateOf(settings.getBoolean("files.list", false)) }
-    var listing by remember { mutableStateOf<Listing?>(null) }
+    var listing by remember { mutableStateOf(home.folders["$device $path"]) }
     var problem by remember { mutableStateOf("") }
-    var words by remember { mutableStateOf("") }
+    var words by rememberSaveable { mutableStateOf("") }
     var chosen by remember { mutableStateOf<Set<String>?>(null) }
     var form by remember { mutableStateOf<Form?>(null) }
     var fetching by remember { mutableStateOf<Fetching?>(null) }
@@ -120,7 +121,7 @@ fun FilesPage(home: Home, device: Long, path: String) {
 
     suspend fun load() {
         try {
-            listing = home.server.files(device, path)
+            listing = home.server.files(device, path).also { home.folders.put("$device $path", it) }
             problem = ""
         } catch (error: Exception) {
             if (error is CancellationException) throw error

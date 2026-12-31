@@ -44,7 +44,7 @@ struct ScreenPage: View {
         .paper(isPresented: $hasTools) { if let line { tools(line) } }
         #endif
         .task {
-            let line = ScreenLine(server: home.server, device: device)
+            let line = ScreenLine(home: home, device: device)
             self.line = line
             await line.look()
         }
@@ -54,7 +54,7 @@ struct ScreenPage: View {
         }
         .onDisappear {
             UIApplication.shared.isIdleTimerDisabled = false
-            line?.close()
+            line?.leave()
         }
     }
 

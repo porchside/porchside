@@ -71,7 +71,7 @@ private fun ScreenLine.ctrlAltDel() = press(Key("ControlLeft", "Control"), Key("
 fun ScreenPage(home: Home, device: Device) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val line = remember { ScreenLine(context, home.server, device, scope) }
+    val line = remember { ScreenLine(context, home, device, scope) }
     var hasTools by remember { mutableStateOf(false) }
     val isOpen = line.stage == ScreenLine.Stage.OPEN
     FillScreen()

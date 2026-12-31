@@ -31,6 +31,12 @@ final class Playing {
     @ObservationIgnored private var texts: Texts?
     @ObservationIgnored private var round = 0
     @ObservationIgnored private var isSeeking = false
+    /// Whether it plays unless someone or the system pauses it.
+    @ObservationIgnored private var isGoing = false
+    @ObservationIgnored private var pausedAt = Date.now
+    @ObservationIgnored private var asked: Int64 = 0
+    @ObservationIgnored private var hasPlayed = false
+    @ObservationIgnored private var failedAt = -1.0
     @ObservationIgnored private var clock: Any?
     @ObservationIgnored private var watching: [NSKeyValueObservation] = []
     @ObservationIgnored private var saving: Task<Void, Never>?
@@ -47,6 +53,7 @@ final class Playing {
     func open(_ id: Int64) async {
         round += 1
         let mine = round
+        asked = id
         (film, problem, isWaiting, isOver, said) = (nil, "", true, false, [])
         Sound.turnOn()
         do {
@@ -70,8 +77,9 @@ final class Playing {
         guard let film else { return }
         round += 1
         let mine = round
-        (isWaiting, isPaused, problem) = (true, false, "")
+        (isWaiting, isPaused, isGoing, problem) = (true, false, false, "")
         time = moment > 0.5 ? moment : 0
+        hasPlayed = false
         watching = []
         player.replaceCurrentItem(with: nil)
         await leavePieces()
@@ -115,6 +123,8 @@ final class Playing {
                     guard let self, mine == self.round else { return }
                     if status == .playing { self.isWaiting = false }
                     if status == .waitingToPlayAtSpecifiedRate { self.isWaiting = true }
+                    // The system pauses it as well, for a call or when headphones are gone.
+                    if status == .paused, self.isGoing, !self.isSeeking, self.player.timeControlStatus == .paused { self.pause() }
                 }
             },
         ]
@@ -137,12 +147,18 @@ final class Playing {
             isSeeking = false
         }
         guard mine == round, !isPaused else { return }
+        isGoing = true
         player.play()
         tell()
     }
 
     /// Some files claim to be playable and then aren't.
     private func fail() async {
+        if way != .direct, hasPlayed, abs(time - failedAt) > 1 {
+            // It worked until now, so the connection was lost for a while.
+            failedAt = time
+            return await start(at: time)
+        }
         if film?.info?.video != nil, let next = nextWay(way: way) {
             way = next
             return await start(at: time)
@@ -151,7 +167,7 @@ final class Playing {
     }
 
     private func stop(because reason: String) {
-        (problem, isWaiting, isPaused) = (reason, false, true)
+        (problem, isWaiting, isPaused, isGoing) = (reason, false, true, false)
         player.pause()
     }
 
@@ -180,6 +196,7 @@ final class Playing {
     private func tick(_ now: Double) {
         guard now.isFinite, !isSeeking, player.currentItem?.status == .readyToPlay else { return }
         time = begin + now
+        if player.timeControlStatus == .playing { hasPlayed = true }
         if let size = player.currentItem?.presentationSize, size.width > 0, size.height > 0, shape != size.width / size.height {
             shape = size.width / size.height
         }
@@ -201,7 +218,7 @@ final class Playing {
         // A converted video also ends when converting stops early.
         if way != .direct, length - time > 15 { return await fail() }
         time = length
-        isPaused = true
+        (isPaused, isGoing) = (true, false)
         await save()
         if let next = film?.next, next.online { await open(next.id) } else { isOver = true }
     }
@@ -215,13 +232,22 @@ final class Playing {
 
     func toggle() {
         guard problem.isEmpty else { return }
-        isPaused.toggle()
-        if isPaused {
-            player.pause()
-            Task { await save() }
-        } else {
-            player.play()
+        guard isPaused else { return pause() }
+        // The server throws away what it converted when nobody asks for it.
+        if way != .direct, Date.now.timeIntervalSince(pausedAt) > 120 {
+            Task { await start(at: time) }
+            return
         }
+        (isPaused, isGoing) = (false, true)
+        player.play()
+        tell()
+    }
+
+    private func pause() {
+        guard !isPaused else { return }
+        (isPaused, isGoing, pausedAt) = (true, false, .now)
+        player.pause()
+        Task { await save() }
         tell()
     }
 
@@ -234,8 +260,9 @@ final class Playing {
             return
         }
         let inside = time - begin
-        let ready = item.seekableTimeRanges.map(\.timeRangeValue).contains { $0.start.seconds <= inside && inside <= $0.end.seconds }
-        // Far ahead, nothing has been converted yet.
+        // Far ahead, nothing has been converted yet. Far behind, the server has thrown it away.
+        let there = inside < item.currentTime().seconds ? item.loadedTimeRanges : item.seekableTimeRanges
+        let ready = there.map(\.timeRangeValue).contains { $0.start.seconds <= inside && inside <= $0.end.seconds }
         guard way == .direct || ready else {
             Task { await start(at: time) }
             return
@@ -260,7 +287,7 @@ final class Playing {
 
     func retry() {
         Task {
-            if let film { await start(at: time > 0 ? time : film.start) }
+            if let film { await start(at: time > 0 ? time : film.start) } else { await open(asked) }
         }
     }
 

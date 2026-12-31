@@ -48,7 +48,7 @@ use tokio_rustls::rustls;
 use super::{
     Line, SIGN_IN_TIMEOUT, Said, ScreenError, SignIn,
     clipboard::{Clipboard, Event, answer, offer},
-    keys::{character, scancode},
+    keys::{begins_shortcut, character, scancode},
     picture::{Area, Cursor, View, is_possible},
     strange,
 };
@@ -584,10 +584,7 @@ impl Screen<'_> {
         }
         // While a key is held it stays what it was, even if Control follows.
         let pressed = known.or_else(|| {
-            let shortcut = self.down.keys().any(|code| {
-                let begins = |name| code.starts_with(name);
-                begins("Control") || begins("Meta") || code == "AltLeft"
-            });
+            let shortcut = self.down.keys().any(|code| begins_shortcut(code));
             what_to_press(&code, key, shortcut)
         })?;
         if self.down.len() < MOST_KEYS {
@@ -608,6 +605,10 @@ enum Pressed {
 
 fn what_to_press(code: &str, key: &str, shortcut: bool) -> Option<Pressed> {
     let place = scancode(code).map(Pressed::Place);
+    // An accent waits for its letter, and then both come as one.
+    if key == "Dead" && !shortcut {
+        return None;
+    }
     let Some(letter) = character(key).filter(|letter| *letter != ' ') else {
         return place;
     };
@@ -687,5 +688,7 @@ mod tests {
         assert_eq!(what_to_press("Enter", "Enter", false), place("Enter"));
         assert_eq!(what_to_press("Space", " ", false), place("Space"));
         assert_eq!(what_to_press("", "Unidentified", false), None);
+        assert_eq!(what_to_press("Quote", "Dead", false), None);
+        assert_eq!(what_to_press("KeyE", "Dead", true), place("KeyE"));
     }
 }

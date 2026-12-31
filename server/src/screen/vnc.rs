@@ -1,7 +1,7 @@
 //! VNC, which macOS and most screen sharing on Linux use. It is described in
 //! RFC 6143, apart from the way that Macs ask for an account.
 
-use std::time::Duration;
+use std::{collections::HashMap, time::Duration};
 
 use aes::Aes128;
 use des::{
@@ -19,7 +19,7 @@ use tokio::{
 
 use super::{
     Line, Needs, SIGN_IN_TIMEOUT, Said, ScreenError, SignIn,
-    keys::{keysym, keysym_of},
+    keys::{begins_shortcut, character, keysym, keysym_of, latin},
     pasteboard::Pasteboard,
     picture::{Area, Cursor, View},
     strange,
@@ -42,6 +42,8 @@ const MAX_REASON: usize = 1000;
 const MAX_NAME: usize = 4096;
 const MAX_COPIED: usize = 1024 * 1024;
 const MAX_CURSOR: usize = 512;
+/// Nobody has more fingers than this.
+const MOST_KEYS: usize = 32;
 const ZRLE_TILE: usize = 64;
 /// Asking for the next picture sooner would only make the device busy.
 const PAUSE: Duration = Duration::from_millis(25);
@@ -592,7 +594,7 @@ async fn answer(
     view: &View,
     mut pasteboard: Option<Pasteboard>,
 ) -> Result<()> {
-    let mut pointer = (0, 0);
+    let mut hands = Hands::default();
     loop {
         let message = tokio::select! {
             Some(message) = asked.recv() => message,
@@ -605,7 +607,7 @@ async fn answer(
                 {
                     continue;
                 }
-                messages(said, view, &mut pointer)
+                hands.messages(said, view)
             }
         };
         to.write_all(&message).await?;
@@ -613,54 +615,87 @@ async fn answer(
     }
 }
 
-fn messages(said: Said, view: &View, pointer: &mut (u16, u16)) -> Vec<u8> {
-    let press = |number: u32, down: bool| {
-        let mut message = vec![4, down.into(), 0, 0];
-        message.extend(number.to_be_bytes());
-        message
-    };
-    let point = |(x, y): (u16, u16), buttons: u8| {
-        let mut message = vec![5, buttons];
+/// Where the pointer is and what is held down.
+#[derive(Default)]
+struct Hands {
+    pointer: (u16, u16),
+    buttons: u8,
+    keys: HashMap<String, u32>,
+}
+
+impl Hands {
+    fn messages(&mut self, said: Said, view: &View) -> Vec<u8> {
+        let press = |number: u32, down: bool| {
+            let mut message = vec![4, down.into(), 0, 0];
+            message.extend(number.to_be_bytes());
+            message
+        };
+        match said {
+            Said::Drawn => Vec::new(),
+            Said::Pointer { x, y, buttons } => {
+                self.pointer = view.locate(x, y);
+                self.buttons = buttons & 7;
+                self.point(0)
+            }
+            // Each step of the wheel is a button that is pressed for a moment.
+            Said::Wheel { x, y } => [(y, 8, 16), (x, 32, 64)]
+                .into_iter()
+                .flat_map(|(steps, back, forward)| {
+                    let button = if steps < 0 { back } else { forward };
+                    let step = [self.point(button), self.point(0)].concat();
+                    step.repeat(steps.unsigned_abs().min(10).into())
+                })
+                .collect(),
+            Said::Key { code, key, down } => match self.key(code, &key, down) {
+                Some(number) => press(number, down),
+                None => Vec::new(),
+            },
+            Said::Text { text } => text
+                .chars()
+                .map(keysym_of)
+                .flat_map(|number| [press(number, true), press(number, false)].concat())
+                .collect(),
+            Said::Copied { text } => {
+                // Only the letters of Western Europe can be sent.
+                let text: Vec<u8> = text
+                    .chars()
+                    .take(MAX_COPIED)
+                    .map(|character| u8::try_from(character).unwrap_or(b'?'))
+                    .collect();
+                let mut message = vec![6, 0, 0, 0];
+                message.extend((text.len() as u32).to_be_bytes());
+                message.extend(text);
+                message
+            }
+        }
+    }
+
+    /// The pointer with what is held, and one button more.
+    fn point(&self, button: u8) -> Vec<u8> {
+        let (x, y) = self.pointer;
+        let mut message = vec![5, self.buttons | button];
         message.extend(x.to_be_bytes());
         message.extend(y.to_be_bytes());
         message
-    };
-    match said {
-        Said::Drawn => Vec::new(),
-        Said::Pointer { x, y, buttons } => {
-            *pointer = view.locate(x, y);
-            point(*pointer, buttons & 7)
+    }
+
+    /// A key ends as what it began, even if Shift or Control changed meanwhile.
+    fn key(&mut self, code: String, key: &str, down: bool) -> Option<u32> {
+        let name = if code.is_empty() { key } else { &code };
+        if !down {
+            return self.keys.remove(name).or_else(|| keysym(&code, key));
         }
-        // Each step of the wheel is a button that is pressed for a moment.
-        Said::Wheel { x, y } => [(y, 8, 16), (x, 32, 64)]
-            .into_iter()
-            .flat_map(|(steps, back, forward)| {
-                let button = if steps < 0 { back } else { forward };
-                let step = [point(*pointer, button), point(*pointer, 0)].concat();
-                step.repeat(steps.unsigned_abs().min(10).into())
-            })
-            .collect(),
-        Said::Key { code, key, down } => match keysym(&code, &key) {
-            Some(number) => press(number, down),
-            None => Vec::new(),
-        },
-        Said::Text { text } => text
-            .chars()
-            .map(keysym_of)
-            .flat_map(|number| [press(number, true), press(number, false)].concat())
-            .collect(),
-        Said::Copied { text } => {
-            // Only the letters of Western Europe can be sent.
-            let text: Vec<u8> = text
-                .chars()
-                .take(MAX_COPIED)
-                .map(|character| u8::try_from(character).unwrap_or(b'?'))
-                .collect();
-            let mut message = vec![6, 0, 0, 0];
-            message.extend((text.len() as u32).to_be_bytes());
-            message.extend(text);
-            message
+        if let Some(number) = self.keys.get(name) {
+            return Some(*number);
         }
+        let shortcut = self.keys.keys().any(|code| begins_shortcut(code));
+        let is_foreign = key == "Dead" || character(key).is_some_and(|letter| !letter.is_ascii());
+        let letter = latin(&code).filter(|_| shortcut && is_foreign);
+        let number = letter.map(keysym_of).or_else(|| keysym(&code, key))?;
+        if self.keys.len() < MOST_KEYS {
+            self.keys.insert(name.to_owned(), number);
+        }
+        Some(number)
     }
 }
 
@@ -813,15 +848,16 @@ mod tests {
     fn the_wheel_and_the_keys_are_sent() {
         let view = View::default();
         assert!(view.resize(100, 100));
-        let mut pointer = (0, 0);
-        let mut send = |said| messages(said, &view, &mut pointer);
+        let mut hands = Hands::default();
+        let mut send = |said| hands.messages(said, &view);
         let moved = Said::Pointer {
             x: 3,
             y: 4,
             buttons: 1,
         };
         assert_eq!(send(moved), [5, 1, 0, 3, 0, 4]);
-        let up = [5, 8, 0, 3, 0, 4, 5, 0, 0, 3, 0, 4];
+        // What is held stays so while the wheel turns.
+        let up = [5, 9, 0, 3, 0, 4, 5, 1, 0, 3, 0, 4];
         assert_eq!(send(Said::Wheel { x: 0, y: -2 }), up.repeat(2));
         let text = Said::Text {
             text: "\u{e9}".into(),
@@ -834,5 +870,30 @@ mod tests {
             text: "a\u{20ac}".into(),
         };
         assert_eq!(send(copied), [6, 0, 0, 0, 0, 0, 0, 2, b'a', b'?']);
+    }
+    #[test]
+    fn shortcuts_work_in_every_alphabet() {
+        let view = View::default();
+        let mut hands = Hands::default();
+        let mut key = |code: &str, key: &str, down| {
+            let (code, key) = (code.to_owned(), key.to_owned());
+            let message = hands.messages(Said::Key { code, key, down }, &view);
+            message
+                .last_chunk()
+                .map(|number| u32::from_be_bytes(*number))
+        };
+        // Someone writes in Russian, and copies something.
+        assert_eq!(key("KeyC", "\u{441}", true), Some(0x0100_0441));
+        assert_eq!(key("KeyC", "\u{441}", false), Some(0x0100_0441));
+        assert_eq!(key("ControlLeft", "Control", true), Some(0xffe3));
+        assert_eq!(key("KeyC", "\u{441}", true), Some(0x63));
+        assert_eq!(key("ControlLeft", "Control", false), Some(0xffe3));
+        assert_eq!(key("KeyC", "\u{441}", false), Some(0x63));
+        // On a French keyboard, A is where Americans have Q.
+        assert_eq!(key("MetaLeft", "Meta", true), Some(0xffeb));
+        assert_eq!(key("KeyQ", "a", true), Some(0x61));
+        assert_eq!(key("KeyQ", "a", false), Some(0x61));
+        assert_eq!(key("MetaLeft", "Meta", false), Some(0xffeb));
+        assert_eq!(key("KeyE", "Dead", true), None);
     }
 }

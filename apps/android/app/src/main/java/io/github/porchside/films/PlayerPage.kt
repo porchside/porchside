@@ -2,6 +2,7 @@ package io.github.porchside.films
 
 import android.view.SurfaceView
 import android.view.WindowManager
+import android.view.accessibility.AccessibilityManager
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.LocalActivity
 import androidx.annotation.DrawableRes
@@ -64,6 +65,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.max
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.core.content.getSystemService
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
@@ -134,6 +136,8 @@ fun PlayerPage(home: Home, id: Long) {
     LifecycleEventEffect(Lifecycle.Event.ON_STOP) { playing.pause() }
     LaunchedEffect(touched, playing.isPaused, playing.isWaiting, isChoosing) {
         delay(4_000)
+        // TalkBack can only read what is there.
+        if (context.getSystemService<AccessibilityManager>()?.isTouchExplorationEnabled == true) return@LaunchedEffect
         if (!playing.isPaused && !playing.isWaiting && !isChoosing) isShown = false
     }
     LaunchedEffect(playing.isPaused) { wake() }
@@ -144,6 +148,8 @@ fun PlayerPage(home: Home, id: Long) {
     BoxWithConstraints(
         Modifier.fillMaxSize().background(Color.Black).onPreviewKeyEvent { event ->
             if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+            // Going from one button to the next keeps them there.
+            touched++
             when (event.key) {
                 Key.MediaPlayPause, Key.MediaPlay, Key.MediaPause, Key.Spacebar -> act { playing.toggle() }
                 Key.MediaFastForward -> act { playing.skip(30.0) }

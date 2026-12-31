@@ -104,8 +104,17 @@ class Transfers(private val app: Application, private val home: Home) {
         if (watching?.isActive == true) return
         watching = home.scope.launch {
             while (true) {
-                copies = runCatching { home.server.copies() }.getOrNull() ?: break
-                if (copies.none { it.stage == CopyStage.RUNNING }) break
+                val now = try {
+                    home.server.copies()
+                } catch (_: Problem) {
+                    // The connection may come back.
+                    delay(4_000)
+                    continue
+                }
+                val going = copies.filter { it.stage == CopyStage.RUNNING }.map { it.id }
+                now.find { it.stage == CopyStage.FAILED && it.id in going }?.let { home.say("${it.name}: ${it.error ?: "It couldn't be copied."}", bad = true) }
+                copies = now
+                if (now.none { it.stage == CopyStage.RUNNING }) break
                 delay(800)
             }
         }
@@ -166,6 +175,7 @@ class Transfers(private val app: Application, private val home: Home) {
             }
             item.words = home.wordsFor(error)
             item.stage = CopyStage.FAILED
+            home.say("${item.name}: ${item.words}", bad = true)
         }
     }
 

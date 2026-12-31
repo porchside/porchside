@@ -52,7 +52,8 @@ export function followFingers(element: HTMLElement, does: Does): () => void {
   };
 
   function down(event: PointerEvent) {
-    if (event.pointerType !== "touch") return;
+    // What lies on top of the screen, such as a form, is touched as usual.
+    if (event.pointerType !== "touch" || (event.target as Element).closest(".card")) return;
     event.preventDefault();
     element.setPointerCapture(event.pointerId);
     fingers.set(event.pointerId, { x: event.clientX, y: event.clientY });

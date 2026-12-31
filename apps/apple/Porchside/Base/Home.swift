@@ -93,6 +93,7 @@ final class Home {
 
     func say(_ text: String, isBad: Bool = false) {
         note = Note(text: text, isBad: isBad)
+        AccessibilityNotification.Announcement(text).post()
     }
 
     func forget(_ note: Note) {
@@ -106,6 +107,8 @@ final class Home {
             try await work()
             return true
         } catch is CancellationError {
+            return false
+        } catch let error as URLError where error.code == .cancelled {
             return false
         } catch {
             say(words(for: error), isBad: true)

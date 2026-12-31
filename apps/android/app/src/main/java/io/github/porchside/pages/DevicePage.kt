@@ -31,6 +31,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import io.github.porchside.R
 import io.github.porchside.base.Home
+import io.github.porchside.base.Route
 import io.github.porchside.base.shape
 import io.github.porchside.base.system
 import io.github.porchside.base.takesFiles
@@ -141,7 +142,8 @@ fun DevicePage(home: Home, id: Long) {
             home.attempt {
                 val isForgotten = home.server.removeDevice(id)
                 if (!isForgotten) home.say("It's removed here. It was off, so it still knows Porchside's key.")
-                home.back()
+                // It takes a while if the device is off, and someone may be somewhere else by then.
+                if (home.path.lastOrNull() == Route.DevicePage(id)) home.back()
                 home.loadDevices()
                 home.loadFilms()
             }

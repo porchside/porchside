@@ -14,6 +14,8 @@ use serde_json::{Value, json};
 /// The pointer stays this far from the edge while the screen is zoomed in.
 const EDGE: f64 = 40.0;
 const MOST_ZOOM: f64 = 6.0;
+/// Devices don't take more letters than this at once.
+const MOST_COPIED: usize = 1024 * 1024;
 
 /// Something that the server says.
 #[derive(Debug, Clone, PartialEq, uniffi::Enum)]
@@ -394,9 +396,10 @@ impl Screen {
         json!({ "type": "text", "text": text }).to_string()
     }
 
-    /// Puts text into the clipboard of the device.
-    pub fn copy_message(&self, text: String) -> String {
-        json!({ "type": "copied", "text": text }).to_string()
+    /// Puts text into the clipboard of the device, if it isn't too long for it.
+    pub fn copy_message(&self, text: String) -> Option<String> {
+        (text.chars().count() <= MOST_COPIED)
+            .then(|| json!({ "type": "copied", "text": text }).to_string())
     }
 
     /// For when someone leaves the app with keys or buttons held.
@@ -493,6 +496,19 @@ mod tests {
             .iter()
             .map(|message| serde_json::from_str(message).unwrap())
             .collect()
+    }
+
+    #[test]
+    fn texts_that_are_too_long_stay_here() {
+        let screen = screen();
+        let copied = screen.copy_message("a \"word\"".into()).unwrap();
+        assert_eq!(
+            read(&[copied]),
+            [json!({ "type": "copied", "text": "a \"word\"" })]
+        );
+        // What counts is how many letters there are, not how much room they need.
+        assert!(screen.copy_message("\u{e9}".repeat(MOST_COPIED)).is_some());
+        assert!(screen.copy_message("a".repeat(MOST_COPIED + 1)).is_none());
     }
 
     #[test]

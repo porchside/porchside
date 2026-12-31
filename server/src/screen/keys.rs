@@ -104,6 +104,19 @@ pub fn character(key: &str) -> Option<char> {
     (characters.next().is_none() && !first.is_control()).then_some(first)
 }
 
+/// Whether a key turns others into shortcuts while it is held. The right Alt
+/// doesn't, because it types symbols on many keyboards.
+pub fn begins_shortcut(code: &str) -> bool {
+    code.starts_with("Control") || code.starts_with("Meta") || code == "AltLeft"
+}
+
+/// The letter or digit that an American keyboard has in this place. Shortcuts
+/// need it if someone writes in another alphabet, where "c" doesn't exist.
+pub fn latin(code: &str) -> Option<char> {
+    let name = code.strip_prefix("Key").or(code.strip_prefix("Digit"))?;
+    character(name).map(|letter| letter.to_ascii_lowercase())
+}
+
 /// The numbers that VNC uses, which come from the X Window System.
 pub fn keysym(code: &str, key: &str) -> Option<u32> {
     if let Some(character) = character(key) {
@@ -157,6 +170,20 @@ pub fn keysym_of(character: char) -> u32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn shortcuts_know_their_letters() {
+        assert_eq!(latin("KeyC"), Some('c'));
+        assert_eq!(latin("Digit5"), Some('5'));
+        assert_eq!(latin("KeyCC"), None);
+        assert_eq!(latin("Comma"), None);
+        assert_eq!(latin(""), None);
+        assert!(begins_shortcut("ControlRight"));
+        assert!(begins_shortcut("MetaLeft"));
+        assert!(begins_shortcut("AltLeft"));
+        assert!(!begins_shortcut("AltRight"));
+        assert!(!begins_shortcut("ShiftLeft"));
+    }
 
     #[test]
     fn keys_have_the_right_numbers() {

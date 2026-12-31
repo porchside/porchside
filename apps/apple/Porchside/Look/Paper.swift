@@ -31,6 +31,7 @@ struct Paper<Content: View>: View {
             }
             #endif
         }
+        .overlay(alignment: .top) { NoteView() }
         .foregroundStyle(.ink)
     }
 }

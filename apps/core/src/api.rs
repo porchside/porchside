@@ -404,7 +404,15 @@ impl Server {
 /// Most answers come at once, but some only after a device has done a lot.
 fn patience(method: &str, path: &str) -> u32 {
     let slow = path.starts_with("libraries") || path == "key" || path.contains("/files?");
-    if slow && method != "GET" { 900 } else { 40 }
+    // The server has to look through the whole file for some of this.
+    let reads = ["/info", "/inside/", "/start?"];
+    let film = path.starts_with("media/") && reads.iter().any(|part| path.contains(part));
+    match method {
+        "GET" if film => 110,
+        "GET" => 40,
+        _ if slow => 900,
+        _ => 40,
+    }
 }
 
 fn header(name: &str, value: &str) -> Header {
@@ -963,6 +971,16 @@ mod tests {
             headers,
             body: body.to_string().into_bytes(),
         }
+    }
+
+    #[test]
+    fn what_takes_long_may_take_long() {
+        assert_eq!(patience("GET", "devices"), 40);
+        assert_eq!(patience("GET", "media/3/info"), 110);
+        assert_eq!(patience("GET", "media/3/start?at=20"), 110);
+        assert_eq!(patience("GET", "media/3/inside/1?from=0"), 110);
+        assert_eq!(patience("PUT", "media/3/progress"), 40);
+        assert_eq!(patience("POST", "key"), 900);
     }
 
     #[tokio::test]

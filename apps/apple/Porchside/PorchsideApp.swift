@@ -99,6 +99,7 @@ struct Rooms: View {
             // So that the lamps show which devices are on right now.
             while !Task.isCancelled {
                 await home.loadDevices()
+                if home.shelf == nil { await home.loadFilms() }
                 try? await Task.sleep(for: .seconds(15))
             }
         }
@@ -115,7 +116,7 @@ struct Rooms: View {
 }
 
 /// Something that happened, for a few seconds.
-private struct NoteView: View {
+struct NoteView: View {
     @Environment(Home.self) private var home
 
     var body: some View {
@@ -132,7 +133,6 @@ private struct NoteView: View {
                     .transition(.move(edge: .top).combined(with: .opacity))
                     .accessibilityIdentifier("note")
                     .task(id: note.id) {
-                        AccessibilityNotification.Announcement(note.text).post()
                         try? await Task.sleep(for: .seconds(note.isBad ? 7 : 3.5))
                         if !Task.isCancelled { home.forget(note) }
                     }

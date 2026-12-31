@@ -40,6 +40,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.movableContentOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -66,6 +67,7 @@ import io.github.porchside.base.Home
 import io.github.porchside.base.Note
 import io.github.porchside.base.Room
 import io.github.porchside.base.Route
+import io.github.porchside.base.rememberNearby
 import io.github.porchside.files.FilesPage
 import io.github.porchside.files.TransferPill
 import io.github.porchside.files.Viewer
@@ -73,6 +75,7 @@ import io.github.porchside.films.MoviesPage
 import io.github.porchside.films.PlayerPage
 import io.github.porchside.films.ShowPage
 import io.github.porchside.look.Dark
+import io.github.porchside.look.LocalNotes
 import io.github.porchside.look.LocalSpot
 import io.github.porchside.look.Sign
 import io.github.porchside.look.SignButton
@@ -100,7 +103,10 @@ private val rooms = listOf(
 @Composable
 fun Rooms(door: Door, home: Home) {
     val lifecycle = LocalLifecycleOwner.current
+    val nearby = rememberNearby()
     LaunchedEffect(home) {
+        // Someone may have signed in before Android wanted to know this, or changed their mind.
+        nearby.ask(home.server.address())
         lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
             home.greet()
             launch { home.loadFilms() }
@@ -108,6 +114,7 @@ fun Rooms(door: Door, home: Home) {
             while (true) {
                 home.loadDevices()
                 delay(15_000)
+                if (home.shelf == null) home.loadFilms()
             }
         }
     }
@@ -116,11 +123,15 @@ fun Rooms(door: Door, home: Home) {
     BackHandler(home.path.isEmpty() && home.room != Room.DEVICES) { home.go(Room.DEVICES) }
 
     val kept = rememberSaveableStateHolder()
-    val page: @Composable () -> Unit = {
-        kept.SaveableStateProvider("${home.room} ${home.path.size} $route") {
-            CompositionLocalProvider(LocalSpot provides rememberSpot()) { Page(door, home, route) }
+    // Turning a phone moves the page to another place, with everything that someone did there.
+    val movable = remember {
+        movableContentOf { place: String, there: Route? ->
+            kept.SaveableStateProvider(place) {
+                CompositionLocalProvider(LocalSpot provides rememberSpot(), LocalNotes provides { Notes(home) }) { Page(door, home, there) }
+            }
         }
     }
+    val page: @Composable () -> Unit = { movable("${home.room} ${home.path.size} $route", route) }
     val isWide = with(LocalWindowInfo.current.containerDpSize) { width >= 600.dp && height >= 360.dp }
     Box(Modifier.fillMaxSize()) {
         when {

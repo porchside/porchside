@@ -23,13 +23,16 @@ final class ScreenLine {
     let device: Device
     /// What draws it.
     @ObservationIgnored weak var surface: ScreenView?
-    @ObservationIgnored private let server: Server
+    @ObservationIgnored private let home: Home
     @ObservationIgnored private var live: Live?
     @ObservationIgnored private var work: Task<Void, Never>?
     @ObservationIgnored private let painter = Painter()
+    @ObservationIgnored private var isLeft = false
 
-    init(server: Server, device: Device) {
-        self.server = server
+    private var server: Server { home.server }
+
+    init(home: Home, device: Device) {
+        self.home = home
         self.device = device
         fingers = Fingers(screen: core)
         #if os(tvOS)
@@ -44,6 +47,8 @@ final class ScreenLine {
         (stage, problem) = (.looking, "")
         do {
             let found = try await server.screenWays(id: device.id)
+            // Someone may have closed the page by now.
+            guard !isLeft else { return }
             ways = found
             if username.isEmpty { username = found.username }
             way = found.ways.first
@@ -103,8 +108,19 @@ final class ScreenLine {
         live?.close()
     }
 
-    func close() {
+    func leave() {
+        isLeft = true
+        close()
+    }
+
+    /// Lets go of everything that someone holds, here and there.
+    func letGo() {
         send(core.letGo())
+        held = []
+    }
+
+    func close() {
+        letGo()
         work?.cancel()
         live?.close()
         live = nil
@@ -155,7 +171,7 @@ final class ScreenLine {
 
     /// Sends what was copied here, and then pastes it there.
     func paste() {
-        if let text = UIPasteboard.general.string { send([core.copyMessage(text: text)]) }
+        guard bring() else { return }
         let isMac = device.os == "macos"
         press(Key(code: isMac ? "MetaLeft" : "ControlLeft", key: isMac ? "Meta" : "Control"), Key(code: "KeyV", key: "v"))
     }
@@ -165,7 +181,17 @@ final class ScreenLine {
     func bringCopied() {
         guard UIPasteboard.general.changeCount != lastCopied, UIPasteboard.general.hasStrings else { return }
         lastCopied = UIPasteboard.general.changeCount
-        if let text = UIPasteboard.general.string { send([core.copyMessage(text: text)]) }
+        _ = bring()
+    }
+
+    private func bring() -> Bool {
+        guard let text = UIPasteboard.general.string else { return true }
+        guard let message = core.copyMessage(text: text) else {
+            home.say("This is too much text for \(device.name). Send it as a file instead.", isBad: true)
+            return false
+        }
+        send([message])
+        return true
     }
     #endif
 }

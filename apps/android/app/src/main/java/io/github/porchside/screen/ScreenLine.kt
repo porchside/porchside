@@ -12,7 +12,9 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.core.content.getSystemService
 import androidx.core.graphics.createBitmap
+import io.github.porchside.base.Home
 import io.github.porchside.base.Live
+import io.github.porchside.base.quietly
 import io.github.porchside.base.words
 import io.github.porchside.core.Device
 import io.github.porchside.core.Fingers
@@ -23,7 +25,6 @@ import io.github.porchside.core.ScreenNews
 import io.github.porchside.core.ScreenPart
 import io.github.porchside.core.ScreenWay
 import io.github.porchside.core.ScreenWays
-import io.github.porchside.core.Server
 import io.github.porchside.core.keyForLetter
 import io.github.porchside.look.isTv
 import kotlinx.coroutines.CancellationException
@@ -34,7 +35,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 /** The screen of a device while someone uses it. */
-class ScreenLine(context: Context, private val server: Server, val device: Device, private val scope: CoroutineScope) {
+class ScreenLine(context: Context, private val home: Home, val device: Device, private val scope: CoroutineScope) {
     enum class Stage { LOOKING, ASKING, OPENING, OPEN, ENDED }
 
     var stage by mutableStateOf(Stage.LOOKING)
@@ -60,6 +61,7 @@ class ScreenLine(context: Context, private val server: Server, val device: Devic
     var surface: ScreenView? = null
     var picture: Bitmap? = null
         private set
+    private val server get() = home.server
     private var live: Live? = null
     private var work: Job? = null
 
@@ -113,7 +115,8 @@ class ScreenLine(context: Context, private val server: Server, val device: Devic
                 }
                 is ScreenNews.Pointer -> surface?.show(BitmapFactory.decodeByteArray(told.picture, 0, told.picture.size), told.x.toInt(), told.y.toInt())
                 is ScreenNews.Copied -> {
-                    clipboard?.setPrimaryClip(ClipData.newPlainText(device.name, told.text))
+                    // Android doesn't take texts that are too long.
+                    quietly { clipboard?.setPrimaryClip(ClipData.newPlainText(device.name, told.text)) }
                     lastCopied = copiedAt
                 }
                 is ScreenNews.Ended -> end(told.reason, told.signIn)
@@ -146,8 +149,14 @@ class ScreenLine(context: Context, private val server: Server, val device: Devic
         live?.close()
     }
 
-    fun close() {
+    /** Lets go of everything that someone holds, here and there. */
+    fun letGo() {
         send(core.letGo())
+        held = emptyList()
+    }
+
+    fun close() {
+        letGo()
         work?.cancel()
         live?.close()
         live = null
@@ -201,7 +210,7 @@ class ScreenLine(context: Context, private val server: Server, val device: Devic
 
     /** Sends what was copied here, and then pastes it there. */
     fun paste() {
-        copied()?.let { send(listOf(core.copyMessage(it))) }
+        if (!bring()) return
         press(if (device.os == "macos") MODIFIERS.getValue("Cmd") else MODIFIERS.getValue("Ctrl"), Key("KeyV", "v"))
     }
 
@@ -209,7 +218,14 @@ class ScreenLine(context: Context, private val server: Server, val device: Devic
     fun bringCopied() {
         if (copiedAt == lastCopied) return
         lastCopied = copiedAt
-        copied()?.let { send(listOf(core.copyMessage(it))) }
+        bring()
+    }
+
+    private fun bring(): Boolean {
+        val message = core.copyMessage(copied() ?: return true)
+        if (message == null) home.say("This is too much text for ${device.name}. Send it as a file instead.", bad = true)
+        else send(listOf(message))
+        return message != null
     }
 
     private companion object {

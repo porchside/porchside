@@ -37,7 +37,9 @@ import java.io.OutputStream
 import java.util.UUID
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 /** A file on its way to this phone. */
@@ -106,8 +108,17 @@ class Fetching(val name: String, val total: Long) {
 
     private suspend fun get(home: Home, address: String, into: OutputStream) = withContext(Dispatchers.IO) {
         Porter.begin(home.app)
+        val call = Connection.client.newCall(Connection.ask(address, home.server.headers()).build())
+        // Someone can cancel it even while nothing arrives.
+        val guard = launch {
+            try {
+                awaitCancellation()
+            } finally {
+                call.cancel()
+            }
+        }
         try {
-            Connection.client.newCall(Connection.ask(address, home.server.headers()).build()).await().use { answer ->
+            call.await().use { answer ->
                 if (answer.code != 200) home.server.check(answer.code.toUShort(), answer.body.bytes())
                 val source = answer.body.byteStream()
                 val piece = ByteArray(64 * 1024)
@@ -124,8 +135,10 @@ class Fetching(val name: String, val total: Long) {
                 }
             }
         } catch (_: IOException) {
+            ensureActive()
             throw Problem.Unreachable("The connection was lost.")
         } finally {
+            guard.cancel()
             Porter.end()
         }
     }

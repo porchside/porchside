@@ -19,7 +19,11 @@ export function followField(
     before = [];
   };
 
-  around.addEventListener("beforeinput", () => (before = [...field.value]), true);
+  around.addEventListener("beforeinput", (event) => {
+    before = [...field.value];
+    // Nothing would change here, but there may be something to delete there.
+    if (!before.length && event.inputType === "deleteContentBackward") changed(1, "");
+  }, true);
   around.addEventListener("input", (event) => {
     event.stopPropagation();
     const now = [...field.value];

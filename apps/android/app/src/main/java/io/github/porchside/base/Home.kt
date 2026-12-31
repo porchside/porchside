@@ -1,6 +1,7 @@
 package io.github.porchside.base
 
 import android.app.Application
+import android.util.LruCache
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
@@ -8,6 +9,7 @@ import androidx.compose.runtime.setValue
 import io.github.porchside.core.Device
 import io.github.porchside.core.FileAccess
 import io.github.porchside.core.FileKind
+import io.github.porchside.core.Listing
 import io.github.porchside.core.Problem
 import io.github.porchside.core.Server
 import io.github.porchside.core.Shelf
@@ -70,6 +72,9 @@ class Home(val app: Application, val server: Server, user: User, private val doo
     var note by mutableStateOf<Note?>(null)
         private set
     val transfers = Transfers(app, this)
+
+    /** The folders that were open last, so that coming back to one doesn't lose the place. */
+    val folders = LruCache<String, Listing>(30)
 
     // Where someone is
 

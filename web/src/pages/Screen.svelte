@@ -7,7 +7,8 @@
   import { api, message, type Device } from "../lib/api";
   import { followFingers } from "../lib/fingers";
   import { changesField, followField } from "../lib/keyboard";
-  import { endsUnheard, isSymbol, RemoteScreen, shortcut, translate, type Pointer, type Way, type Ways } from "../lib/screen";
+  import { toast } from "../lib/session.svelte";
+  import { endsUnheard, isLetter, isSymbol, RemoteScreen, shortcut, translate, type Pointer, type Way, type Ways } from "../lib/screen";
 
   let { id }: { id: number } = $props();
   let device = $state<Device>();
@@ -17,6 +18,9 @@
   let problem = $state("");
   let stage = $state<"looking" | "asking" | "opening" | "open" | "ended">("looking");
   let screen: RemoteScreen | undefined;
+  let left = false;
+  /** What was typed on a phone isn't what stands before the cursor any more. */
+  let forget = () => {};
   let whole: HTMLElement;
   let area: HTMLElement;
   let canvas: HTMLCanvasElement;
@@ -43,6 +47,7 @@
     [stage, problem] = ["looking", ""];
     try {
       const [devices, found] = await Promise.all([api<Device[]>("GET", "/devices"), api<Ways>("GET", `/devices/${id}/screen`)]);
+      if (left) return;
       device = devices.find((item) => item.id === id);
       ways = found;
       form.username ||= found.username;
@@ -64,8 +69,9 @@
   function open(event?: SubmitEvent) {
     event?.preventDefault();
     if (!way) return;
-    [stage, problem, pointer] = ["opening", "", undefined];
+    [stage, problem, pointer, held] = ["opening", "", undefined, {}];
     zoom = { by: 1, x: 0, y: 0 };
+    forget();
     screen?.close();
     screen = new RemoteScreen(id, way, { ...form, ...bestSize() }, canvas, {
       size(width, height) {
@@ -93,6 +99,7 @@
   }
 
   function point(x: number, y: number, buttons = 0) {
+    if (buttons) forget();
     place = { x: Math.min(Math.max(x, 0), size.width - 1), y: Math.min(Math.max(y, 0), size.height - 1) };
     screen?.point(place.x, place.y, buttons);
   }
@@ -124,7 +131,7 @@
   function key(event: KeyboardEvent) {
     if (stage !== "open" || event.key === "F11" || changesField(event)) return;
     const down = event.type === "keydown";
-    const pastes = down && shortcut(event) && event.code === "KeyV";
+    const pastes = down && shortcut(event) && isLetter(event, "v");
     // The browser only hands over what was copied if it may do its part.
     if (!pastes) event.preventDefault();
     const [code, letter] = translate(event, device?.os ?? "");
@@ -143,12 +150,16 @@
   }
 
   function paste(event: ClipboardEvent) {
-    if (stage !== "open") return;
+    if (stage !== "open" || !screen) return;
     event.preventDefault();
     clearTimeout(pasting);
     const text = event.clipboardData?.getData("text/plain");
-    if (text) screen?.copy(text);
-    screen?.press(["KeyV", "v"]);
+    if (text && !screen.copy(text)) return toast(`This is too much text for ${name}. Send it as a file instead.`, true);
+    // The key that begins this shortcut is only held if it was pressed on the canvas.
+    const first = names[device?.os === "macos" ? "Cmd" : "Ctrl"];
+    screen.press(...(screen.holds(first[1]) ? [] : [first]), ["KeyV", "v"]);
+    release();
+    forget();
   }
 
   function limited(by: number, x: number, y: number) {
@@ -182,6 +193,10 @@
     held[label] = !held[label];
     screen?.key(...names[label], held[label]);
   }
+  function letGo() {
+    screen?.letGo();
+    held = {};
+  }
   function release() {
     for (const label of Object.keys(held)) if (held[label]) hold(label);
   }
@@ -194,6 +209,7 @@
       const letter = added.toLowerCase();
       screen?.press([/\d/.test(letter) ? `Digit${letter}` : `Key${letter.toUpperCase()}`, letter]);
       release();
+      forget();
     } else screen?.type(added);
   }
 
@@ -221,7 +237,7 @@
     }
     // Svelte listens in a way that can't stop the page from moving.
     canvas.addEventListener("wheel", wheel, { passive: false });
-    followField(field, field.parentElement!, typed);
+    forget = followField(field, field.parentElement!, typed);
     const done = followFingers(area, {
       touchpad: () => touchpad,
       find,
@@ -242,6 +258,7 @@
     });
     void look();
     return () => {
+      left = true;
       observer.disconnect();
       view?.removeEventListener("resize", covered);
       view?.removeEventListener("scroll", covered);
@@ -252,7 +269,7 @@
   });
 </script>
 
-<svelte:window onblur={() => screen?.letGo()} />
+<svelte:window onblur={letGo} />
 <svelte:document onpaste={paste} />
 
 <div class="screen" bind:this={whole} style:top={seen && `${seen.top}px`} style:height={seen && `${seen.height}px`}>
@@ -280,7 +297,7 @@
       style:width="{size.width * scale}px" style:height="{size.height * scale}px" style:cursor
       style:transform="translate({zoom.x}px, {zoom.y}px) scale({zoom.by})"
       onpointerdown={mouse} onpointermove={mouse} onpointerup={mouse} oncontextmenu={(event) => event.preventDefault()}
-      onkeydown={key} onkeyup={key} onblur={() => screen?.letGo()}
+      onkeydown={key} onkeyup={key} onblur={letGo}
     ></canvas>
     {#if stage === "open" && touchpad}
       <div class="pointer" style:transform="translate({zoom.x + (place.x - size.width / 2) * scale * zoom.by}px, {zoom.y + (place.y - size.height / 2) * scale * zoom.by}px)">
@@ -349,12 +366,16 @@
   <div class={["keys", { gone: stage !== "open" }]}>
     <!-- Phones only show their keyboard for something that can be typed into. -->
     <textarea bind:this={field} class="sr" aria-label="Type on {name}" tabindex="-1" autocapitalize="none" autocomplete="off" spellcheck="false"
-      onkeydown={(event) => { if (!changesField(event) && event.key === "Backspace" && !field.value) screen?.press(["Backspace", "Backspace"]); }}></textarea>
+      onkeydown={(event) => {
+        if (changesField(event) || event.key !== "Backspace" || field.value) return;
+        event.preventDefault();
+        screen?.press(["Backspace", "Backspace"]);
+      }}></textarea>
     {#each holds as label (label)}
       <button class={{ held: held[label] }} aria-pressed={!!held[label]} onpointerdown={(event) => event.preventDefault()} onclick={() => hold(label)}>{label}</button>
     {/each}
     {#each extra as [label, code, letter] (label)}
-      <button onpointerdown={(event) => event.preventDefault()} onclick={() => { screen?.press([code, letter]); release(); }}>{label}</button>
+      <button onpointerdown={(event) => event.preventDefault()} onclick={() => { screen?.press([code, letter]); release(); forget(); }}>{label}</button>
     {/each}
   </div>
 </div>

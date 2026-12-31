@@ -76,7 +76,12 @@ const START_TIMEOUT: Duration = Duration::from_secs(45);
 const SIGN_IN_TIMEOUT: Duration = Duration::from_secs(20);
 const LET_GO_TIMEOUT: Duration = Duration::from_secs(2);
 const CLOSE_TIMEOUT: Duration = Duration::from_secs(5);
-const MAX_MESSAGE: usize = 256 * 1024;
+/// Enough for the longest text that can be copied, whatever its letters are.
+const MAX_MESSAGE: usize = 4 * 1024 * 1024;
+/// How many of them may wait for a slow device.
+const WAITING: usize = 16;
+/// Nobody types more than this at once.
+const MAX_TYPED: usize = 256 * 1024;
 /// Pictures on their way at once. With two, the next is there when one is drawn.
 const PICTURES: usize = 2;
 const MAX_FIELD: usize = 1000;
@@ -467,7 +472,7 @@ async fn carry(
     let pasteboard = mac
         .filter(|(username, _)| *username == sign_in.username)
         .map(|(_, session)| Pasteboard::new(session, view.clone()));
-    let (tell, said) = mpsc::channel(256);
+    let (tell, said) = mpsc::channel(WAITING);
     let work = follow(line, kind, sign_in, view.clone(), said, pasteboard, entered);
     let mut device = pin!(work);
     let (mut sink, mut stream) = socket.split();
@@ -618,6 +623,7 @@ async fn listen(
                     room.add_permits(1);
                 }
             }
+            Ok(Said::Text { text }) if text.len() > MAX_TYPED => {}
             Ok(said) => {
                 held.notice(&said);
                 if tell.send(said).await.is_err() {

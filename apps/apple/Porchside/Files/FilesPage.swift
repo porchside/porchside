@@ -104,6 +104,7 @@ struct FilesPage: View {
         .refreshable { await load() }
         .safeAreaInset(edge: .bottom) { if isChoosing { bar } }
         .overlay { if let fetching { FetchingView(fetching: fetching) } }
+        .onDisappear { fetching?.task?.cancel() }
         .quickLookPreview($opened)
         .sheet(item: $sharing) { ShareSheet(files: [$0.file]) }
         .fileImporter(isPresented: $isPicking, allowedContentTypes: [.item, .folder], allowsMultipleSelection: true) { result in
@@ -355,10 +356,11 @@ struct FilesPage: View {
             : home.server.archiveAddress(device: device, folder: listing?.path ?? path, names: entries.map(\.name))
         let name = isSingle ? entries[0].name : "\(entries.count == 1 ? entries[0].name : title).zip"
         let now = Fetching(name: name, total: isSingle ? entries[0].size : 0)
+        fetching?.task?.cancel()
         fetching = now
         now.task = Task {
             await home.attempt { use(try await now.run(address, server: home.server)) }
-            fetching = nil
+            if fetching === now { fetching = nil }
         }
     }
     #endif
@@ -522,6 +524,8 @@ private struct PlaceForm: View {
                 .disabled(folder.isEmpty)
             }
         }
+        // The folder was one of the device before.
+        .onChange(of: to) { folder = "" }
     }
 }
 
@@ -532,6 +536,7 @@ struct FolderPicker: View {
     @Environment(Home.self) private var home
     @State private var listing: Listing?
     @State private var problem = ""
+    @State private var opening: Task<Void, Never>?
 
     var body: some View {
         VStack(alignment: .leading, spacing: Space.gap * 0.7) {
@@ -549,6 +554,7 @@ struct FolderPicker: View {
             }
         }
         .task { open("") }
+        .onDisappear { opening?.cancel() }
     }
 
     private func row(_ name: String, _ icon: String) -> some View {
@@ -559,12 +565,15 @@ struct FolderPicker: View {
     }
 
     private func open(_ to: String) {
-        Task {
+        opening?.cancel()
+        opening = Task {
             do {
                 let found = try await home.server.files(device: device, path: to)
+                // Another folder or device may have been chosen since.
+                guard !Task.isCancelled else { return }
                 (listing, path, problem) = (found, found.path, "")
             } catch {
-                problem = home.words(for: error)
+                if !Task.isCancelled { problem = home.words(for: error) }
             }
         }
     }

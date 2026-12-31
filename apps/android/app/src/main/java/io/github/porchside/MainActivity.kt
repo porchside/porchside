@@ -79,7 +79,9 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun follow(intent: Intent?) {
-        if (intent?.action == Intent.ACTION_VIEW) intent.dataString?.let(door::open)
+        // Coming back from the recent apps brings the old link again.
+        if (intent == null || (intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) != 0) return
+        if (intent.action == Intent.ACTION_VIEW) intent.dataString?.let(door::open)
     }
 }
 

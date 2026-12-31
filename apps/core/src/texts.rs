@@ -44,6 +44,11 @@ struct State {
 }
 
 impl State {
+    fn is_paused(&self) -> bool {
+        self.paused_until
+            .is_some_and(|until| Instant::now() < until)
+    }
+
     /// How far everything is there from a moment on.
     fn ready_until(&self, at: f64) -> f64 {
         self.ready.iter().fold(at, |end, &(from, until)| {
@@ -98,7 +103,8 @@ impl Texts {
     /// that is there.
     pub async fn follow(&self, time: f64) -> bool {
         let Some((from, seconds)) = self.wanted(time) else {
-            return true;
+            // It goes on being missing until the next try.
+            return !self.state().is_paused();
         };
         let found = self.load(from, seconds).await;
         let mut state = self.state();
@@ -153,10 +159,7 @@ impl Texts {
         {
             return None;
         }
-        if state
-            .paused_until
-            .is_some_and(|until| Instant::now() < until)
-        {
+        if state.is_paused() {
             return None;
         }
         let seconds = if end > at { MORE } else { FIRST };
@@ -321,7 +324,7 @@ mod tests {
         assert_eq!(said(&texts, 26.0), "");
         // The second time fails, and then it waits before it tries again.
         assert!(!texts.follow(1.0).await);
-        assert!(texts.follow(2.0).await);
+        assert!(!texts.follow(2.0).await);
         assert_eq!(film.0.lock().unwrap().len(), 2);
         texts.state().paused_until = None;
         assert!(texts.follow(2.0).await);

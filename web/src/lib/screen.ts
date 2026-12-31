@@ -44,6 +44,9 @@ export function parts(data: ArrayBuffer): Part[] {
   return found;
 }
 
+/** Devices don't take more letters than this at once. */
+const MOST_COPIED = 1024 * 1024;
+
 /** Shows the screen of a device on a canvas, and passes on what is done there. */
 export class RemoteScreen {
   private socket: WebSocket;
@@ -147,7 +150,15 @@ export class RemoteScreen {
   }
 
   type = (text: string) => this.send({ type: "text", text });
-  copy = (text: string) => this.send({ type: "copied", text });
+  /** Whether the text isn't too long for it. */
+  copy(text: string) {
+    if (text.length > MOST_COPIED) return false;
+    this.send({ type: "copied", text });
+    return true;
+  }
+
+  /** Whether a key such as Control is held down there right now. */
+  holds = (key: string) => [...this.held.values()].includes(key);
 
   /** Someone who goes to another window lets go of the keys there. */
   letGo = () => {
@@ -182,6 +193,10 @@ export const isSymbol = (event: KeyboardEvent) =>
 
 /** The key for shortcuts on this keyboard. */
 export const shortcut = (event: KeyboardEvent) => (ownMac ? event.metaKey && !event.ctrlKey : event.ctrlKey && !event.metaKey) && !event.altKey;
+
+/** Letters may be somewhere else on this keyboard, or be of another alphabet. */
+export const isLetter = (event: KeyboardEvent, letter: string) =>
+  /^[a-z]$/i.test(event.key) ? event.key.toLowerCase() === letter : event.code === `Key${letter.toUpperCase()}`;
 
 /** Macs don't tell when a key is let go while Command is held. */
 export const endsUnheard = (event: KeyboardEvent) => ownMac && event.metaKey && !["Meta", "Shift", "Control", "Alt"].includes(event.key);

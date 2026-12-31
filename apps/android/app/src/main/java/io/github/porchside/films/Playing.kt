@@ -14,10 +14,14 @@ import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
+import androidx.media3.common.TrackSelectionOverride
+import androidx.media3.common.Tracks
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.okhttp.OkHttpDataSource
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.ProgressiveMediaSource
+import androidx.media3.exoplayer.upstream.DefaultLoadErrorHandlingPolicy
+import androidx.media3.exoplayer.upstream.LoadErrorHandlingPolicy
 import io.github.porchside.base.Connection
 import io.github.porchside.base.Home
 import io.github.porchside.base.quietly
@@ -34,6 +38,7 @@ import io.github.porchside.core.soundChoices
 import io.github.porchside.core.textChoices
 import io.github.porchside.core.usualText
 import java.util.Locale
+import kotlin.math.abs
 import kotlin.math.roundToInt
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -51,10 +56,18 @@ fun newPlayer(context: Context): ExoPlayer = ExoPlayer.Builder(context)
     .build()
 
 @OptIn(UnstableApi::class)
-fun ExoPlayer.load(address: String, server: Server, at: Long = 0) {
+fun ExoPlayer.load(address: String, server: Server, at: Long = 0, isConverted: Boolean = false) {
     val source = OkHttpDataSource.Factory(Connection.client).setDefaultRequestProperties(server.headers().associate { it.name to it.value })
-    setMediaSource(ProgressiveMediaSource.Factory(source).createMediaSource(MediaItem.fromUri(address)), at)
+    val factory = ProgressiveMediaSource.Factory(source)
+    // By itself, it would begin again at the start of what is converted.
+    if (isConverted) factory.setLoadErrorHandlingPolicy(NoSecondTry)
+    setMediaSource(factory.createMediaSource(MediaItem.fromUri(address)), at)
     prepare()
+}
+
+@OptIn(UnstableApi::class)
+private object NoSecondTry : DefaultLoadErrorHandlingPolicy() {
+    override fun getRetryDelayMsFor(loadErrorInfo: LoadErrorHandlingPolicy.LoadErrorInfo) = C.TIME_UNSET
 }
 
 /** A film while someone watches it. */
@@ -95,6 +108,9 @@ class Playing(context: Context, private val home: Home, private val settings: an
     private var begin = 0.0
     private var texts: Texts? = null
     private var starting: Job? = null
+    private var asked = 0L
+    private var hasPlayed = false
+    private var failedAt = -1.0
 
     init {
         player.addListener(object : Player.Listener {
@@ -106,8 +122,10 @@ class Playing(context: Context, private val home: Home, private val settings: an
 
             // Such as when a call comes in, or headphones are pulled out.
             override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
-                if (problem.isEmpty() && !isWaiting) isPaused = !playWhenReady
+                if (problem.isEmpty() && reason != Player.PLAY_WHEN_READY_CHANGE_REASON_USER_REQUEST) isPaused = !playWhenReady
             }
+
+            override fun onTracksChanged(tracks: Tracks) = chooseSound(tracks)
 
             override fun onPlayerError(error: PlaybackException) = fail()
         })
@@ -124,8 +142,10 @@ class Playing(context: Context, private val home: Home, private val settings: an
     // Opening
 
     fun open(id: Long) {
+        asked = id
         film = null
         problem = ""
+        isPaused = false
         isWaiting = true
         isOver = false
         player.stop()
@@ -154,8 +174,9 @@ class Playing(context: Context, private val home: Home, private val settings: an
     private fun start(at: Double) {
         val film = film ?: return
         starting?.cancel()
+        player.stop()
         isWaiting = true
-        isPaused = false
+        hasPlayed = false
         problem = ""
         time = if (at > 0.5) at else 0.0
         starting = scope.launch {
@@ -166,17 +187,41 @@ class Playing(context: Context, private val home: Home, private val settings: an
                 } else {
                     val start = if (way == Way.COPY) server.startPoint(film.item.id, time) else time
                     begin = start
-                    player.load(server.convertedAddress(film.item.id, start, way == Way.CONVERT, track.toUInt()), server)
+                    player.load(server.convertedAddress(film.item.id, start, way == Way.CONVERT, track.toUInt()), server, isConverted = true)
                 }
-                player.playWhenReady = true
+                // Someone may have paused it, or left the app.
+                player.playWhenReady = !isPaused
             }
         }
+    }
+
+    /** In a file that is played as it is, the player can find every sound. */
+    private fun chooseSound(tracks: Tracks) {
+        if (way != Way.DIRECT || tracks.isEmpty) return
+        val sounds = tracks.groups.filter { it.type == C.TRACK_TYPE_AUDIO }
+        if (sounds.size < 2 && track == 0L) return
+        if (sounds.size != film?.info?.audio?.size) {
+            // It doesn't know all of them, so the server has to pick the right one.
+            if (track != 0L) {
+                way = Way.COPY
+                start(time)
+            }
+            return
+        }
+        val chosen = sounds[track.toInt()]
+        if (chosen.isSelected) return
+        player.trackSelectionParameters = player.trackSelectionParameters.buildUpon()
+            .setOverrideForType(TrackSelectionOverride(chosen.mediaTrackGroup, 0)).build()
     }
 
     /** Some files claim to be playable and then aren't. */
     private fun fail() {
         val next = nextWay(way)
-        if (film?.info?.video != null && next != null) {
+        if (way != Way.DIRECT && hasPlayed && abs(time - failedAt) > 1) {
+            // It worked until now, so the connection was lost, or it was paused for so long that the server gave up.
+            failedAt = time
+            start(time)
+        } else if (film?.info?.video != null && next != null) {
             way = next
             start(time)
         } else {
@@ -195,6 +240,7 @@ class Playing(context: Context, private val home: Home, private val settings: an
 
     private fun tick() {
         if (player.playbackState != Player.STATE_READY) return
+        hasPlayed = true
         time = begin + player.currentPosition / 1000.0
         val texts = texts
         if (texts == null) {
@@ -247,12 +293,10 @@ class Playing(context: Context, private val home: Home, private val settings: an
         if (way == Way.DIRECT && player.playbackState != Player.STATE_IDLE) {
             time = goal
             player.seekTo((goal * 1000).toLong())
-            return
+        } else {
+            // In what is converted on its way here, there are no other moments to go to.
+            start(goal)
         }
-        // What has already arrived is a short way.
-        val inside = ((goal - begin) * 1000).toLong()
-        if (inside in player.currentPosition..player.bufferedPosition) player.seekTo(inside) else start(goal)
-        time = goal
     }
 
     fun playNext() {
@@ -264,7 +308,9 @@ class Playing(context: Context, private val home: Home, private val settings: an
     }
 
     fun retry() {
-        film?.let { start(if (time > 0) time else it.start) }
+        val film = film ?: return open(asked)
+        isPaused = false
+        start(if (time > 0) time else film.start)
     }
 
     private val names: Map<String, String>

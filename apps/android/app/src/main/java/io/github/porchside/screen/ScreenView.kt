@@ -160,7 +160,7 @@ class ScreenView(context: Context, private val line: ScreenLine, private val onT
 
     override fun onWindowFocusChanged(hasWindowFocus: Boolean) {
         super.onWindowFocusChanged(hasWindowFocus)
-        if (!hasWindowFocus) line.send(line.core.letGo())
+        if (!hasWindowFocus) line.letGo()
     }
 
     private fun follow(event: KeyEvent, isDown: Boolean): Boolean {

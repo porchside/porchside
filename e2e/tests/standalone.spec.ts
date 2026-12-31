@@ -242,6 +242,9 @@ test("the screen of a device can be used with fingers", async ({ browser }) => {
   const context = await browser.newContext({ ...phones["Pixel 7"], storageState: await page.context().storageState() });
   const phone = await context.newPage();
   watchErrors(phone);
+  await phone.goto("/device/2/screen");
+  await phone.getByLabel("Password").tap();
+  await expect(phone.getByLabel("Password")).toBeFocused();
   const { sent, screen } = await openScreen(phone);
   const said = (text: string) => expect.poll(() => sent.some((message) => message.includes(text)), text).toBe(true);
   await look(phone, "phone-screen");

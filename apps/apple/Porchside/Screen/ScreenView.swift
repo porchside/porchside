@@ -63,6 +63,8 @@ final class ScreenView: UIView {
 
     func show(_ picture: CGImage) {
         still { screen.contents = picture }
+        // It may have another size than the last one.
+        place()
     }
 
     /// Without a picture, it is an arrow.
@@ -221,7 +223,7 @@ final class ScreenView: UIView {
     }
 
     override func pressesCancelled(_ presses: Set<UIPress>, with event: UIPressesEvent?) {
-        line.send(line.core.letGo())
+        line.letGo()
         super.pressesCancelled(presses, with: event)
     }
 

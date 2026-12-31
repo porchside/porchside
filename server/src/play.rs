@@ -213,11 +213,13 @@ fn summarise(probe: &Value) -> Value {
             .iter()
             .filter(move |stream| stream["codec_type"] == kind)
     };
+    // Some kinds are unknown to ffmpeg as well.
+    let codec = |stream: &Value| stream["codec_name"].as_str().unwrap_or("unknown").to_owned();
     let video = of_kind("video")
         .find(|stream| stream["disposition"]["attached_pic"] != 1)
         .map(|stream| {
             json!({
-                "codec": stream["codec_name"],
+                "codec": codec(stream),
                 "profile": stream["profile"],
                 "pixels": stream["pix_fmt"],
                 "height": stream["height"],
@@ -226,7 +228,7 @@ fn summarise(probe: &Value) -> Value {
     let audio: Vec<Value> = of_kind("audio")
         .map(|stream| {
             json!({
-                "codec": stream["codec_name"],
+                "codec": codec(stream),
                 "channels": stream["channels"],
                 "language": stream["tags"]["language"],
                 "title": stream["tags"]["title"],
@@ -602,6 +604,14 @@ mod tests {
         assert_eq!(info["texts"].as_array().unwrap().len(), 1);
         assert_eq!(info["texts"][0]["index"], 1);
         assert_eq!(info["texts"][0]["forced"], true);
+    }
+
+    #[test]
+    fn unknown_kinds_have_a_name_too() {
+        let probe = json!({ "streams": [{ "codec_type": "video" }, { "codec_type": "audio" }] });
+        let info = summarise(&probe);
+        assert_eq!(info["video"]["codec"], "unknown");
+        assert_eq!(info["audio"][0]["codec"], "unknown");
     }
 
     #[test]

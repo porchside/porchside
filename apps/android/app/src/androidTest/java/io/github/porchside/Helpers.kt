@@ -183,7 +183,13 @@ abstract class AppTests {
 
     /** Checks that a film goes on, and that its picture and subtitles belong together. */
     fun watch(from: Double) {
-        until("the film is after second $from", 60) { (said ?: 0.0) > from }
+        var isAgain = false
+        until("the film is after second $from", 60) {
+            val now = said ?: 0.0
+            isAgain = from > 10 && now > 0 && now < 2.5
+            now > from || isAgain
+        }
+        if (isAgain) throw AssertionError("The film began again")
         var last = ""
         repeat(8) {
             val (shown, said) = shown() to said

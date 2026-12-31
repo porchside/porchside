@@ -65,7 +65,9 @@ struct PlayerPage: View {
         }
         .task(id: touched) {
             try? await Task.sleep(for: .seconds(4))
-            if !Task.isCancelled, let playing, !playing.isPaused, !playing.isWaiting, !isChoosing { isShown = false }
+            // VoiceOver can only read what is there.
+            guard !Task.isCancelled, !UIAccessibility.isVoiceOverRunning, !isChoosing else { return }
+            if let playing, !playing.isPaused, !playing.isWaiting { isShown = false }
         }
         .onChange(of: playing?.isWaiting) { touched += 1 }
         .onChange(of: playing?.isPaused) { wake() }
@@ -150,6 +152,9 @@ struct PlayerPage: View {
             #endif
         }
         .padding(Space.gap * 1.3)
+        #if os(tvOS)
+        .environment(\.onFocus) { touched += 1 }
+        #endif
         .background {
             LinearGradient(
                 stops: [.init(color: .black.opacity(0.7), location: 0), .init(color: .clear, location: 0.3),
@@ -184,11 +189,22 @@ struct PlayerPage: View {
     }
 }
 
+#if os(tvOS)
+private extension EnvironmentValues {
+    /// Going from one button to the next keeps them there.
+    @Entry var onFocus: () -> Void = {}
+}
+#endif
+
 private struct RoundButton: View {
     let name: String
     let icon: String
     var isLarge = false
     let action: () -> Void
+    #if os(tvOS)
+    @Environment(\.onFocus) private var onFocus
+    @FocusState private var isFocused: Bool
+    #endif
 
     var body: some View {
         let size = Space.gap * (isLarge ? 4.6 : 3.4)
@@ -203,6 +219,8 @@ private struct RoundButton: View {
         }
         #if os(tvOS)
         .buttonBorderShape(.circle)
+        .focused($isFocused)
+        .onChange(of: isFocused) { if isFocused { onFocus() } }
         #else
         .buttonStyle(.plain)
         #endif
@@ -248,6 +266,7 @@ private struct Timeline: View {
             .animation(.easeOut(duration: 0.15), value: isFocused)
             .focusable()
             .focused($isFocused)
+            .onChange(of: isFocused) { if isFocused { onTouch() } }
             .onMoveCommand { direction in
                 if direction == .left { step(-1) }
                 if direction == .right { step(1) }

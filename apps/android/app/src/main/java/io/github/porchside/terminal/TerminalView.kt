@@ -58,7 +58,6 @@ class TerminalView(context: Context, private val line: TerminalLine) : View(cont
     init {
         isFocusable = true
         isFocusableInTouchMode = true
-        contentDescription = "Terminal"
         defaultFocusHighlightEnabled = false
     }
 
@@ -72,7 +71,7 @@ class TerminalView(context: Context, private val line: TerminalLine) : View(cont
     override fun onInitializeAccessibilityNodeInfo(info: AccessibilityNodeInfo) {
         super.onInitializeAccessibilityNodeInfo(info)
         info.viewIdResourceName = "terminal"
-        info.text = line.core.sheet().rows.joinToString("\n") { row -> row.runs.joinToString("") { it.text } }.trim()
+        info.text = line.core.sheet().rows.joinToString("\n") { row -> row.runs.joinToString("") { it.text } }.trim().ifEmpty { "Terminal" }
     }
 
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {

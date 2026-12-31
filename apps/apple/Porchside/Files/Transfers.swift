@@ -63,12 +63,20 @@ final class Transfers {
     func watch() {
         guard watching == nil, home != nil else { return }
         watching = Task {
-            repeat {
-                guard let now = try? await server.copies() else { break }
-                copies = now
-                guard now.contains(where: { $0.stage == .running }) else { break }
-                try? await Task.sleep(for: .milliseconds(800))
-            } while !Task.isCancelled
+            while !Task.isCancelled {
+                if let now = try? await server.copies() {
+                    let going = Set(copies.filter { $0.stage == .running }.map(\.id))
+                    for copy in now where copy.stage == .failed && going.contains(copy.id) {
+                        home?.say("\(copy.name): \(copy.error ?? "It couldn't be copied.")", isBad: true)
+                    }
+                    copies = now
+                    guard now.contains(where: { $0.stage == .running }) else { break }
+                    try? await Task.sleep(for: .milliseconds(800))
+                } else {
+                    // The connection may come back.
+                    try? await Task.sleep(for: .seconds(4))
+                }
+            }
             watching = nil
         }
     }
@@ -146,6 +154,7 @@ final class Transfers {
         } catch {
             guard !Task.isCancelled, let words = home?.words(for: error) else { return }
             change(id) { ($0.stage, $0.words) = (.failed, words) }
+            home?.say("\(file.lastPathComponent): \(words)", isBad: true)
         }
     }
 

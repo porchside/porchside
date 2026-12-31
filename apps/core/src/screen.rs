@@ -42,7 +42,7 @@ pub struct ScreenPart {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Default, uniffi::Record)]
-pub struct Point {
+pub struct Spot {
     pub x: f64,
     pub y: f64,
 }
@@ -67,15 +67,15 @@ pub struct Key {
 struct State {
     width: f64,
     height: f64,
-    window: Point,
+    window: Spot,
     zoom: f64,
     /// How far the middle of the screen is from the middle of the window.
-    moved: Point,
-    pointer: Point,
+    moved: Spot,
+    pointer: Spot,
     buttons: u8,
     held: Vec<Key>,
     /// Turns of the wheel that weren't enough for a step yet.
-    turned: Point,
+    turned: Spot,
 }
 
 #[derive(uniffi::Object)]
@@ -95,7 +95,7 @@ impl State {
     fn keep_inside(&mut self) {
         self.zoom = self.zoom.clamp(1.0, MOST_ZOOM);
         let scale = self.scale();
-        let most = Point {
+        let most = Spot {
             x: ((self.width * scale - self.window.x) / 2.0).max(0.0),
             y: ((self.height * scale - self.window.y) / 2.0).max(0.0),
         };
@@ -112,12 +112,12 @@ impl State {
         }
     }
 
-    fn point(&mut self, to: Point, buttons: u8) -> Option<String> {
-        let to = Point {
+    fn point(&mut self, to: Spot, buttons: u8) -> Option<String> {
+        let to = Spot {
             x: to.x.clamp(0.0, (self.width - 1.0).max(0.0)),
             y: to.y.clamp(0.0, (self.height - 1.0).max(0.0)),
         };
-        let place = |point: Point| (point.x.round() as u32, point.y.round() as u32);
+        let place = |point: Spot| (point.x.round() as u32, point.y.round() as u32);
         let is_same = place(to) == place(self.pointer) && buttons == self.buttons;
         self.pointer = to;
         self.buttons = buttons;
@@ -148,16 +148,16 @@ impl Screen {
             state: Mutex::new(State {
                 width: 0.0,
                 height: 0.0,
-                window: Point {
+                window: Spot {
                     x: window_width.max(1.0),
                     y: window_height.max(1.0),
                 },
                 zoom: 1.0,
-                moved: Point::default(),
-                pointer: Point::default(),
+                moved: Spot::default(),
+                pointer: Spot::default(),
                 buttons: 0,
                 held: Vec::new(),
-                turned: Point::default(),
+                turned: Spot::default(),
             }),
         })
     }
@@ -193,8 +193,8 @@ impl Screen {
             Told::Size { width, height } => {
                 let mut state = self.state();
                 (state.width, state.height) = (width.into(), height.into());
-                (state.zoom, state.moved) = (1.0, Point::default());
-                state.pointer = Point {
+                (state.zoom, state.moved) = (1.0, Spot::default());
+                state.pointer = Spot {
                     x: f64::from(width) / 2.0,
                     y: f64::from(height) / 2.0,
                 };
@@ -242,7 +242,7 @@ impl Screen {
 
     pub fn set_window(&self, width: f64, height: f64) {
         let mut state = self.state();
-        state.window = Point {
+        state.window = Spot {
             x: width.max(1.0),
             y: height.max(1.0),
         };
@@ -254,14 +254,14 @@ impl Screen {
     }
 
     /// Where the pointer is on the device.
-    pub fn pointer(&self) -> Point {
+    pub fn pointer(&self) -> Spot {
         self.state().pointer
     }
 
     /// What is at a place in the window.
-    pub fn find(&self, x: f64, y: f64) -> Point {
+    pub fn find(&self, x: f64, y: f64) -> Spot {
         let frame = self.frame();
-        Point {
+        Spot {
             x: (x - frame.x) / frame.scale,
             y: (y - frame.y) / frame.scale,
         }
@@ -280,7 +280,7 @@ impl Screen {
         let mut state = self.state();
         // Slow movements are exact, and fast ones get far.
         let faster = (1.0 + x.hypot(y) / 14.0).min(2.5) / state.scale();
-        let to = Point {
+        let to = Spot {
             x: state.pointer.x + x * faster,
             y: state.pointer.y + y * faster,
         };
@@ -323,35 +323,35 @@ impl Screen {
     pub fn scroll(&self, x: f64, y: f64) -> Vec<String> {
         const STEP: f64 = 28.0;
         let mut state = self.state();
-        let turned = Point {
+        let turned = Spot {
             x: state.turned.x + x,
             y: state.turned.y + y,
         };
-        let steps = Point {
+        let steps = Spot {
             x: (turned.x / STEP).trunc(),
             y: (turned.y / STEP).trunc(),
         };
-        state.turned = Point {
+        state.turned = Spot {
             x: turned.x - steps.x * STEP,
             y: turned.y - steps.y * STEP,
         };
-        if steps == Point::default() {
+        if steps == Spot::default() {
             return Vec::new();
         }
         vec![json!({ "type": "wheel", "x": steps.x as i32, "y": steps.y as i32 }).to_string()]
     }
 
     /// Zooms around a place in the window, which may have moved as well.
-    pub fn zoom(&self, by: f64, x: f64, y: f64, moved: Point) {
+    pub fn zoom(&self, by: f64, x: f64, y: f64, moved: Spot) {
         let mut state = self.state();
         let zoom = (state.zoom * by).clamp(1.0, MOST_ZOOM);
         let by = zoom / state.zoom;
-        let from = Point {
+        let from = Spot {
             x: x - state.window.x / 2.0,
             y: y - state.window.y / 2.0,
         };
         state.zoom = zoom;
-        state.moved = Point {
+        state.moved = Spot {
             x: from.x - (from.x - state.moved.x) * by + moved.x,
             y: from.y - (from.y - state.moved.y) * by + moved.y,
         };
@@ -528,17 +528,17 @@ mod tests {
         let screen = screen();
         let frame = screen.frame();
         assert_eq!((frame.x, frame.y, frame.scale), (0.0, 287.5, 0.25));
-        assert_eq!(screen.find(200.0, 400.0), Point { x: 800.0, y: 450.0 });
+        assert_eq!(screen.find(200.0, 400.0), Spot { x: 800.0, y: 450.0 });
         // What is under the fingers stays there.
         let before = screen.find(100.0, 350.0);
-        screen.zoom(2.0, 100.0, 350.0, Point::default());
+        screen.zoom(2.0, 100.0, 350.0, Spot::default());
         let after = screen.find(100.0, 350.0);
         assert!((before.x - after.x).abs() < 0.01, "{before:?} {after:?}");
         assert!(screen.is_zoomed());
         // It never leaves the window.
-        screen.zoom(1.0, 0.0, 0.0, Point { x: 9e9, y: 0.0 });
+        screen.zoom(1.0, 0.0, 0.0, Spot { x: 9e9, y: 0.0 });
         assert_eq!(screen.frame().x, 0.0);
-        screen.zoom(0.01, 0.0, 0.0, Point::default());
+        screen.zoom(0.01, 0.0, 0.0, Spot::default());
         assert_eq!(screen.frame(), frame);
     }
 
@@ -562,7 +562,7 @@ mod tests {
     #[test]
     fn follows_the_pointer_when_zoomed_in() {
         let screen = screen();
-        screen.zoom(4.0, 200.0, 400.0, Point::default());
+        screen.zoom(4.0, 200.0, 400.0, Spot::default());
         for _ in 0..200 {
             screen.move_by(12.0, 0.0, 0);
         }

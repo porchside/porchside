@@ -299,6 +299,12 @@ async fn a_real_screen() {
         ),
     };
     viewer.write(&format!("echo from there| {copy}")).await;
+    if cfg!(target_os = "macos") {
+        // Porchside only looks after these keys, and nothing is selected here.
+        viewer.key("MetaLeft", "Meta", true).await;
+        viewer.press("KeyC", "c").await;
+        viewer.key("MetaLeft", "Meta", false).await;
+    }
     viewer.watch(Duration::from_secs(3)).await;
     let copied = viewer.copied.as_deref().map(str::trim);
     assert_eq!(copied, Some("from there"));

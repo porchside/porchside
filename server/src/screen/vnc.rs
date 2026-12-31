@@ -19,6 +19,7 @@ use tokio::{
 use super::{
     Line, Needs, SIGN_IN_TIMEOUT, Said, ScreenError, SignIn,
     keys::{keysym, keysym_of},
+    pasteboard::Pasteboard,
     picture::{Area, Cursor, View},
     strange,
 };
@@ -61,15 +62,18 @@ pub async fn run(
     sign_in: SignIn,
     view: &View,
     said: mpsc::Receiver<Said>,
+    pasteboard: Option<Pasteboard>,
 ) -> Result<()> {
     let mut line = BufReader::new(line);
-    let size = timeout(SIGN_IN_TIMEOUT, start(&mut line, &sign_in))
+    let (kind, size) = timeout(SIGN_IN_TIMEOUT, start(&mut line, &sign_in))
         .await
         .map_err(|_| ScreenError::Timeout)??;
     drop(sign_in);
     if !view.resize(size.0.into(), size.1.into()) {
         return Err(strange("its size"));
     }
+    // Otherwise nobody has shown that the account is theirs.
+    let pasteboard = pasteboard.filter(|_| kind == APPLE_ACCOUNT);
     let (from, to) = split(line);
     let (ask, asked) = mpsc::unbounded_channel();
     let screen = Screen {
@@ -80,7 +84,7 @@ pub async fn run(
     };
     tokio::select! {
         result = screen.follow(view) => result,
-        result = answer(to, asked, said, view) => result,
+        result = answer(to, asked, said, view, pasteboard) => result,
     }
 }
 
@@ -142,11 +146,11 @@ fn choose(kinds: &[u8]) -> Result<u8> {
         ))
 }
 
-/// Signs in, and returns how large the screen is.
+/// Signs in, and returns how it did that and how large the screen is.
 async fn start(
     line: &mut (impl AsyncRead + AsyncWrite + Unpin),
     sign_in: &SignIn,
-) -> Result<(u16, u16)> {
+) -> Result<(u8, (u16, u16))> {
     let (version, kinds) = greet(line).await?;
     let kind = choose(&kinds)?;
     tracing::debug!(version, ?kinds, kind, "signing in to a screen");
@@ -213,7 +217,7 @@ async fn start(
     wishes.extend(ask_for_picture(size, false));
     line.write_all(&wishes).await?;
     line.flush().await?;
-    Ok(size)
+    Ok((kind, size))
 }
 
 /// Old and weak, but it never leaves the SSH connection.
@@ -564,15 +568,23 @@ async fn answer(
     mut asked: mpsc::UnboundedReceiver<Vec<u8>>,
     mut said: mpsc::Receiver<Said>,
     view: &View,
+    mut pasteboard: Option<Pasteboard>,
 ) -> Result<()> {
     let mut pointer = (0, 0);
     loop {
         let message = tokio::select! {
             Some(message) = asked.recv() => message,
-            said = said.recv() => match said {
-                Some(said) => messages(said, view, &mut pointer),
-                None => return Ok(()),
-            },
+            said = said.recv() => {
+                let Some(said) = said else {
+                    return Ok(());
+                };
+                if let Some(pasteboard) = &mut pasteboard
+                    && pasteboard.notice(&said).await
+                {
+                    continue;
+                }
+                messages(said, view, &mut pointer)
+            }
         };
         to.write_all(&message).await?;
         to.flush().await?;

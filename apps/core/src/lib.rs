@@ -3,6 +3,7 @@
 
 mod address;
 mod api;
+mod art;
 mod format;
 mod http;
 mod movies;
@@ -14,6 +15,7 @@ mod touch;
 
 pub use address::*;
 pub use api::*;
+pub use art::*;
 pub use format::*;
 pub use http::*;
 pub use movies::*;

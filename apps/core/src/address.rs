@@ -26,6 +26,8 @@ pub async fn find_server(typed: String, http: Arc<dyn Http>) -> Result<Found, Pr
             address: format!("{address}/api/status"),
             headers: Vec::new(),
             body: None,
+            // Nothing may be there, and there are more to try.
+            seconds: 6,
         };
         let answer = match http.send(request).await {
             Ok(answer) => answer,

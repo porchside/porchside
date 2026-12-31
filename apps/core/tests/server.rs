@@ -1,8 +1,8 @@
 //! Uses a real Porchside, with a real computer behind it, the way the apps do.
-//! It needs PORCHSIDE_BIN, the server's program, and an account on this computer
-//! that accepts PORCHSIDE_TEST_PASSWORD over SSH and has films in ~/Movies.
+//! It needs `PORCHSIDE_BIN`, the server's program, and an account on this computer
+//! that accepts `PORCHSIDE_TEST_PASSWORD` over SSH and has films in ~/Movies.
 
-use std::{path::PathBuf, sync::Arc, time::Duration};
+use std::{collections::HashMap, path::PathBuf, sync::Arc, time::Duration};
 
 use futures_util::{SinkExt, StreamExt};
 use porchside_core::*;
@@ -70,7 +70,7 @@ struct Running {
     address: String,
 }
 
-async fn start(port: u16) -> Running {
+fn start(port: u16) -> Running {
     let folder = std::env::temp_dir().join(format!("porchside-core-{port}"));
     let _ = std::fs::remove_dir_all(&folder);
     std::fs::create_dir_all(&folder).unwrap();
@@ -133,7 +133,7 @@ async fn set_up(running: &Running) -> (Arc<Server>, Device) {
 #[tokio::test(flavor = "multi_thread")]
 #[ignore = "needs a server"]
 async fn accounts_and_devices() {
-    let running = start(18081).await;
+    let running = start(18081);
     let (server, device) = set_up(&running).await;
     assert_eq!(device.os, "linux");
     server
@@ -222,7 +222,7 @@ async fn accounts_and_devices() {
 #[tokio::test(flavor = "multi_thread")]
 #[ignore = "needs a server"]
 async fn files() {
-    let running = start(18082).await;
+    let running = start(18082);
     let (server, device) = set_up(&running).await;
     let home = server.files(device.id, String::new()).await.unwrap();
     assert!(home.writable);
@@ -320,7 +320,7 @@ async fn connect(server: &Server, address: String) -> Socket {
 #[tokio::test(flavor = "multi_thread")]
 #[ignore = "needs a server"]
 async fn a_terminal() {
-    let running = start(18083).await;
+    let running = start(18083);
     let (server, device) = set_up(&running).await;
     let terminal = Terminal::new(60, 12);
     let mut socket = connect(&server, server.terminal_address(device.id, 60, 12)).await;
@@ -359,7 +359,7 @@ async fn a_terminal() {
 #[tokio::test(flavor = "multi_thread")]
 #[ignore = "needs a server"]
 async fn films() {
-    let running = start(18084).await;
+    let running = start(18084);
     let (server, device) = set_up(&running).await;
     let home = server.files(device.id, String::new()).await.unwrap().path;
     let library = server
@@ -411,7 +411,7 @@ async fn films() {
     assert_eq!(info.audio[0].codec, "ac3");
     assert_eq!(apple_way(info.clone(), 0), Way::Copy);
     let files = server.text_files(garden.id).await.unwrap();
-    let choices = text_choices(files.clone(), Some(info.clone()), Default::default());
+    let choices = text_choices(files.clone(), Some(info.clone()), HashMap::default());
     assert_eq!(choices.len(), 3);
     for (choice, wanted) in [
         (files[0].id, "This is second 20.0"),
@@ -439,6 +439,9 @@ async fn films() {
     server.save_progress(garden.id, 31.0, 60.0).await.unwrap();
     let shelf = shelve(server.media().await.unwrap());
     assert_eq!(shelf.carry_on[0].copies[0].position, Some(31.0));
+    let film = server.film(garden.id).await.unwrap();
+    assert_eq!((film.start, film.length.round(), film.next), (31.0, 60.0, None));
+    assert!(server.film(999).await.is_err());
     server.remove_library(library.id).await.unwrap();
 }
 
@@ -470,7 +473,7 @@ async fn watch(socket: &mut Socket, screen: &Screen, mut done: impl FnMut(&Scree
 #[tokio::test(flavor = "multi_thread")]
 #[ignore = "needs a server"]
 async fn a_screen() {
-    let running = start(18085).await;
+    let running = start(18085);
     let (server, device) = set_up(&running).await;
     let ways = server.screen_ways(device.id).await.unwrap();
     let way = &ways.ways[0];

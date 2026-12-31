@@ -2,7 +2,50 @@
 
 use std::collections::HashMap;
 
-use crate::{Info, InsideText, Picture, Sound, TextFile};
+use crate::{
+    Info, InsideText, Media, Picture, Problem, Server, Sound, TextFile, finished, next_episode,
+};
+
+/// Everything to know before a film starts.
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
+pub struct Film {
+    pub item: Media,
+    /// The next episode, if there is one.
+    pub next: Option<Media>,
+    /// Nothing if nobody could find out. It may still play as it is.
+    pub info: Option<Info>,
+    pub files: Vec<TextFile>,
+    /// Where someone stopped, and how long it is, in seconds.
+    pub start: f64,
+    pub length: f64,
+}
+
+#[uniffi::export]
+impl Server {
+    pub async fn film(&self, id: i64) -> Result<Film, Problem> {
+        let items = self.media().await?;
+        let found = items.iter().find(|item| item.id == id).cloned();
+        let item = found.ok_or_else(|| Problem::Refused {
+            status: 404,
+            reason: "This isn't in your library any more.".to_owned(),
+        })?;
+        let files = self.text_files(id).await?;
+        let info = self.info(id).await.ok();
+        let length = info.as_ref().and_then(|info| info.duration);
+        Ok(Film {
+            next: next_episode(items, id),
+            start: if finished(item.clone()) {
+                0.0
+            } else {
+                item.position.unwrap_or(0.0)
+            },
+            length: length.or(item.duration).unwrap_or(0.0),
+            item,
+            info,
+            files,
+        })
+    }
+}
 
 /// How a film is played: as it is, with only the sound converted, or all of it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]

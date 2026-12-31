@@ -15,6 +15,8 @@ pub struct HttpRequest {
     pub address: String,
     pub headers: Vec<Header>,
     pub body: Option<Vec<u8>>,
+    /// How long to wait for an answer.
+    pub seconds: u32,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]

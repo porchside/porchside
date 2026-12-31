@@ -298,9 +298,18 @@ impl Session {
     }
 
     pub async fn run(&self, command: &str) -> Result<Output, SshError> {
+        self.run_with(command, &[]).await
+    }
+
+    /// Runs a command that reads something.
+    pub async fn run_with(&self, command: &str, input: &[u8]) -> Result<Output, SshError> {
         let work = async {
             let mut channel = self.handle.channel_open_session().await?;
             channel.exec(true, command).await?;
+            if !input.is_empty() {
+                channel.data(input).await?;
+                channel.eof().await?;
+            }
             let (mut code, mut bytes) = (None, Vec::new());
             while let Some(message) = channel.wait().await {
                 match message {

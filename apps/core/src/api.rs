@@ -340,6 +340,7 @@ impl Server {
             address: format!("{}/api/{path}", self.address),
             headers,
             body: body.map(|body| body.to_string().into_bytes()),
+            seconds: patience(method, path),
         };
         self.http.send(request).await?.check()
     }
@@ -396,6 +397,12 @@ impl Server {
         *self.session.write().expect("session") = session;
         Ok(Some(user))
     }
+}
+
+/// Most answers come at once, but some only after a device has done a lot.
+fn patience(method: &str, path: &str) -> u32 {
+    let slow = path.starts_with("libraries") || path == "key" || path.contains("/files?");
+    if slow && method != "GET" { 900 } else { 40 }
 }
 
 fn header(name: &str, value: &str) -> Header {
@@ -571,7 +578,14 @@ impl Server {
     }
 
     pub async fn add_device(&self, device: NewDevice) -> Result<Device> {
-        self.ask("POST", "devices", Some(json!(device))).await
+        #[derive(Deserialize)]
+        struct Added {
+            id: i64,
+        }
+        let added: Added = self.ask("POST", "devices", Some(json!(device))).await?;
+        let devices = self.devices().await?;
+        let found = devices.into_iter().find(|device| device.id == added.id);
+        found.ok_or_else(strange)
     }
 
     pub async fn edit_device(

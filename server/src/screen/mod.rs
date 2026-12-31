@@ -14,6 +14,7 @@
 
 mod clipboard;
 mod keys;
+mod pasteboard;
 pub mod picture;
 mod rdp;
 mod vnc;
@@ -45,7 +46,10 @@ use tokio::{
 };
 use tokio_util::sync::CancellationToken;
 
-use self::picture::{News, View};
+use self::{
+    pasteboard::Pasteboard,
+    picture::{News, View},
+};
 use crate::{
     App,
     auth::User,
@@ -283,6 +287,8 @@ pub async fn open(
         ));
     };
     app.db.log(user.id, "open screen", &device.name)?;
+    // Macs keep what is copied to themselves, unless they are asked this way.
+    let mac = (device.os == "macos").then(|| (device.username, session.clone()));
     Ok(upgrade
         .max_message_size(MAX_MESSAGE)
         .on_upgrade(move |mut socket| async move {
@@ -290,7 +296,7 @@ pub async fn open(
             let refused = sockets::until_refused(app, headers, id, |access| access.screen);
             let result = tokio::select! {
                 () = refused => Ok(()),
-                result = carry(&mut socket, line, kind) => result,
+                result = carry(&mut socket, line, kind, mac) => result,
             };
             if let Err(error) = result {
                 let told = Told::Ended {
@@ -312,7 +318,12 @@ impl Told<'_> {
 }
 
 /// Ends without an error if the person leaves.
-async fn carry(socket: &mut WebSocket, line: impl Line, kind: Kind) -> Result<(), ScreenError> {
+async fn carry(
+    socket: &mut WebSocket,
+    line: impl Line,
+    kind: Kind,
+    mac: Option<(String, Arc<Session>)>,
+) -> Result<(), ScreenError> {
     let Ok(first) = timeout(START_TIMEOUT, first_message(socket)).await else {
         return Err(ScreenError::Timeout);
     };
@@ -324,8 +335,12 @@ async fn carry(socket: &mut WebSocket, line: impl Line, kind: Kind) -> Result<()
     }
 
     let view = Arc::new(View::default());
+    let pasteboard = mac
+        .filter(|(username, _)| *username == sign_in.username)
+        .map(|(_, session)| Pasteboard::new(session, view.clone()));
     let (tell, said) = mpsc::channel(256);
-    let mut device = pin!(follow(line, kind, sign_in, view.clone(), said));
+    let work = follow(line, kind, sign_in, view.clone(), said, pasteboard);
+    let mut device = pin!(work);
     let (mut sink, mut stream) = socket.split();
     let room = Semaphore::new(PICTURES);
     let mut held = Held::default();
@@ -362,6 +377,7 @@ async fn follow(
     sign_in: SignIn,
     view: Arc<View>,
     said: mpsc::Receiver<Said>,
+    pasteboard: Option<Pasteboard>,
 ) -> Result<(), ScreenError> {
     let stop = CancellationToken::new();
     let _stopped_at_the_end = stop.clone().drop_guard();
@@ -369,7 +385,7 @@ async fn follow(
         let follow = async {
             match kind {
                 Kind::Rdp => rdp::run(line, sign_in, &view, said).await,
-                Kind::Vnc => vnc::run(line, sign_in, &view, said).await,
+                Kind::Vnc => vnc::run(line, sign_in, &view, said, pasteboard).await,
             }
         };
         tokio::select! {

@@ -7,15 +7,15 @@
 
 use std::sync::{Arc, Mutex};
 
-use crate::{Point, Screen};
+use crate::{Spot, Screen};
 
 /// Moving less than this is still a tap.
 const TAP: f64 = 10.0;
 
 #[derive(Default)]
 struct State {
-    fingers: Vec<(i64, Point)>,
-    first: Point,
+    fingers: Vec<(i64, Spot)>,
+    first: Spot,
     /// How many fingers there were at once since the first came down.
     most: usize,
     moved: bool,
@@ -24,15 +24,15 @@ struct State {
 }
 
 impl State {
-    fn middle(&self) -> Point {
+    fn middle(&self) -> Spot {
         let count = self.fingers.len().max(1) as f64;
-        let sum = |part: fn(&Point) -> f64| {
+        let sum = |part: fn(&Spot) -> f64| {
             self.fingers
                 .iter()
                 .map(|(_, place)| part(place))
                 .sum::<f64>()
         };
-        Point {
+        Spot {
             x: sum(|place| place.x) / count,
             y: sum(|place| place.y) / count,
         }
@@ -73,7 +73,7 @@ impl Fingers {
     /// unless a finger has moved, come or gone until then.
     pub fn down(&self, finger: i64, x: f64, y: f64) -> bool {
         let mut state = self.state.lock().expect("fingers");
-        let place = Point { x, y };
+        let place = Spot { x, y };
         state.fingers.retain(|(other, _)| *other != finger);
         state.fingers.push((finger, place));
         if state.fingers.len() > 1 {
@@ -105,7 +105,7 @@ impl Fingers {
         };
         let (center, distance) = (state.middle(), state.apart());
         let before = state.fingers[place].1;
-        state.fingers[place].1 = Point { x, y };
+        state.fingers[place].1 = Spot { x, y };
         let is_still = (x - state.first.x).hypot(y - state.first.y) < TAP;
         if !state.moved && state.fingers.len() == 1 && is_still {
             // So that the rest of the way isn't lost.
@@ -113,7 +113,7 @@ impl Fingers {
             return Vec::new();
         }
         let now = state.middle();
-        let by = Point {
+        let by = Spot {
             x: now.x - center.x,
             y: now.y - center.y,
         };

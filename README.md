@@ -11,8 +11,8 @@ Self-hosted, and works with [Headscale](https://github.com/juanfont/headscale).
 
 > [!WARNING]
 > Porchside is new. It is tested automatically on Linux, macOS and Windows, and
-> with a simulated iPhone and Android phone, but nobody has used it at home for
-> long yet, and no outside expert has checked its security. It holds SSH access
+> with simulated phones and TVs, but nobody has used it at home for long yet, and
+> no outside expert has checked its security. It holds SSH access
 > to your devices, so keep backups of files you can't afford to lose.
 
 ## What it does
@@ -21,10 +21,15 @@ Self-hosted, and works with [Headscale](https://github.com/juanfont/headscale).
 - Browses, previews and moves files and whole folders between your browser and
   macOS, Windows and Linux devices
 - Opens a terminal on any device from the browser
+- Shows the screen of a Mac, PC or Linux computer, to work on it from anywhere
 - Turns movie folders on any device into one library, with subtitles from SRT
   files or from inside the videos
 - Gives each person their own access, down to a single folder
+- Has native apps for iPhone, iPad, Apple TV, and Android's phones, tablets and TVs
 - Lets AI assistants read the same information over MCP
+
+Screens and the apps are finished in the code, but aren't in a release yet.
+[More about screens](docs/screens.md), and [about the apps](docs/apps.md).
 
 <table>
   <tr>
@@ -157,6 +162,8 @@ For anything else, add your own `compose.override.yaml` and list both files in
   can someone who may change files in that user's home folder, because the
   settings that decide who may sign in are in there. Limit people to a folder
   further down, such as `Documents`, or to looking only.
+- Someone who may use a device's screen can do anything that the account they
+  sign in with can.
 - With a private network, everyone on the internet can open the sign-in page. It
   slows down guessing, but choose a password you use nowhere else.
 - Computers on the private network can't reach each other, only Porchside can

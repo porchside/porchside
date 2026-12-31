@@ -9,7 +9,7 @@ final class TerminalLine {
     /// Changes with everything that is new to draw.
     private(set) var version = 0
     /// Held until the next key, as on phones nobody can hold two.
-    var held = Held(shift: false, alt: false, control: false)
+    private(set) var held = Held(shift: false, alt: false, control: false)
 
     @ObservationIgnored private(set) var core = Terminal(columns: 80, rows: 24)
     @ObservationIgnored private let server: Server
@@ -89,6 +89,10 @@ final class TerminalLine {
         send(core.scroll(rows: rows, column: column, row: row))
         version += 1
     }
+
+    func holdControl() { held = Held(shift: false, alt: held.alt, control: !held.control) }
+
+    func holdAlt() { held = Held(shift: false, alt: !held.alt, control: held.control) }
 
     private func letGo() {
         if held.control || held.alt { held = Held(shift: false, alt: false, control: false) }
@@ -173,8 +177,8 @@ struct TerminalPage: View {
                     .accessibilityIdentifier("command")
                 Button("Ctrl C") { line.type("c", with: Held(shift: false, alt: false, control: true)) }
                 #else
-                KeyCap("Ctrl", isHeld: line.held.control) { line.held.control.toggle() }
-                KeyCap("Alt", isHeld: line.held.alt) { line.held.alt.toggle() }
+                KeyCap("Ctrl", isHeld: line.held.control) { line.holdControl() }
+                KeyCap("Alt", isHeld: line.held.alt) { line.holdAlt() }
                 #endif
                 ForEach(Self.special, id: \.0) { name, key in KeyCap(name) { line.press(key) } }
                 #if os(iOS)

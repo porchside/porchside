@@ -2,6 +2,7 @@
 /Core/Sources/*.swift
 /Core/.swiftpm
 /Core/.build
+/Porchside/licences.txt
 /build
 xcuserdata
 *.xcworkspace

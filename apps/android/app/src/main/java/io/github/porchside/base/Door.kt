@@ -79,7 +79,7 @@ class Door(private val app: Application) {
             // Whoever was here before is signed out for good.
             val before = home?.server
             enter(server, user)
-            if (before != null) home?.scope?.launch { runCatching { before.signOut() } }
+            if (before != null) home?.scope?.launch { quietly { before.signOut() } }
         } catch (error: Exception) {
             if (error is CancellationException) throw error
             home?.say(error.words, bad = true) ?: run { reason = error.words }

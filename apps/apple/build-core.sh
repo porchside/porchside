@@ -16,6 +16,7 @@ targets=("${kinds[@]/#/aarch64-apple-}")
 rustup target add "${targets[@]}"
 cargo build --release --lib "${targets[@]/#/--target=}"
 
+../licences.py apple ../apple/Porchside/licences.txt
 mkdir -p "$out/Sources"
 headers=$(mktemp -d)
 trap 'rm -rf "$headers"' EXIT

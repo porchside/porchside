@@ -13,6 +13,7 @@ on:
       - e2e/tests/film.ts
       - e2e/make-videos.sh
       - e2e/phone-server.sh
+      - e2e/start-emulator.sh
       - .github/workflows/phones.yml
   push:
     branches: [main]
@@ -73,29 +74,11 @@ jobs:
       - name: Get an Android phone
         if: matrix.phone == 'android'
         run: |
-          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules
-          sudo udevadm control --reload-rules
-          sudo udevadm trigger --name-match=kvm
+          bash e2e/start-emulator.sh "system-images;android-36;google_apis_playstore;x86_64" pixel_7
           export PATH="$ANDROID_HOME/platform-tools:$PATH"
           echo "$ANDROID_HOME/platform-tools" >> "$GITHUB_PATH"
-          tools=$ANDROID_HOME/cmdline-tools/latest/bin
-          # Otherwise one tool puts the phone where the other doesn't look.
-          export ANDROID_AVD_HOME="$HOME/.android/avd"
-          mkdir -p "$ANDROID_AVD_HOME"
-          image="system-images;android-36;google_apis_playstore;x86_64"
-          { yes || true; } | $tools/sdkmanager --install emulator platform-tools "$image" > sdk.log 2>&1 || { tail -c 2000 sdk.log; exit 1; }
-          echo no | $tools/avdmanager create avd --name phone --package "$image" --device pixel_7
-          # The phone only trusts a key that is there before it starts.
-          [ -f "$HOME/.android/adbkey.pub" ] || adb keygen "$HOME/.android/adbkey"
-          adb start-server
-          nohup "$ANDROID_HOME/emulator/emulator" -avd phone -no-window -no-audio -no-boot-anim -no-snapshot \
-            -gpu swiftshader_indirect -memory 4096 -cores 4 > emulator.log 2>&1 &
-          for _ in $(seq 200); do [ "$(adb shell getprop sys.boot_completed 2> /dev/null | tr -d '\r')" = 1 ] && break; sleep 2; done
-          adb shell getprop sys.boot_completed | grep 1
-          adb reverse tcp:8080 tcp:8080
           # So that Chrome and Android don't put questions and tips in front.
           adb shell pm grant com.android.chrome android.permission.POST_NOTIFICATIONS
-          adb shell settings put secure immersive_mode_confirmations confirmed
           adb shell 'echo "_ --disable-fre --no-default-browser-check --no-first-run" > /data/local/tmp/chrome-command-line'
           adb shell am set-debug-app --persistent com.android.chrome
           adb shell dumpsys package com.android.chrome | grep versionName | head -1

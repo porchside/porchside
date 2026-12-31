@@ -78,6 +78,7 @@ import io.github.porchside.look.colours
 import io.github.porchside.look.isTv
 import io.github.porchside.screen.ScreenPage
 import io.github.porchside.settings.SettingsPage
+import io.github.porchside.settings.Licences
 import io.github.porchside.settings.PartPage
 import io.github.porchside.terminal.TerminalPage
 import kotlinx.coroutines.delay
@@ -121,6 +122,7 @@ fun Rooms(door: Door, home: Home) {
                 is Route.Files -> FilesPage(home, route.device, route.path)
                 is Route.Show -> ShowPage(home, route.title)
                 is Route.Settings -> PartPage(door, home, route.part)
+                Route.Licences -> Licences(home)
                 is Route.File -> Viewer(home, route.name, route.address, route.kind)
                 is Route.Film -> Dark { PlayerPage(home, route.id) }
                 is Route.Screen -> Dark { ScreenPage(home, route.device) }

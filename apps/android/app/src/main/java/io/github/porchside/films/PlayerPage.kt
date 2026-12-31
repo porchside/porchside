@@ -31,8 +31,6 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.Slider
-import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -74,12 +72,14 @@ import androidx.media3.common.VideoSize
 import io.github.porchside.PorchsideApp
 import io.github.porchside.R
 import io.github.porchside.base.Home
+import io.github.porchside.base.quietly
 import io.github.porchside.core.formatClock
 import io.github.porchside.core.mediaLabel
+import io.github.porchside.look.Heading
 import io.github.porchside.look.MainButton
+import io.github.porchside.look.MomentSlider
 import io.github.porchside.look.Paper
 import io.github.porchside.look.PlainButton
-import io.github.porchside.look.Heading
 import io.github.porchside.look.Sign
 import io.github.porchside.look.SignButton
 import io.github.porchside.look.Space
@@ -114,14 +114,13 @@ fun PlayerPage(home: Home, id: Long) {
     var isChoosing by remember { mutableStateOf(false) }
     /** Counts what someone does, because the buttons go away some time after it. */
     var touched by remember { mutableIntStateOf(0) }
-    val wake = {
+    val wake: () -> Unit = {
         isShown = true
         touched++
     }
-    val act = { work: () -> Unit ->
+    val act: (() -> Unit) -> Unit = { work ->
         work()
         touched++
-        Unit
     }
     val film = remember { FocusRequester() }
     val pause = remember { FocusRequester() }
@@ -136,7 +135,7 @@ fun PlayerPage(home: Home, id: Long) {
     }
     LaunchedEffect(playing.isPaused) { wake() }
     LaunchedEffect(playing.isOver) { if (playing.isOver) home.back() }
-    LaunchedEffect(isShown) { runCatching { (if (isShown) pause else film).requestFocus() } }
+    LaunchedEffect(isShown) { quietly { (if (isShown) pause else film).requestFocus() } }
     BackHandler(isShown && isTv && !playing.isPaused && !playing.isWaiting) { isShown = false }
 
     Box(
@@ -279,14 +278,10 @@ private fun Timeline(playing: Playing, act: (() -> Unit) -> Unit) = Row(
     val length = maxOf(1.0, playing.length)
     Text(formatClock(shown), Modifier.testTag("time"), Color.White, style = Words.small)
     if (!isTv) {
-        Slider(
-            (shown / length).toFloat().coerceIn(0f, 1f), { share -> act { chosen = share * length } }, Modifier.weight(1f).semantics { contentDescription = "Moment" },
-            onValueChangeFinished = {
-                chosen?.let(playing::seek)
-                chosen = null
-            },
-            colors = SliderDefaults.colors(thumbColor = colours.lamp, activeTrackColor = colours.lamp, inactiveTrackColor = Color.White.copy(alpha = 0.3f)),
-        )
+        MomentSlider((shown / length).toFloat(), Modifier.weight(1f), onDone = {
+            chosen?.let(playing::seek)
+            chosen = null
+        }) { share -> act { chosen = share * length } }
     } else {
         val source = remember { MutableInteractionSource() }
         val isFocused by source.collectIsFocusedAsState()

@@ -1,0 +1,48 @@
+# The apps
+
+There is one app for Apple's devices (iPhone, iPad and Apple TV) and one for
+Android's (phones, tablets and TVs). Both are native, and work with any
+Porchside: they ask for its address when they start.
+
+They aren't in the app stores yet. Until then, you can build them yourself.
+
+## Sign in
+
+- **On a phone or tablet:** in the browser, open Settings, then Phones and TVs,
+  and choose **Add a phone**. Read the picture with the phone's camera. Or type
+  the address, your name and your password.
+- **On a TV:** the TV shows a code. On your phone or in the browser, open
+  Settings, then Phones and TVs, choose **Add a TV** and type the code. Nothing
+  has to be typed with the remote except the address.
+
+Under Phones and TVs you also see what is signed in, and can sign it out.
+
+## Build them
+
+Everything that isn't about how things look is in `apps/core`, which is written
+in Rust and used by both apps. You need [Rust](https://rustup.rs) for it.
+
+**Apple**, with Xcode 26 or newer:
+
+```sh
+apps/apple/build-core.sh
+open apps/apple/Porchside.xcodeproj
+```
+
+Choose your team under Signing & Capabilities to put it on your own device.
+
+**Android**, with Android Studio, its NDK and `cargo install cargo-ndk`:
+
+```sh
+apps/android/build-core.sh
+```
+
+Then open `apps/android` in Android Studio, or run `./gradlew assembleDebug` in it.
+
+Run `build-core.sh` again after changing something in `apps/core`.
+
+## How they are tested
+
+`.github/workflows/apps.yml` builds both, and then uses them like a person does:
+on a simulated iPhone, Apple TV, Android phone and Android TV, with a real server
+and real computers. It keeps pictures of what they showed.

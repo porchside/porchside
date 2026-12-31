@@ -4,7 +4,7 @@ import android.view.SurfaceView
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusable
-import androidx.compose.foundation.gestures.rememberTransformableState
+import androidx.compose.foundation.gestures.TransformableState
 import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.gestures.transformable
 import androidx.compose.foundation.layout.Arrangement
@@ -21,7 +21,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -38,6 +37,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.isSpecified
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.key.Key
@@ -46,6 +46,7 @@ import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextOverflow
@@ -66,6 +67,7 @@ import io.github.porchside.films.FillScreen
 import io.github.porchside.films.load
 import io.github.porchside.films.newPlayer
 import io.github.porchside.look.Dark
+import io.github.porchside.look.MomentSlider
 import io.github.porchside.look.Photo
 import io.github.porchside.look.SignButton
 import io.github.porchside.look.Words
@@ -108,13 +110,21 @@ private fun Bar(home: Home, name: String) = Row(Modifier.fillMaxWidth().padding(
 private fun Picture(home: Home, address: String) {
     var size by remember { mutableFloatStateOf(1f) }
     var place by remember { mutableStateOf(Offset.Zero) }
-    val fingers = rememberTransformableState { zoom, moved, _ ->
-        size = (size * zoom).coerceIn(1f, 6f)
-        place = if (size == 1f) Offset.Zero else place + moved * size
+    var middle by remember { mutableStateOf(Offset.Zero) }
+    val fingers = remember {
+        TransformableState { at, zoom, moved, _ ->
+            val next = (size * zoom).coerceIn(1f, 6f)
+            // What is between the fingers stays there, and the picture can't get lost.
+            val from = if (at.isSpecified) at - middle else Offset.Zero
+            val to = from - (from - place) * (next / size) + moved
+            val most = middle * (next - 1)
+            place = Offset(to.x.coerceIn(-most.x, most.x), to.y.coerceIn(-most.y, most.y))
+            size = next
+        }
     }
     Photo(
         home, address, 1080.dp,
-        Modifier.fillMaxSize().transformable(fingers).graphicsLayer {
+        Modifier.fillMaxSize().onSizeChanged { middle = Offset(it.width / 2f, it.height / 2f) }.transformable(fingers).graphicsLayer {
             scaleX = size
             scaleY = size
             translationX = place.x
@@ -145,7 +155,7 @@ private fun Words(home: Home, address: String) {
     }
     val page = Modifier.fillMaxSize().verticalScroll(scroll).padding(20.dp).testTag("text")
     if (isTv) {
-        val move = { by: Float -> scope.launch { scroll.scrollBy(by) } }
+        val move: (Float) -> Unit = { by -> scope.launch { scroll.scrollBy(by) } }
         Text(
             text,
             Modifier.focusRequester(focus).onKeyEvent { event ->
@@ -226,7 +236,7 @@ private fun Sounding(home: Home, address: String) {
         Row(Modifier.fillMaxWidth().padding(16.dp, 8.dp), Arrangement.spacedBy(10.dp), Alignment.CenterVertically) {
             if (!isTv) SignButton(if (isPlaying) R.drawable.sign_pause else R.drawable.sign_play, if (isPlaying) "Pause" else "Play", Color.White, toggle)
             Text(formatClock(time / 1000.0), color = Color.White, style = Words.small)
-            Slider(if (length > 0) time.toFloat() / length else 0f, { player.seekTo((it * length).toLong()) }, Modifier.weight(1f), enabled = !isTv && length > 0)
+            MomentSlider(if (length > 0) time.toFloat() / length else 0f, Modifier.weight(1f), enabled = !isTv && length > 0) { player.seekTo((it * length).toLong()) }
             Text(formatClock(length / 1000.0), color = Color.White, style = Words.small)
         }
     }

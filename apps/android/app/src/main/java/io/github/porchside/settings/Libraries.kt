@@ -40,7 +40,7 @@ fun Libraries(home: Home) {
     var sharing by remember { mutableStateOf<MediaLibrary?>(null) }
     var isAdding by remember { mutableStateOf(false) }
     val load = suspend { libraries = home.server.libraries() }
-    val scan = { library: MediaLibrary ->
+    val scan: (MediaLibrary) -> Unit = { library ->
         scanning = library.id
         home.attempt {
             try {

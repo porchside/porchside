@@ -5,7 +5,9 @@ plugins {
 
 android {
     namespace = "io.github.porchside"
-    compileSdk = 37
+    compileSdk {
+        version = release(37) { minorApiLevel = 2 }
+    }
 
     defaultConfig {
         applicationId = "io.github.porchside"
@@ -28,12 +30,18 @@ android {
     // Made from apps/core by build-core.sh.
     sourceSets["main"].kotlin.directories.add("src/core/kotlin")
     sourceSets["main"].jniLibs.directories.add("src/core/libraries")
+    sourceSets["main"].assets.directories.add("src/core/assets")
 
     lint {
         warningsAsErrors = true
         // Newer versions of the libraries come with their own update.
         disable += listOf("GradleDependency", "NewerVersionAvailable", "AndroidGradlePluginVersion", "OldTargetApi")
     }
+}
+
+// At GitHub, where nobody would read them otherwise.
+kotlin {
+    compilerOptions { allWarningsAsErrors = System.getenv("CI") != null }
 }
 
 dependencies {

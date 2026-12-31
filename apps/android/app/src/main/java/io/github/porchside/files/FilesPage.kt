@@ -129,7 +129,7 @@ fun FilesPage(home: Home, device: Long, path: String) {
         }
     }
     LaunchedEffect(device, path, round) { load() }
-    val finish = {
+    val finish: () -> Unit = {
         form = null
         chosen = null
         round++

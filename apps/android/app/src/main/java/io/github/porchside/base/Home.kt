@@ -32,6 +32,7 @@ sealed interface Route {
     data class Files(val device: Long, val path: String) : Route
     data class Show(val title: String) : Route
     data class Settings(val part: Part) : Route
+    data object Licences : Route
 
     // These fill the whole screen.
     data class File(val name: String, val address: String, val kind: FileKind) : Route
@@ -43,6 +44,15 @@ sealed interface Route {
 }
 
 class Note(val text: String, val bad: Boolean)
+
+/** Does something that may fail without anyone having to know. */
+inline fun quietly(work: () -> Unit) {
+    try {
+        work()
+    } catch (error: Exception) {
+        if (error is CancellationException) throw error
+    }
+}
 
 /** Where someone is signed in, and what the pages have in common. */
 class Home(val app: Application, val server: Server, user: User, private val door: Door) {
@@ -147,7 +157,7 @@ class Home(val app: Application, val server: Server, user: User, private val doo
 
     fun signOut() {
         scope.launch {
-            runCatching { server.signOut() }
+            quietly { server.signOut() }
             door.leave()
         }
     }

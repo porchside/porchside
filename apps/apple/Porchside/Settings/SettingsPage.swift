@@ -6,7 +6,7 @@ struct SettingsPage: View {
     @State private var network: Network?
 
     enum Part: Hashable {
-        case you, places, people, libraries, network, assistant
+        case you, places, people, libraries, network, assistant, licences
     }
 
     private var parts: [(part: Part, name: String, icon: String)] {
@@ -47,6 +47,9 @@ struct SettingsPage: View {
                 }
                 Text("\(home.user.name) at \(home.server.address())").foregroundStyle(.muted).padding(.top, Space.gap)
                 Text("Porchside \(home.version)").font(.footnote).foregroundStyle(.muted)
+                NavigationLink("What it is made with", value: Part.licences)
+                    .frame(minHeight: 44)
+                    .accessibilityIdentifier("licences")
             }
             .padding(.horizontal, Space.gap)
             .padding(.bottom, Space.gap * 4)
@@ -63,6 +66,7 @@ struct SettingsPage: View {
             case .libraries: Libraries()
             case .network: NetworkPart(network: $network)
             case .assistant: Assistant()
+            case .licences: Licences()
             }
         }
         .task { if home.user.isAdmin { network = try? await home.server.network() } }
@@ -360,4 +364,37 @@ private struct Assistant: View {
     }
 
     private func load() async throws { tokens = try await home.server.tokens() }
+}
+
+/// What others made, with the licences that say it may be used here.
+private struct Licences: View {
+    @State private var parts: [String] = []
+
+    var body: some View {
+        ScrollView {
+            LazyVStack(alignment: .leading, spacing: Space.gap * 2) {
+                #if os(tvOS)
+                Text("What it is made with").font(.pageTitle)
+                #endif
+                ForEach(parts.indices, id: \.self) { part in
+                    Text(parts[part])
+                        .font(.system(.footnote, design: .monospaced))
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        #if os(tvOS)
+                        .focusable()
+                        #endif
+                }
+            }
+            .padding(Space.gap)
+        }
+        .background(.ground)
+        #if os(iOS)
+        .navigationTitle("What it is made with")
+        .navigationBarTitleDisplayMode(.inline)
+        #endif
+        .task {
+            guard let file = Bundle.main.url(forResource: "licences", withExtension: "txt") else { return }
+            parts = ((try? String(contentsOf: file, encoding: .utf8)) ?? "").components(separatedBy: "\u{0C}")
+        }
+    }
 }

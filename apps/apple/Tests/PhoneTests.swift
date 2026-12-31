@@ -161,7 +161,11 @@ final class PhoneTests: AppTests {
         go(to: "Settings")
         see(find("settings You"))
         picture("settings")
-        find("settings People").tap()
+        while !find("licences").isHittable { app.swipeUp() }
+        find("licences").tap()
+        see(words("async-trait"))
+        app.navigationBars.buttons.firstMatch.tap()
+        see(find("settings People")).tap()
         see(app.buttons["Add someone"]).tap()
         type("Sam", into: "person name")
         type("a long enough password", into: "first password")

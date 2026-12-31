@@ -2,6 +2,7 @@ package io.github.porchside.settings
 
 import androidx.annotation.DrawableRes
 import androidx.compose.foundation.background
+import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -21,6 +22,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import io.github.porchside.R
@@ -47,11 +49,14 @@ import io.github.porchside.look.Toggle
 import io.github.porchside.look.Words
 import io.github.porchside.look.WorkButton
 import io.github.porchside.look.colours
+import io.github.porchside.look.isTv
 import io.github.porchside.pages.GridPage
 import io.github.porchside.pages.JoinNetwork
 import io.github.porchside.pages.wide
 import java.text.DateFormat
 import java.util.Date
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 enum class Part(val title: String, @param:DrawableRes val sign: Int) {
     YOU("You", R.drawable.sign_circle_user_round),
@@ -86,6 +91,7 @@ fun SettingsPage(home: Home) {
             Column(Modifier.padding(top = 12.dp)) {
                 Muted("${home.user.name} at ${home.server.address()}")
                 Muted("Porchside ${home.version}", small = true)
+                PlainButton("What it is made with", Modifier.testTag("licences")) { home.open(Route.Licences) }
             }
         }
     }
@@ -200,6 +206,19 @@ private fun You(door: Door, home: Home) {
                 }
             }
         }
+    }
+}
+
+/** What others made, with the licences that say it may be used here. */
+@Composable
+fun Licences(home: Home) {
+    val assets = LocalContext.current.assets
+    var parts by remember { mutableStateOf<List<String>>(emptyList()) }
+    LaunchedEffect(Unit) {
+        parts = withContext(Dispatchers.IO) { assets.open("licences.txt").use { it.readBytes().decodeToString() }.split('\u000C') }
+    }
+    GridPage("What it is made with", home::back, isList = true) {
+        items(parts) { Text(it, if (isTv) Modifier.focusable() else Modifier, style = Words.code) }
     }
 }
 

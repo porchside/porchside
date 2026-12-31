@@ -28,4 +28,5 @@ rm -rf "$out"
 cargo build --lib
 library=$(find target/debug -maxdepth 1 -name 'libporchside_core.so' -o -maxdepth 1 -name 'libporchside_core.dylib' | head -1)
 cargo run --quiet --features bindgen --bin uniffi-bindgen -- generate "$library" --language kotlin --no-format --out-dir "$out/kotlin"
+../licences.py android "$out/assets/licences.txt"
 cargo ndk "${names[@]}" --platform 26 -o "$out/libraries" build --release --lib

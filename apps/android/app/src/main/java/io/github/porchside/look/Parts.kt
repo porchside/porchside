@@ -25,8 +25,11 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.input.KeyboardActionHandler
+import androidx.compose.foundation.text.input.TextFieldLineLimits
+import androidx.compose.foundation.text.input.TextFieldState
+import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
@@ -36,20 +39,29 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LocalTextStyle
+import androidx.compose.material3.OutlinedSecureTextField
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
+import androidx.compose.material3.SliderState
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.TextFieldLabelScope
 import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -70,6 +82,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.selected
@@ -77,8 +90,6 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.input.PasswordVisualTransformation
-import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -189,30 +200,68 @@ fun Field(
     type: KeyboardType = KeyboardType.Text, last: Boolean = false, onDone: (() -> Unit)? = null, onChange: (String) -> Unit,
 ) {
     val focus = LocalFocusManager.current
-    OutlinedTextField(
-        value, onChange,
-        modifier.fillMaxWidth().testTag(tag).onPreviewKeyEvent { event ->
-            // The arrows of a remote would never leave otherwise.
-            val way = when (event.key) {
-                Key.DirectionDown -> FocusDirection.Down
-                Key.DirectionUp -> FocusDirection.Up
-                else -> return@onPreviewKeyEvent false
-            }
-            if (event.type == KeyEventType.KeyDown) focus.moveFocus(way)
-            true
-        },
-        label = { Text(label) },
-        supportingText = if (hint.isEmpty()) null else ({ Text(hint) }),
-        visualTransformation = if (secret) PasswordVisualTransformation() else VisualTransformation.None,
-        keyboardOptions = KeyboardOptions(
-            KeyboardCapitalization.None, autoCorrectEnabled = false, if (secret) KeyboardType.Password else type,
-            if (last || onDone != null) ImeAction.Done else ImeAction.Next,
-        ),
-        keyboardActions = KeyboardActions(onDone = {
+    // Not kept when Android ends the app, because it may be a password.
+    val typed = remember { TextFieldState(value) }
+    var told by remember { mutableStateOf(value) }
+    val change by rememberUpdatedState(onChange)
+    val tell = {
+        val text = typed.text.toString()
+        if (text != told) {
+            told = text
+            change(text)
+        }
+    }
+    LaunchedEffect(typed) { snapshotFlow { typed.text }.collect { tell() } }
+    SideEffect {
+        // Something else than the person changed it.
+        if (value != told) {
+            told = value
+            typed.setTextAndPlaceCursorAtEnd(value)
+        }
+    }
+    val whole = modifier.fillMaxWidth().testTag(tag).onPreviewKeyEvent { event ->
+        // The arrows of a remote would never leave otherwise.
+        val way = when (event.key) {
+            Key.DirectionDown -> FocusDirection.Down
+            Key.DirectionUp -> FocusDirection.Up
+            else -> return@onPreviewKeyEvent false
+        }
+        if (event.type == KeyEventType.KeyDown) focus.moveFocus(way)
+        true
+    }
+    val name: @Composable TextFieldLabelScope.() -> Unit = { Text(label) }
+    val help: (@Composable () -> Unit)? = if (hint.isEmpty()) null else ({ Text(hint) })
+    val isLast = last || onDone != null
+    val keyboard = KeyboardOptions(
+        KeyboardCapitalization.None, autoCorrectEnabled = false, if (secret) KeyboardType.Password else type, if (isLast) ImeAction.Done else ImeAction.Next,
+    )
+    val enter = KeyboardActionHandler { goOn ->
+        if (isLast) {
+            tell()
             focus.clearFocus()
             onDone?.invoke()
-        }),
-        singleLine = true, shape = Space.small,
+        } else {
+            goOn()
+        }
+    }
+    if (secret) {
+        OutlinedSecureTextField(typed, whole, label = name, supportingText = help, keyboardOptions = keyboard, onKeyboardAction = enter, shape = Space.small)
+    } else {
+        OutlinedTextField(
+            typed, whole, label = name, supportingText = help, keyboardOptions = keyboard, onKeyboardAction = enter,
+            lineLimits = TextFieldLineLimits.SingleLine, shape = Space.small,
+        )
+    }
+}
+
+/** Shows how far a film is, and goes to another moment. */
+@Composable
+fun MomentSlider(share: Float, modifier: Modifier = Modifier, enabled: Boolean = true, onDone: (() -> Unit)? = null, onChange: (Float) -> Unit) {
+    val state = remember { SliderState() }
+    SideEffect { state.value = share.coerceIn(0f, 1f) }
+    Slider(
+        state, onChange, modifier.semantics { contentDescription = "Moment" }, enabled, onDone,
+        SliderDefaults.colors(thumbColor = colours.lamp, activeTrackColor = colours.lamp, inactiveTrackColor = Color.White.copy(alpha = 0.3f)),
     )
 }
 

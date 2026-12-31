@@ -176,17 +176,6 @@ jobs:
           tool: cargo-ndk@4.1.2
       - name: Build what the apps share
         run: ./build-core.sh x86_64
-      - name: Make the wrapper
-        run: |
-          [ -f gradlew ] || gradle wrapper --gradle-version 9.9.4 --distribution-type bin --no-daemon
-          ls -la . gradle/wrapper && cat gradle/wrapper/gradle-wrapper.properties
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: wrapper
-          path: |
-            apps/android/gradlew
-            apps/android/gradlew.bat
-            apps/android/gradle/wrapper
       - name: Build the app
         run: |
           export JAVA_HOME=$JAVA_HOME_21_X64
@@ -200,3 +189,144 @@ jobs:
           ./gradlew --no-daemon --console=plain lintDebug > "$RUNNER_TEMP/lint.log" 2>&1 && exit 0
           cat app/build/reports/lint-results-debug.txt || tail -60 "$RUNNER_TEMP/lint.log"
           exit 1
+
+  # Uses the apps like a person does, with a real server. Pictures of what they
+  # showed are kept for a week.
+  use:
+    name: ${{ matrix.device }}
+    needs: [core]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { device: iPhone, os: macos-26, name: iPhone 17, system: iOS }
+          - { device: Apple TV, os: macos-26, name: Apple TV, system: tvOS }
+          - { device: Android phone, os: ubuntu-latest, name: pixel_7, system: android-36;google_apis_ps16k, tests: PhoneTests }
+          - { device: Android TV, os: ubuntu-latest, name: tv_1080p, system: android-36;android-tv, tests: TvTests }
+    defaults:
+      run:
+        shell: bash
+    env:
+      PORCHSIDE_ADDRESS: http://localhost:8080
+      TEST_USER: porchtest
+      FOR_APPS: yes
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install stable --profile minimal && rustup default stable
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: |
+            .
+            apps/core
+          cache-on-failure: true
+      - uses: taiki-e/install-action@fe39cc19c8f6b1bc171c48a13a5da942d7cdecbd # v2.91.13
+        if: runner.os == 'Linux'
+        with:
+          tool: cargo-ndk@4.1.2
+      - name: Make up passwords
+        run: |
+          for name in OWNER_PASSWORD DEVICE_PASSWORD PORCHSIDE_SETUP_CODE; do
+            value="Aa1-$(openssl rand -hex 12)"
+            echo "::add-mask::$value"
+            echo "$name=$value" >> "$GITHUB_ENV"
+          done
+          if [ "$RUNNER_OS" = macOS ]; then
+            # Shares its own screen, with the account that is signed in on it.
+            echo "SCREEN_NAME=$USER" >> "$GITHUB_ENV"
+          else
+            value=$(openssl rand -hex 4)
+            echo "::add-mask::$value"
+            echo "SCREEN_PASSWORD=$value" >> "$GITHUB_ENV"
+          fi
+      - name: Build the app for the tests (Apple)
+        if: runner.os == 'macOS'
+        run: |
+          xcrun simctl boot "$DEVICE" &
+          cd apps/apple
+          ./build-core.sh "$([ "$SYSTEM" = iOS ] && echo ios-sim || echo tvos-sim)"
+          xcodebuild build-for-testing -project Porchside.xcodeproj -scheme Porchside -destination "platform=$SYSTEM Simulator,name=$DEVICE" \
+            -derivedDataPath "$RUNNER_TEMP/build" > "$RUNNER_TEMP/build.log" 2>&1 || failed=1
+          grep -E 'error:|warning:' "$RUNNER_TEMP/build.log" | sort -u | head -60 || true
+          [ -z "${failed:-}" ] || { tail -15 "$RUNNER_TEMP/build.log" | cut -c1-300; exit 1; }
+        env:
+          DEVICE: ${{ matrix.name }}
+          SYSTEM: ${{ matrix.system }}
+      - name: Build the app for the tests (Android)
+        if: runner.os == 'Linux'
+        run: |
+          export JAVA_HOME=$JAVA_HOME_21_X64
+          cd apps/android
+          ./build-core.sh x86_64
+          ./gradlew --no-daemon --console=plain assembleDebug assembleDebugAndroidTest > "$RUNNER_TEMP/build.log" 2>&1 || failed=1
+          grep -E '^(e|w): ' "$RUNNER_TEMP/build.log" | sort -u | cut -c1-400 | head -100 || true
+          grep -A 25 'What went wrong' "$RUNNER_TEMP/build.log" | grep -v '^	at ' | cut -c1-600 || true
+          [ -z "${failed:-}" ]
+      - name: Build Porchside, start it and add films
+        run: bash e2e/phone-server.sh
+      - name: Use the app (Apple)
+        if: runner.os == 'macOS'
+        run: |
+          xcrun simctl bootstatus "$DEVICE"
+          # What someone types goes to the keyboard on the screen.
+          defaults write com.apple.iphonesimulator ConnectHardwareKeyboard -bool false
+          export TEST_RUNNER_PORCHSIDE_ADDRESS=$PORCHSIDE_ADDRESS TEST_RUNNER_OWNER_PASSWORD=$OWNER_PASSWORD
+          export TEST_RUNNER_SCREEN_NAME=$SCREEN_NAME TEST_RUNNER_SCREEN_PASSWORD=$DEVICE_PASSWORD
+          cd apps/apple
+          xcodebuild test-without-building -project Porchside.xcodeproj -scheme Porchside -destination "platform=$SYSTEM Simulator,name=$DEVICE" \
+            -derivedDataPath "$RUNNER_TEMP/build" -resultBundlePath "$RUNNER_TEMP/result.xcresult" > "$RUNNER_TEMP/test.log" 2>&1 || failed=1
+          grep -E "^Test Case|error:|isn't there|Executed" "$RUNNER_TEMP/test.log" | cut -c1-400
+          [ -z "${failed:-}" ]
+        env:
+          DEVICE: ${{ matrix.name }}
+          SYSTEM: ${{ matrix.system }}
+      - name: Take the pictures out (Apple)
+        if: runner.os == 'macOS' && !cancelled()
+        run: |
+          xcrun xcresulttool export attachments --path "$RUNNER_TEMP/result.xcresult" --output-path "$RUNNER_TEMP/attachments"
+          mkdir -p pictures
+          jq -r '.[].attachments[] | select(.exportedFileName | endswith(".png")) | [.exportedFileName, .suggestedHumanReadableName] | @tsv' "$RUNNER_TEMP/attachments/manifest.json" |
+            while IFS=$'\t' read -r file name; do cp "$RUNNER_TEMP/attachments/$file" "pictures/${name%%_*}.png"; done
+          ls pictures
+      - name: Use the app (Android)
+        if: runner.os == 'Linux'
+        run: |
+          bash e2e/start-emulator.sh "system-images;$SYSTEM;x86_64" "$DEVICE"
+          export PATH="$ANDROID_HOME/platform-tools:$PATH"
+          cd apps/android/app/build/outputs/apk
+          adb install -t debug/app-debug.apk
+          adb install -t androidTest/debug/app-debug-androidTest.apk
+          app=io.github.porchside
+          adb shell am instrument -w -e class "$app.$TESTS" -e address "$PORCHSIDE_ADDRESS" -e password "$OWNER_PASSWORD" -e screenPassword "$SCREEN_PASSWORD" \
+            "$app.test/androidx.test.runner.AndroidJUnitRunner" | tee "$RUNNER_TEMP/test.log" | grep -vE '^\s+at (org.junit|java|android|androidx.test.internal)' | cut -c1-500
+          grep -q '^OK (' "$RUNNER_TEMP/test.log"
+        env:
+          DEVICE: ${{ matrix.name }}
+          SYSTEM: ${{ matrix.system }}
+          TESTS: ${{ matrix.tests }}
+      - name: Take the pictures out (Android)
+        if: runner.os == 'Linux' && !cancelled()
+        run: |
+          export PATH="$ANDROID_HOME/platform-tools:$PATH"
+          adb pull /sdcard/Android/data/io.github.porchside/files/pictures pictures | tail -1
+          adb logcat -d -b crash | tail -60
+      - name: What was typed on the other screen arrived there
+        if: matrix.device != 'Apple TV' && matrix.device != 'Android TV'
+        run: ls /tmp/typed-by-*
+      - name: What Porchside said
+        if: failure()
+        run: |
+          sed 's/#setup=.*/#setup=(hidden)/' porchside.log | tail -60
+          tail -20 "$RUNNER_TEMP/test.log" | cut -c1-300 || true
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !cancelled() }}
+        with:
+          name: pictures ${{ matrix.device }}
+          path: |
+            pictures
+            ${{ runner.temp }}/test.log
+          if-no-files-found: ignore
+          retention-days: 7

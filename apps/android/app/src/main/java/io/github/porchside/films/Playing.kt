@@ -20,6 +20,7 @@ import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.ProgressiveMediaSource
 import io.github.porchside.base.Connection
 import io.github.porchside.base.Home
+import io.github.porchside.base.quietly
 import io.github.porchside.core.Choice
 import io.github.porchside.core.Film
 import io.github.porchside.core.Said
@@ -223,7 +224,7 @@ class Playing(context: Context, private val home: Home, private val settings: an
 
     private suspend fun save() {
         val film = film ?: return
-        if (length > 0 && time >= 5) runCatching { server.saveProgress(film.item.id, time, length) }
+        if (length > 0 && time >= 5) quietly { server.saveProgress(film.item.id, time, length) }
     }
 
     // What someone does

@@ -31,6 +31,7 @@ struct Viewer {
     pictures: usize,
     bytes: usize,
     pointers: usize,
+    copied: Option<String>,
     ended: Option<Value>,
 }
 
@@ -45,6 +46,12 @@ impl Viewer {
     async fn key(&mut self, code: &str, key: &str, down: bool) {
         self.say(json!({ "type": "key", "code": code, "key": key, "down": down }))
             .await;
+    }
+
+    async fn write(&mut self, text: &str) {
+        self.say(json!({ "type": "text", "text": text })).await;
+        self.press("Enter", "Enter").await;
+        self.watch(Duration::from_secs(5)).await;
     }
 
     async fn press(&mut self, code: &str, key: &str) {
@@ -74,7 +81,8 @@ impl Viewer {
                     }
                     "cursor" => self.pointers += 1,
                     "ended" => self.ended = Some(told),
-                    _ => println!("told: {told}"),
+                    "copied" => self.copied = told["text"].as_str().map(str::to_owned),
+                    other => panic!("nobody knows {other}"),
                 }
             }
             Some(Ok(Message::Binary(data))) => {
@@ -139,7 +147,9 @@ async fn a_real_screen() {
         "name": "Desk", "host": "127.0.0.1", "port": 22, "username": username,
         "fingerprint": found["fingerprint"], "password": password,
     });
-    let device = ask("POST", "/api/devices", form).await["id"].as_i64().unwrap();
+    let device = ask("POST", "/api/devices", form).await["id"]
+        .as_i64()
+        .unwrap();
     let ways = ask("GET", &format!("/api/devices/{device}/screen"), Value::Null).await;
     println!("{ways}");
     let way = ways["ways"].as_array().unwrap().iter();
@@ -148,7 +158,9 @@ async fn a_real_screen() {
 
     // Someone else needs to be allowed first.
     let person = json!({ "name": "Sam", "password": common::PASSWORD, "is_admin": false });
-    let sam = ask("POST", "/api/users", person.clone()).await["id"].as_i64().unwrap();
+    let sam = ask("POST", "/api/users", person.clone()).await["id"]
+        .as_i64()
+        .unwrap();
     let (_, _, their) = call(&server, "POST", "/api/login", "", person).await;
     let their = their.split(';').next().unwrap().to_owned();
     let access = format!("/api/devices/{device}/access/{sam}");
@@ -157,7 +169,12 @@ async fn a_real_screen() {
     ask("PUT", &access, all_but).await;
     let (status, _, _) = call(&server, "GET", &path, &their, Value::Null).await;
     assert_eq!(status, StatusCode::FORBIDDEN);
-    ask("PUT", &access, json!({ "files": "none", "terminal": false, "screen": true })).await;
+    ask(
+        "PUT",
+        &access,
+        json!({ "files": "none", "terminal": false, "screen": true }),
+    )
+    .await;
     let (status, _, _) = call(&server, "GET", &path, &their, Value::Null).await;
     assert_eq!(status, StatusCode::OK);
 
@@ -178,6 +195,7 @@ async fn a_real_screen() {
             pictures: 0,
             bytes: 0,
             pointers: 0,
+            copied: None,
             ended: None,
         };
         viewer
@@ -261,4 +279,28 @@ async fn a_real_screen() {
     let typed = names.iter().any(|entry| entry["name"] == name);
     assert!(typed, "{name} should be there: {files}");
     println!("what was typed arrived");
+
+    // What is copied on one side can be pasted on the other.
+    let (copy, paste) = match std::env::consts::OS {
+        "windows" => ("clip", "powershell -c Get-Clipboard"),
+        "macos" => ("pbcopy", "pbpaste"),
+        _ => ("xclip -selection clipboard", "xclip -o -selection clipboard"),
+    };
+    viewer.write(&format!("echo from there| {copy}")).await;
+    viewer.watch(Duration::from_secs(3)).await;
+    let copied = viewer.copied.as_deref().map(str::trim);
+    assert_eq!(copied, Some("from there"));
+    viewer.say(json!({ "type": "copied", "text": "from here" })).await;
+    viewer.write(&format!("{paste} > pasted.txt")).await;
+    viewer.watch(Duration::from_secs(5)).await;
+    viewer.save("4-pasted");
+    let home = files["path"].as_str().unwrap();
+    let path = format!("/api/devices/{device}/download?path={home}/pasted.txt");
+    let request = axum::http::Request::get(path).header(header::COOKIE, &cookie);
+    let request = request.body(axum::body::Body::empty()).unwrap();
+    let response = tower::ServiceExt::oneshot(server.clone(), request).await.unwrap();
+    let bytes = http_body_util::BodyExt::collect(response.into_body()).await.unwrap().to_bytes();
+    let pasted: String = String::from_utf8_lossy(&bytes).replace('\0', "");
+    assert!(pasted.contains("from here"), "{pasted:?}");
+    println!("both clipboards arrived");
 }

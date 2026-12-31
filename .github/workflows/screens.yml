@@ -94,7 +94,7 @@ jobs:
           echo "PasswordAuthentication yes" | sudo tee /etc/ssh/sshd_config.d/00-test.conf
           sudo systemctl restart ssh
           sudo apt-get update -q
-          sudo apt-get install -qy --no-install-recommends xterm openbox
+          sudo apt-get install -qy --no-install-recommends xterm openbox xclip
       - name: Share a screen with RDP (Linux)
         if: runner.os == 'Linux' && matrix.port == 3389
         run: |

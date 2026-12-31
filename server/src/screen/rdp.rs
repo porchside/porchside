@@ -7,6 +7,7 @@ use std::{
 };
 
 use ironrdp::{
+    cliprdr::{Cliprdr, CliprdrClient, CliprdrSvcMessages, Client, pdu::ClipboardFormatId},
     connector::{
         BitmapConfig, ClientConnector, ClientConnectorState, Config, ConnectionResult,
         ConnectorError, ConnectorErrorKind, ConnectorResult, Credentials, DesktopSize,
@@ -18,16 +19,17 @@ use ironrdp::{
     graphics::image_processing::PixelFormat,
     input::{Database, MouseButton, MousePosition, Operation, WheelRotations},
     pdu::{
+        PduResult,
         gcc::{ConnectionType, KeyboardType, RdpVersion},
         geometry::InclusiveRectangle,
         rdp::{
-            capability_sets::{
-                MajorPlatformType, RailSupportLevel, client_codecs_capabilities,
-            },
+            capability_sets::{MajorPlatformType, RailSupportLevel, client_codecs_capabilities},
             client_info::{CompressionType, PerformanceFlags, TimezoneInfo},
         },
     },
-    session::{ActiveStage, ActiveStageBuilder, ActiveStageOutput, SessionError, image::DecodedImage},
+    session::{
+        ActiveStage, ActiveStageBuilder, ActiveStageOutput, SessionError, image::DecodedImage,
+    },
 };
 use ironrdp_egfx::client::{GraphicsPipelineClient, GraphicsPipelineHandler};
 use ironrdp_tokio::{
@@ -42,6 +44,7 @@ use tokio_rustls::rustls;
 
 use super::{
     Line, SIGN_IN_TIMEOUT, Said, ScreenError, SignIn,
+    clipboard::{Clipboard, Event, answer, offer},
     keys::{character, scancode},
     picture::{Area, Cursor, View},
     strange,
@@ -166,7 +169,8 @@ pub async fn run(
     said: mpsc::Receiver<Said>,
 ) -> Result<()> {
     let config = config(sign_in)?;
-    let (result, mut framed) = timeout(SIGN_IN_TIMEOUT, start(line, config))
+    let (clipboard, events) = mpsc::unbounded_channel();
+    let (result, mut framed) = timeout(SIGN_IN_TIMEOUT, start(line, config, clipboard))
         .await
         .map_err(|_| ScreenError::Timeout)??;
 
@@ -189,6 +193,8 @@ pub async fn run(
         size: (0, 0),
         input: Database::new(),
         buttons: 0,
+        events,
+        copied: String::new(),
     };
     screen.check_size()?;
     let restart = result.activation_factory;
@@ -198,6 +204,7 @@ pub async fn run(
 async fn start<S: Line>(
     line: S,
     config: Config,
+    clipboard: mpsc::UnboundedSender<Event>,
 ) -> Result<(ConnectionResult, Framed<tokio_rustls::client::TlsStream<S>>)> {
     static TLS: Once = Once::new();
     // It fails if something else has chosen one already, which is just as good.
@@ -208,7 +215,8 @@ async fn start<S: Line>(
     let nowhere = SocketAddr::from((Ipv4Addr::LOCALHOST, 0));
     let graphics = GraphicsPipelineClient::new(Box::new(Handler), None);
     let mut connector = ClientConnector::new(config, nowhere)
-        .with_static_channel(DrdynvcClient::new().with_dynamic_channel(graphics));
+        .with_static_channel(DrdynvcClient::new().with_dynamic_channel(graphics))
+        .with_static_channel(CliprdrClient::new(Box::new(Clipboard(clipboard))));
     let mut framed = Framed::new(line);
     let upgrade = connect_begin(&mut framed, &mut connector)
         .await
@@ -255,6 +263,9 @@ struct Screen<'a> {
     /// Which keys and buttons the device believes to be held.
     input: Database,
     buttons: u8,
+    events: mpsc::UnboundedReceiver<Event>,
+    /// What someone copied last, for when it is pasted on the device.
+    copied: String,
 }
 
 impl Screen<'_> {
@@ -307,7 +318,48 @@ impl Screen<'_> {
                     _ => {}
                 }
             }
+            self.exchange(framed).await?;
         }
+    }
+
+    /// Does what the device asked for about the clipboard.
+    async fn exchange<S: Line>(&mut self, framed: &mut Framed<S>) -> Result<()> {
+        while let Ok(event) = self.events.try_recv() {
+            let text = self.copied.clone();
+            match event {
+                Event::Copied(text) => self.view.copied(text),
+                Event::Offer => {
+                    self.clipboard(framed, |board| board.initiate_copy(&offer(&text)))
+                        .await?;
+                }
+                Event::Send => {
+                    self.clipboard(framed, |board| board.submit_format_data(answer(&text)))
+                        .await?;
+                }
+                Event::Fetch => {
+                    let format = ClipboardFormatId::CF_UNICODETEXT;
+                    self.clipboard(framed, |board| board.initiate_paste(format))
+                        .await?;
+                }
+            }
+        }
+        Ok(())
+    }
+
+    /// Not every device shares its clipboard, and everything else works without.
+    async fn clipboard<S: Line>(
+        &mut self,
+        framed: &mut Framed<S>,
+        work: impl FnOnce(&mut CliprdrClient) -> PduResult<CliprdrSvcMessages<Client>>,
+    ) -> Result<()> {
+        let Some(board) = self.stage.get_svc_processor_mut::<Cliprdr<Client>>() else {
+            return Ok(());
+        };
+        if let Ok(messages) = work(board) {
+            let frame = self.stage.process_svc_processor_messages(messages)?;
+            framed.write_all(&frame).await?;
+        }
+        Ok(())
     }
 
     async fn start_again<S: Line>(
@@ -369,10 +421,20 @@ impl Screen<'_> {
     }
 
     async fn pass_on<S: Line>(&mut self, framed: &mut Framed<S>, said: Said) -> Result<()> {
+        if let Said::Copied { text } = said {
+            self.copied = text;
+            let formats = offer(&self.copied);
+            return self
+                .clipboard(framed, |board| board.initiate_copy(&formats))
+                .await;
+        }
         let mut groups = self.operations(said).into_iter().peekable();
         while let Some(operations) = groups.next() {
             let events = self.input.apply(operations);
-            for output in self.stage.process_fastpath_input(&mut self.image, &events)? {
+            for output in self
+                .stage
+                .process_fastpath_input(&mut self.image, &events)?
+            {
                 if let ActiveStageOutput::ResponseFrame(frame) = output {
                     framed.write_all(&frame).await?;
                 }
@@ -446,9 +508,15 @@ impl Screen<'_> {
     /// knows may have them in other places. Shortcuts need the place itself.
     fn key(&self, code: &str, key: &str, down: bool) -> Vec<Operation> {
         let held = |code| scancode(code).is_some_and(|key| self.input.is_key_pressed(key));
-        let shortcut = ["ControlLeft", "ControlRight", "AltLeft", "MetaLeft", "MetaRight"]
-            .into_iter()
-            .any(held);
+        let shortcut = [
+            "ControlLeft",
+            "ControlRight",
+            "AltLeft",
+            "MetaLeft",
+            "MetaRight",
+        ]
+        .into_iter()
+        .any(held);
         let place = scancode(code);
         let letter = character(key).filter(|letter| *letter != ' ');
         if !down {

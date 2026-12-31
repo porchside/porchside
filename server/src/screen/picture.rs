@@ -155,7 +155,10 @@ impl Canvas {
             for y in area.y..area.y + area.height {
                 let start = (y * self.width + area.x) * 4;
                 let row = &self.pixels[start..start + area.width * 4];
-                rgb.extend(row.chunks_exact(4).flat_map(|pixel| [pixel[0], pixel[1], pixel[2]]));
+                rgb.extend(
+                    row.chunks_exact(4)
+                        .flat_map(|pixel| [pixel[0], pixel[1], pixel[2]]),
+                );
             }
             return Part { area: sent, rgb };
         }
@@ -208,7 +211,9 @@ impl View {
         self.change(|canvas| {
             let needed = match area.height {
                 0 => 0,
-                height => stride.saturating_mul(height - 1).saturating_add(area.width * 4),
+                height => stride
+                    .saturating_mul(height - 1)
+                    .saturating_add(area.width * 4),
             };
             fits = canvas.holds(area) && stride >= area.width * 4 && pixels.len() >= needed;
             if !fits {
@@ -449,7 +454,9 @@ mod tests {
     #[test]
     fn a_part_can_move_over_itself() {
         let view = view(4, 4);
-        let rows: Vec<u8> = (0..4u8).flat_map(|row| [row, 0, 0, 255].repeat(4)).collect();
+        let rows: Vec<u8> = (0..4u8)
+            .flat_map(|row| [row, 0, 0, 255].repeat(4))
+            .collect();
         assert!(view.draw(area(0, 0, 4, 4), &rows, 16));
         assert!(view.copy(area(0, 1, 4, 3), 0, 0));
         let news = view.take().unwrap();
@@ -477,6 +484,11 @@ mod tests {
         let text = part([[0, 0, 0], [250, 250, 250]].concat().repeat(64 * 32));
         assert!(text.encode().unwrap().starts_with(b"\x89PNG"));
         let photo = (0..64 * 64u32).flat_map(|at| [at as u8, (at >> 4) as u8, (at >> 8) as u8]);
-        assert!(part(photo.collect()).encode().unwrap().starts_with(&[0xff, 0xd8]));
+        assert!(
+            part(photo.collect())
+                .encode()
+                .unwrap()
+                .starts_with(&[0xff, 0xd8])
+        );
     }
 }

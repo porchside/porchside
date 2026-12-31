@@ -12,6 +12,7 @@
 //!   x, y, width and height (two bytes each), its length (four bytes) and a PNG
 //!   or JPEG. Once it is on the screen, "drawn" asks for more.
 
+mod clipboard;
 mod keys;
 pub mod picture;
 mod rdp;
@@ -38,9 +39,11 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use tokio::{
     io::{AsyncRead, AsyncWrite},
+    runtime::Handle,
     sync::{Semaphore, mpsc},
     time::timeout,
 };
+use tokio_util::sync::CancellationToken;
 
 use self::picture::{News, View};
 use crate::{
@@ -100,11 +103,7 @@ enum Said {
     /// A picture is on the screen, so there is room for the next.
     Drawn,
     /// Which buttons are held: 1 is the left, 2 the middle and 4 the right one.
-    Pointer {
-        x: u16,
-        y: u16,
-        buttons: u8,
-    },
+    Pointer { x: u16, y: u16, buttons: u8 },
     /// Steps to the right and down.
     Wheel {
         #[serde(default)]
@@ -118,27 +117,28 @@ enum Said {
         down: bool,
     },
     /// From keyboards on phones, which have no real keys.
-    Text {
-        text: String,
-    },
+    Text { text: String },
     /// Something new to paste on the device.
-    Copied {
-        text: String,
-    },
+    Copied { text: String },
 }
 
 #[derive(Serialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 enum Told<'a> {
     /// Comes first, and again if the size changes.
-    Size { width: usize, height: usize },
+    Size {
+        width: usize,
+        height: usize,
+    },
     /// A PNG, and which of its pixels points. It is hidden if there is none.
     Cursor {
         x: usize,
         y: usize,
         picture: String,
     },
-    Copied { text: String },
+    Copied {
+        text: String,
+    },
     Ended {
         error: &'a str,
         /// Whether trying again with another password makes sense.
@@ -295,10 +295,7 @@ pub async fn open(
             if let Err(error) = result {
                 let told = Told::Ended {
                     error: &error.to_string(),
-                    sign_in: matches!(
-                        error,
-                        ScreenError::Refused | ScreenError::RefusedBecause(_)
-                    ),
+                    sign_in: matches!(error, ScreenError::Refused | ScreenError::RefusedBecause(_)),
                 };
                 let _ = timeout(CLOSE_TIMEOUT, socket.send(told.message())).await;
             }
@@ -326,14 +323,9 @@ async fn carry(socket: &mut WebSocket, line: impl Line, kind: Kind) -> Result<()
         return Err(ScreenError::Refused);
     }
 
-    let view = View::default();
+    let view = Arc::new(View::default());
     let (tell, said) = mpsc::channel(256);
-    let mut device = pin!(async {
-        match kind {
-            Kind::Rdp => rdp::run(line, sign_in, &view, said).await,
-            Kind::Vnc => vnc::run(line, sign_in, &view, said).await,
-        }
-    });
+    let mut device = pin!(follow(line, kind, sign_in, view.clone(), said));
     let (mut sink, mut stream) = socket.split();
     let room = Semaphore::new(PICTURES);
     let mut held = Held::default();
@@ -361,6 +353,38 @@ async fn carry(socket: &mut WebSocket, line: impl Line, kind: Kind) -> Result<()
     })
     .await;
     Ok(())
+}
+
+/// Unpacking pictures is real work, so every screen has a thread of its own.
+async fn follow(
+    line: impl Line,
+    kind: Kind,
+    sign_in: SignIn,
+    view: Arc<View>,
+    said: mpsc::Receiver<Said>,
+) -> Result<(), ScreenError> {
+    let stop = CancellationToken::new();
+    let _stopped_at_the_end = stop.clone().drop_guard();
+    let work = async move || {
+        let follow = async {
+            match kind {
+                Kind::Rdp => rdp::run(line, sign_in, &view, said).await,
+                Kind::Vnc => vnc::run(line, sign_in, &view, said).await,
+            }
+        };
+        tokio::select! {
+            result = follow => result,
+            () = stop.cancelled() => Ok(()),
+        }
+    };
+    let thread = move || Handle::current().block_on(work());
+    match tokio::task::spawn_blocking(thread).await {
+        Ok(result) => result,
+        Err(error) => {
+            tracing::error!(%error, "following a screen failed");
+            Err(strange("something there made it stop"))
+        }
+    }
 }
 
 async fn first_message(socket: &mut WebSocket) -> Option<SignIn> {
@@ -407,7 +431,9 @@ impl Held {
             key,
             down: false,
         });
-        let pointer = self.pointer.map(|(x, y)| Said::Pointer { x, y, buttons: 0 });
+        let pointer = self
+            .pointer
+            .map(|(x, y)| Said::Pointer { x, y, buttons: 0 });
         keys.chain(pointer).collect()
     }
 }

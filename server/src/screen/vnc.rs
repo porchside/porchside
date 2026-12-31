@@ -202,7 +202,9 @@ async fn start(
     line.read_exact(&mut vec![0; name]).await?;
 
     // Four bytes for each pixel: red, green, blue and one that isn't used.
-    let mut wishes = vec![0, 0, 0, 0, 32, 24, 0, 1, 0, 255, 0, 255, 0, 255, 0, 8, 16, 0, 0, 0];
+    let mut wishes = vec![
+        0, 0, 0, 0, 32, 24, 0, 1, 0, 255, 0, 255, 0, 255, 0, 8, 16, 0, 0, 0,
+    ];
     wishes.extend([2, 0, 0, ENCODINGS.len() as u8]);
     wishes.extend(ENCODINGS.iter().flat_map(|encoding| encoding.to_be_bytes()));
     wishes.extend(ask_for_picture(size, false));
@@ -228,12 +230,7 @@ fn prove_password(password: &str, mut question: [u8; 16]) -> [u8; 16] {
 }
 
 /// Agrees on a secret with the Mac, and sends the name and password with it.
-fn prove_account(
-    sign_in: &SignIn,
-    generator: u16,
-    prime: &[u8],
-    theirs: &[u8],
-) -> Result<Vec<u8>> {
+fn prove_account(sign_in: &SignIn, generator: u16, prime: &[u8], theirs: &[u8]) -> Result<Vec<u8>> {
     let mut account: [u8; 128] = rand::random();
     for (place, text) in account
         .chunks_exact_mut(64)
@@ -302,7 +299,9 @@ impl<R: AsyncRead + Unpin> Screen<R> {
                     self.picture(view).await?;
                     sleep_until(next).await;
                     next = Instant::now() + PAUSE;
-                    let _ = self.ask.send(ask_for_picture(self.size, self.size == before));
+                    let _ = self
+                        .ask
+                        .send(ask_for_picture(self.size, self.size == before));
                 }
                 1 => {
                     // Colours by number, which were never asked for.
@@ -523,7 +522,10 @@ struct Tiles<'a>(&'a [u8]);
 
 impl Tiles<'_> {
     fn byte(&mut self) -> Result<u8> {
-        let (first, rest) = self.0.split_first().ok_or_else(|| strange("a short tile"))?;
+        let (first, rest) = self
+            .0
+            .split_first()
+            .ok_or_else(|| strange("a short tile"))?;
         self.0 = rest;
         Ok(*first)
     }
@@ -698,7 +700,10 @@ mod tests {
         // Two colours, one bit for each pixel, and every row begins a new byte.
         let two = [2, 5, 0, 0, 6, 0, 0, 0b0100_0000, 0b1000_0000];
         assert_eq!(reds(&read(&two, 2, 2).unwrap()), [5, 6, 6, 5]);
-        assert_eq!(reds(&read(&[128, 7, 0, 0, 2, 8, 0, 0, 0], 2, 2).unwrap()), [7, 7, 7, 8]);
+        assert_eq!(
+            reds(&read(&[128, 7, 0, 0, 2, 8, 0, 0, 0], 2, 2).unwrap()),
+            [7, 7, 7, 8]
+        );
         let palette = [130, 5, 0, 0, 6, 0, 0, 1, 0x80, 2];
         assert_eq!(reds(&read(&palette, 2, 2).unwrap()), [6, 5, 5, 5]);
         // The second tile begins where the first one ends.
@@ -754,9 +759,16 @@ mod tests {
         assert_eq!(send(moved), [5, 1, 0, 3, 0, 4]);
         let up = [5, 8, 0, 3, 0, 4, 5, 0, 0, 3, 0, 4];
         assert_eq!(send(Said::Wheel { x: 0, y: -2 }), up.repeat(2));
-        let text = Said::Text { text: "\u{e9}".into() };
-        assert_eq!(send(text), [4, 1, 0, 0, 0, 0, 0, 0xe9, 4, 0, 0, 0, 0, 0, 0, 0xe9]);
-        let copied = Said::Copied { text: "a\u{20ac}".into() };
+        let text = Said::Text {
+            text: "\u{e9}".into(),
+        };
+        assert_eq!(
+            send(text),
+            [4, 1, 0, 0, 0, 0, 0, 0xe9, 4, 0, 0, 0, 0, 0, 0, 0xe9]
+        );
+        let copied = Said::Copied {
+            text: "a\u{20ac}".into(),
+        };
         assert_eq!(send(copied), [6, 0, 0, 0, 0, 0, 0, 2, b'a', b'?']);
     }
 }

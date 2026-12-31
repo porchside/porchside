@@ -16,7 +16,11 @@ pub fn scancode(code: &str) -> Option<Scancode> {
         return Some(Scancode::from_u8(false, number));
     }
     if let Some(digit @ b'0'..=b'9') = code.strip_prefix("Digit").and_then(one) {
-        let number = if digit == b'0' { 0x0b } else { digit - b'0' + 1 };
+        let number = if digit == b'0' {
+            0x0b
+        } else {
+            digit - b'0' + 1
+        };
         return Some(Scancode::from_u8(false, number));
     }
     let number = match code {

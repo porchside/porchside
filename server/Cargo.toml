@@ -18,7 +18,7 @@ flate2 = "1"
 futures-util = "0.3"
 hyper = { version = "1", features = ["http1", "server"] }
 hyper-util = { version = "0.1", features = ["tokio"] }
-ironrdp = { version = "0.19", features = ["connector", "dvc", "graphics", "input", "session"] }
+ironrdp = { version = "0.19", features = ["cliprdr", "connector", "dvc", "graphics", "input", "session"] }
 ironrdp-egfx = "0.6"
 ironrdp-tls = { version = "0.3", features = ["rustls"] }
 ironrdp-tokio = "0.14"

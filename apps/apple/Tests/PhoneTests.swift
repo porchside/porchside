@@ -53,9 +53,11 @@ final class PhoneTests: AppTests {
         try see(app.buttons["To Pictures"]).tap()
         try see(find("note"))
         try see(find("file garden.txt")).tap()
-        try see(app.buttons["Done"].firstMatch)
+        // iOS shows the file, with a word or a cross to close it.
+        let close = app.buttons.matching(NSPredicate(format: "label MATCHES[c] 'done|close|xmark'")).firstMatch
+        try see(close)
         picture("text")
-        app.buttons["Done"].firstMatch.tap()
+        close.tap()
 
         app.navigationBars.buttons.firstMatch.tap()
         try see(find("file Pictures")).tap()

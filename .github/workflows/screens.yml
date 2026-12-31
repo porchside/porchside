@@ -6,7 +6,7 @@ on:
   pull_request:
     paths: ["server/**", Cargo.lock, e2e/mac-screen.sh, .github/workflows/screens.yml]
   push:
-    branches: [main, screens, apps-next]
+    branches: [main, screens, apps-next, checks]
     paths: ["server/**", "web/**", Cargo.lock, e2e/mac-screen.sh, .github/workflows/screens.yml]
 
 permissions:
@@ -124,6 +124,10 @@ jobs:
           # The account of this machine, because that is signed in on its screen.
           echo "PORCHSIDE_TEST_USER=$USER" >> "$GITHUB_ENV"
           DEVICE_PASSWORD="$PORCHSIDE_TEST_PASSWORD" bash e2e/mac-screen.sh
+          # Someone who wants to see it later has to wake it up.
+          sudo pmset displaysleepnow
+          sleep 5
+          mkdir -p pictures && screencapture -x pictures/asleep.png || true
       - name: Turn on SSH and the screen (Windows)
         if: runner.os == 'Windows'
         shell: pwsh

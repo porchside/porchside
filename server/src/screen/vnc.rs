@@ -81,6 +81,10 @@ pub async fn run(
     }
     // Otherwise nobody has shown that the account is theirs.
     let pasteboard = pasteboard.filter(|_| kind == APPLE_ACCOUNT);
+    let hands = Hands {
+        pointer: (size.0 / 2, size.1 / 2),
+        ..Hands::default()
+    };
     let (from, to) = split(line);
     let (ask, asked) = mpsc::unbounded_channel();
     let screen = Screen {
@@ -91,7 +95,7 @@ pub async fn run(
     };
     tokio::select! {
         result = screen.follow(view) => result,
-        result = answer(to, asked, said, view, pasteboard) => result,
+        result = answer(to, asked, said, view, pasteboard, hands) => result,
     }
 }
 
@@ -593,8 +597,11 @@ async fn answer(
     mut said: mpsc::Receiver<Said>,
     view: &View,
     mut pasteboard: Option<Pasteboard>,
+    mut hands: Hands,
 ) -> Result<()> {
-    let mut hands = Hands::default();
+    // A screen that is asleep only wakes up if someone is there.
+    to.write_all(&hands.point(0)).await?;
+    to.flush().await?;
     loop {
         let message = tokio::select! {
             Some(message) = asked.recv() => message,

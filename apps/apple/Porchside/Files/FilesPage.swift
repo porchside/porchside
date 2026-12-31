@@ -62,6 +62,13 @@ struct FilesPage: View {
         joinPath(folder: listing?.path ?? path, name: entry.name)
     }
 
+    #if os(tvOS)
+    private let tileWidth = Space.gap * 7.4
+    #else
+    @Environment(\.horizontalSizeClass) private var width
+    private var tileWidth: CGFloat { width == .regular ? 140 : 104 }
+    #endif
+
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: Space.gap) {
@@ -74,7 +81,7 @@ struct FilesPage: View {
                 } else if listing?.entries.isEmpty == true {
                     ContentUnavailableView("This folder is empty", systemImage: "folder", description: canWrite ? Text(hint) : nil)
                 } else if look == .grid {
-                    LazyVGrid(columns: [GridItem(.adaptive(minimum: Space.gap * 7.4), spacing: Space.gap * 0.7)], spacing: Space.gap * 0.7) {
+                    LazyVGrid(columns: [GridItem(.adaptive(minimum: tileWidth), spacing: Space.gap * 0.7)], spacing: Space.gap * 0.7) {
                         ForEach(shown, id: \.name) { tile($0, look: .grid) }
                     }
                 } else {

@@ -161,6 +161,7 @@ kill $server
 wait $server || true
 sqlite3 data/*.db "UPDATE devices SET os = 'macos' WHERE name = 'Maya''s laptop';
   UPDATE devices SET os = 'windows' WHERE name LIKE '% PC';
+  UPDATE devices SET os = 'linux' WHERE icon = 'mini';
   UPDATE devices SET port = 9 WHERE name = 'Workshop PC';"
 start
 curl -fsS -b cookies "$PORCHSIDE_ADDRESS/api/devices" | jq -c 'map([.name, .os, .online])'

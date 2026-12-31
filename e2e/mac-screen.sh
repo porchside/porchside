@@ -32,6 +32,8 @@ for right in kTCCServicePostEvent kTCCServiceScreenCapture; do
 done
 sudo /System/Library/CoreServices/RemoteManagement/ARDAgent.app/Contents/Resources/kickstart \
   -activate -configure -allowAccessFor -allUsers -privs -all -restart -agent
+# Nobody is there to keep it awake either.
+nohup caffeinate -dimsu > /dev/null 2>&1 &
 open -a Terminal
 sleep 5
 nc -z 127.0.0.1 5900 && echo "Screen sharing is on"

@@ -170,8 +170,9 @@ class AppTests: XCTestCase {
     // With fingers
 
     func go(to room: String) throws {
-        let button = app.tabBars.buttons[room].exists ? app.tabBars.buttons[room] : app.buttons[room].firstMatch
-        try see(button).tap()
+        // Below the page on an iPhone, and beside it on an iPad.
+        let places = [app.tabBars.buttons[room], app.cells[room].firstMatch, app.buttons[room].firstMatch]
+        try see(places.first(where: \.exists) ?? places[0]).tap()
     }
 
     func type(_ text: String, into name: String) throws {

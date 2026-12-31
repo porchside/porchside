@@ -210,16 +210,20 @@ abstract class AppTests {
     /** Moves towards something, like someone who looks at the TV, and presses it. */
     fun choose(what: BySelector, now: BySelector = By.focused(true)) {
         phone.wait(Until.hasObject(what), 10_000)
+        fun where() = runCatching { phone.findObject(now)?.let { "${it.resourceName} ${it.visibleBounds}" to it.visibleBounds } }.getOrNull()
         var before: String? = null
         var isAcross = false
         repeat(50) {
             if (isChosen(what)) return press(KeyEvent.KEYCODE_DPAD_CENTER)
             val goal = runCatching { phone.findObject(what)?.visibleBounds }.getOrNull()
-            val chosen = runCatching { phone.findObject(now)?.let { "${it.resourceName} ${it.visibleBounds}" to it.visibleBounds } }.getOrNull()
+            val chosen = where()
             // There is nothing in that direction, so the other one comes first.
             if (chosen != null && chosen.first == before) isAcross = !isAcross
             before = chosen?.first
             press(if (goal == null || chosen == null) DOWN else way(chosen.second, goal, isAcross))
+            // People also look where they are before they press again.
+            val end = SystemClock.uptimeMillis() + 1_500
+            while (SystemClock.uptimeMillis() < end && where()?.first == before) SystemClock.sleep(100)
         }
         throw AssertionError("The remote can't get to $what, and is at $before")
     }

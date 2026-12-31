@@ -9,6 +9,7 @@
   import { session, toasts } from "./lib/session.svelte";
   import Logo from "./parts/Logo.svelte";
   import Transfers from "./parts/Transfers.svelte";
+  import JoinPage from "./pages/Join.svelte";
   import DevicesPage from "./pages/Devices.svelte";
   import DevicePage from "./pages/Device.svelte";
   import FilesPage from "./pages/Files.svelte";
@@ -47,7 +48,7 @@
   const full = $derived(parts[0] === "watch" || parts[2] === "terminal" || parts[2] === "screen");
 
   $effect(() => {
-    const known = ["", "device", "movies", "watch", "settings"];
+    const known = ["", "app", "link", "device", "movies", "watch", "settings"];
     if (session.user && !known.includes(parts[0] ?? "")) go("/", true);
   });
 </script>
@@ -62,8 +63,12 @@
   </main>
 {:else if !session.ready}
   <main class="page" aria-busy="true"></main>
+{:else if parts[0] === "app" && !session.setupNeeded}
+  <JoinPage tv={false} />
 {:else if !session.user}
   <Welcome />
+{:else if parts[0] === "link"}
+  <JoinPage tv />
 {:else}
   {#if !full}
     <header>

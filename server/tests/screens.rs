@@ -130,6 +130,8 @@ impl Viewer {
 #[tokio::test(flavor = "multi_thread")]
 #[ignore = "needs screen sharing, an SSH server and a test account"]
 async fn a_real_screen() {
+    let filter = tracing_subscriber::EnvFilter::from_default_env();
+    tracing_subscriber::fmt().with_env_filter(filter).init();
     let (username, password) = (env("PORCHSIDE_TEST_USER"), env("PORCHSIDE_TEST_PASSWORD"));
     let screen_password =
         std::env::var("PORCHSIDE_SCREEN_PASSWORD").unwrap_or_else(|_| password.clone());
@@ -251,11 +253,6 @@ async fn a_real_screen() {
             .await;
         viewer.watch(Duration::from_secs(4)).await;
     }
-    // The Mac shows the screen of another account, which shares this folder.
-    let folder = std::env::var("PORCHSIDE_TYPES_IN").unwrap_or_default();
-    if !folder.is_empty() {
-        viewer.write(&format!("cd {folder}")).await;
-    }
     // Older versions of xrdp only know the letters of an American keyboard.
     let name = if later {
         "typed-1.txt"
@@ -285,7 +282,7 @@ async fn a_real_screen() {
     viewer.watch(Duration::from_secs(5)).await;
     viewer.save("3-typed");
 
-    let path = format!("/api/devices/{device}/files?path={folder}");
+    let path = format!("/api/devices/{device}/files");
     let files = ask("GET", &path, Value::Null).await;
     let names: Vec<_> = files["entries"].as_array().unwrap().iter().collect();
     let typed = names.iter().any(|entry| entry["name"] == name);

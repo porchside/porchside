@@ -429,6 +429,49 @@ test("a guest only sees what is shared", async ({ browser }) => {
   await context.close();
 });
 
+test("a TV and a phone sign in without a password", async ({ browser }) => {
+  const tv = await browser.newContext();
+  const asked = await (await tv.request.post("/api/pair", { data: { name: "Living room TV" } })).json();
+  await page.goto("/settings/places");
+  await expect(page.getByText("This one")).toBeVisible();
+  await page.getByRole("button", { name: "Add a TV" }).click();
+  await look(page, "18-add-tv");
+  await page.getByLabel("Code").fill(asked.code.toLowerCase().replace("-", ""));
+  await page.getByRole("button", { name: "Next" }).click();
+  await expect(page.getByRole("dialog")).toContainText("Living room TV");
+  await look(page, "18-add-tv-confirm");
+  await page.getByRole("button", { name: "Yes, sign it in" }).click();
+  await expect(page.getByText("Living room TV is signed in now.")).toBeVisible();
+  await page.getByRole("button", { name: "Done" }).click();
+  const answer = await tv.request.post("/api/pair/finish", { data: { secret: asked.secret } });
+  expect((await answer.json()).name).toBe("Alex");
+  expect((await tv.request.get("/api/devices")).status()).toBe(200);
+  await tv.close();
+
+  // What is in the picture for the phone, which this address can't show.
+  const offer = await (await page.request.post("/api/pair/offer", { data: { address: "http://home.example.com" } })).json();
+  const context = await browser.newContext({ ...phones["Pixel 7"] });
+  const phone = await context.newPage();
+  watchErrors(phone);
+  await phone.goto(`/app#${offer.secret}`);
+  await expect(phone.getByRole("link", { name: "Open the Porchside app" })).toHaveAttribute("href", /^porchside:\/\/pair\?server=http.*&secret=/);
+  expect(phone.url()).not.toContain(offer.secret);
+  await look(phone, "phone-join");
+  await phone.getByRole("button", { name: "Use this browser instead" }).click();
+  await expect(phone.getByRole("heading", { name: "Devices" })).toBeVisible();
+
+  await page.goto("/settings/places");
+  await expect(page.getByText("Living room TV")).toBeVisible();
+  await expect(page.getByText("Chrome on Android")).toBeVisible();
+  await look(page, "18-places");
+  await page.getByRole("button", { name: "Sign out Chrome on Android" }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "Sign out", exact: true }).click();
+  await expect(page.getByText("Chrome on Android")).toHaveCount(0);
+  await phone.reload();
+  await expect(phone.getByRole("heading", { name: "Welcome back" })).toBeVisible();
+  await context.close();
+});
+
 test("an assistant can be connected", async () => {
   await page.goto("/settings/assistant");
   await page.getByRole("button", { name: "Connect one" }).click();
@@ -445,7 +488,7 @@ async function tour(browser: Browser, name: string, options: Parameters<Browser[
   const view = await context.newPage();
   const pages = {
     devices: "/", device: "/device/2", files: "/device/2/files", terminal: "/device/2/terminal", screen: "/device/2/screen",
-    movies: "/movies", show: "/movies/The%20Long%20Porch", settings: "/settings", libraries: "/settings/libraries",
+    movies: "/movies", show: "/movies/The%20Long%20Porch", settings: "/settings", libraries: "/settings/libraries", places: "/settings/places",
     people: "/settings/people",
   };
   for (const [part, path] of Object.entries(pages)) {

@@ -121,9 +121,13 @@ jobs:
       - name: Turn on SSH and the screen (macOS)
         if: runner.os == 'macOS'
         run: |
-          sudo sysadminctl -addUser "$PORCHSIDE_TEST_USER" -password "$PORCHSIDE_TEST_PASSWORD" 2>&1 | grep -v -i password || true
-          sudo createhomedir -c -u "$PORCHSIDE_TEST_USER"
-          sudo dseditgroup -o edit -a "$PORCHSIDE_TEST_USER" -t user com.apple.access_ssh || true
+          # The account of this machine, because that is signed in on its screen.
+          # Without the first line, a new password would need the old one.
+          echo "PORCHSIDE_TEST_USER=$USER" >> "$GITHUB_ENV"
+          sudo dscl . -delete "/Users/$USER" AuthenticationAuthority
+          sudo dscl . -passwd "/Users/$USER" "$PORCHSIDE_TEST_PASSWORD"
+          dscl . -authonly "$USER" "$PORCHSIDE_TEST_PASSWORD" && echo "The new password works"
+          sudo dseditgroup -o edit -a "$USER" -t user com.apple.access_ssh || true
           sudo launchctl enable system/com.openssh.sshd
           sudo launchctl bootstrap system /System/Library/LaunchDaemons/ssh.plist || true
           # Nobody is there to say yes to these two in System Settings.
@@ -132,12 +136,8 @@ jobs:
               (service, client, client_type, auth_value, auth_reason, auth_version, indirect_object_identifier, flags)
               VALUES ('$right', 'com.apple.screensharing.agent', 0, 2, 3, 1, 'UNUSED', 0)" || true
           done
-          # What someone sees is the screen of the account that is signed in,
-          # which is another one, so both can use this folder.
           sudo /System/Library/CoreServices/RemoteManagement/ARDAgent.app/Contents/Resources/kickstart \
             -activate -configure -allowAccessFor -allUsers -privs -all -restart -agent
-          mkdir -m 777 /Users/Shared/typed
-          echo "PORCHSIDE_TYPES_IN=/Users/Shared/typed" >> "$GITHUB_ENV"
           open -a Terminal
           sleep 5
           nc -z 127.0.0.1 5900 && echo "Screen sharing is on"
@@ -163,6 +163,14 @@ jobs:
       - run: cargo test --test screens -- --ignored --nocapture
         env:
           RUST_LOG: porchside=debug
+      - name: What the Mac says about it
+        if: failure() && runner.os == 'macOS'
+        run: |
+          csrutil status
+          sudo sqlite3 "/Library/Application Support/com.apple.TCC/TCC.db" "SELECT service, client, auth_value FROM access WHERE client LIKE '%screen%'" || true
+          ps ax | grep -i "screensharing\|loginwindow\|ARDAgent" | grep -v grep || true
+          log show --last 4m --style compact --predicate 'process CONTAINS[c] "screensharing"' | tail -80
+          screencapture -x pictures/console.png || true
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: ${{ !cancelled() }}
         with:

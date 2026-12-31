@@ -149,6 +149,7 @@ async fn start(
 ) -> Result<(u16, u16)> {
     let (version, kinds) = greet(line).await?;
     let kind = choose(&kinds)?;
+    tracing::debug!(version, ?kinds, kind, "signing in to a screen");
     if version > 3 {
         line.write_all(&[kind]).await?;
         line.flush().await?;
@@ -189,6 +190,7 @@ async fn start(
         });
     }
 
+    tracing::debug!("signed in to a screen");
     // Others may look at the same screen, such as the person in front of it.
     line.write_all(&[1]).await?;
     line.flush().await?;
@@ -200,6 +202,7 @@ async fn start(
         return Err(strange("its name"));
     }
     line.read_exact(&mut vec![0; name]).await?;
+    tracing::debug!(?size, "found a screen");
 
     // Four bytes for each pixel: red, green, blue and one that isn't used.
     let mut wishes = vec![

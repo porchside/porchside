@@ -26,7 +26,7 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 use tokio::{
     io::AsyncReadExt,
-    process::Command,
+    process::{Child, ChildStdout, Command},
     sync::{Semaphore, mpsc},
     time::timeout,
 };
@@ -331,7 +331,7 @@ pub async fn start_point(
 #[derive(Deserialize)]
 pub struct Convert {
     #[serde(default)]
-    start: f64,
+    pub start: f64,
     /// Keeps the picture as it is and only converts the sound, which is much
     /// less work.
     #[serde(default)]
@@ -357,8 +357,22 @@ pub async fn convert(
         .map_err(|_| busy())?
         .map_err(ApiError::internal)?;
     let ticket = app.player.ticket(media, i64::MAX);
+    let mut command = conversion(&app, &form, &ticket);
+    command.arg("pipe:1");
+    let body = pass_on(command, (ticket, slot))?;
+    Ok((
+        [
+            (header::CONTENT_TYPE, "video/mp4"),
+            (header::CACHE_CONTROL, "no-store"),
+        ],
+        body,
+    )
+        .into_response())
+}
 
-    let mut command = sandbox::command(&app, "ffmpeg");
+/// What makes a video that can be played while it is still being made.
+fn conversion(app: &App, form: &Convert, ticket: &Ticket) -> Command {
+    let mut command = sandbox::command(app, "ffmpeg");
     command.args(["-nostdin", "-v", "error"]).args(LIMITS);
     // A little after the start point, so that ffmpeg doesn't pick the one
     // before it. The result is moved back to begin at zero below.
@@ -367,7 +381,7 @@ pub async fn convert(
     } else {
         form.start.max(0.0)
     };
-    command.args(["-ss", &format!("{start:.3}"), "-i", &ticket.url(&app)]);
+    command.args(["-ss", &format!("{start:.3}"), "-i", &ticket.url(app)]);
     command.args(["-map", "0:v:0", "-map", &format!("0:a:{}?", form.audio)]);
     if form.copy {
         command.args(["-c:v", "copy"]);
@@ -383,16 +397,39 @@ pub async fn convert(
     command.args(["-c:a", "aac", "-ac", "2", "-b:a", "192k"]);
     command.args(["-avoid_negative_ts", "make_zero", "-f", "mp4"]);
     command.args(["-movflags", "frag_keyframe+empty_moov+default_base_moof"]);
-    command.arg("pipe:1");
-    let body = pass_on(command, (ticket, slot))?;
-    Ok((
-        [
-            (header::CONTENT_TYPE, "video/mp4"),
-            (header::CACHE_CONTROL, "no-store"),
-        ],
-        body,
-    )
-        .into_response())
+    command
+}
+
+/// What a player that gets a film in pieces needs, besides the pieces.
+pub struct Making {
+    pub child: Child,
+    pub output: ChildStdout,
+    /// Has to be kept until it ends.
+    pub held: Box<dyn Send>,
+}
+
+/// Starts a conversion for [`crate::pieces`].
+pub async fn make(app: &App, media: Media, form: &Convert) -> ApiResult<Making> {
+    let slot = timeout(QUEUE_TIMEOUT, app.player.slots.clone().acquire_owned())
+        .await
+        .map_err(|_| busy())?
+        .map_err(ApiError::internal)?;
+    let ticket = app.player.ticket(media, i64::MAX);
+    let mut child = conversion(app, form, &ticket)
+        // Nothing in it may be longer than this.
+        .args(["-frag_duration", "6000000", "pipe:1"])
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::inherit())
+        .kill_on_drop(true)
+        .spawn()
+        .map_err(|error| ApiError::internal(format!("ffmpeg didn't start: {error}")))?;
+    let output = child.stdout.take().expect("stdout is piped");
+    Ok(Making {
+        child,
+        output,
+        held: Box::new((ticket, slot)),
+    })
 }
 
 #[derive(Deserialize)]

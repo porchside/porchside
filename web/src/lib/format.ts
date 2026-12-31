@@ -38,3 +38,13 @@ export function kindOf(name: string, folder = false): Kind {
   const extension = name.includes(".") ? name.split(".").pop()!.toLowerCase() : "";
   return kinds.find(([, list]) => list.split(" ").includes(extension))?.[0] ?? "other";
 }
+
+/** How to find this browser in a list of them later. */
+export function thisBrowser(): string {
+  const { userAgent, maxTouchPoints } = navigator;
+  const find = (all: string) => all.split(" ").map((one) => one.split("=")).find(([sign]) => userAgent.includes(sign));
+  const [, browser] = find("Edg=Edge OPR=Opera Firefox=Firefox FxiOS=Firefox CriOS=Chrome Chrome=Chrome Safari=Safari") ?? ["", "Browser"];
+  const [, system] = find("iPhone=iPhone iPad=iPad Android=Android Mac=Mac Windows=Windows CrOS=ChromeOS Linux=Linux") ?? ["", "something"];
+  // Tablets from Apple say that they are a Mac.
+  return `${browser} on ${system === "Mac" && maxTouchPoints > 1 ? "iPad" : system}`;
+}

@@ -37,8 +37,20 @@ tests() { [ -n "$FOR_APPS" ] || { cd e2e && npm ci --no-audit --no-fund; }; }
 tools > tools.log 2>&1 & tools=$!
 # Two free films by the Blender Foundation, CC BY 3.0: www.sintel.org and www.bigbuckbunny.org
 mkdir -p demo/frames
-curl -fsSL --retry 3 -o demo/sintel.mp4 https://download.blender.org/durian/trailer/sintel_trailer-1080p.mp4 & sintel=$!
-curl -fsSL --retry 3 -o demo/bunny.mov https://download.blender.org/peach/trailer/trailer_1080p.mov & bunny=$!
+# Blender's own site turns some of GitHub's machines away, so there is a second place.
+film() { # film <file> <checksum> <address>...
+  local file=$1 checksum=$2 address
+  shift 2
+  for address in "$@"; do
+    curl -fsSL --retry 3 --max-time 180 -o "$file" "$address" &&
+      [ "$(openssl dgst -sha256 -r "$file" | cut -d' ' -f1)" = "$checksum" ] && return
+  done
+  return 1
+}
+film demo/sintel.mp4 34bbd52a4b89fdf63c8ace50b268da26653a59508288100cd3c23de276db7931 \
+  https://download.blender.org/durian/trailer/sintel_trailer-1080p.mp4 https://media.w3.org/2010/05/sintel/trailer_hd.mp4 & sintel=$!
+film demo/bunny.mov 67a3abdfd142e6c32a1994960077a5669b59a5745adceac41de8de540736dc9f \
+  https://download.blender.org/peach/trailer/trailer_1080p.mov https://web.archive.org/web/2023id_/https://download.blender.org/peach/trailer/trailer_1080p.mov & bunny=$!
 wait $web || { tail -40 web.log; exit 1; }
 cargo build
 wait $e2e || { tail -40 e2e.log; exit 1; }

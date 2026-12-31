@@ -1,0 +1,115 @@
+# Checks what the apps for Apple's and Android's devices share.
+name: Apps, shared part
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths: [apps/core/**, server/**, .github/workflows/core.yml]
+  push:
+    branches: [main, screens]
+    paths: [apps/core/**, server/**, .github/workflows/core.yml]
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: never
+
+jobs:
+  core:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: apps/core
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install stable --profile minimal -c clippy,rustfmt && rustup default stable
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: |
+            .
+            apps/core
+          cache-on-failure: true
+      - name: Format, and keep any changes as a patch
+        run: |
+          cargo fmt
+          cargo metadata --format-version 1 > /dev/null
+          git add -AN . && git diff --relative=apps/core > tidy.patch
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: tidy-core
+          path: apps/core/tidy.patch
+      - run: cargo clippy --all-targets -- -D warnings
+      - run: cargo test --lib
+      - name: Make the code for Kotlin and Swift
+        if: ${{ !cancelled() }}
+        run: |
+          cargo build
+          cargo run --features bindgen --bin uniffi-bindgen -- generate target/debug/libporchside_core.so --language kotlin --no-format --out-dir made/kotlin
+          cargo run --features bindgen --bin uniffi-bindgen-swift -- target/debug/libporchside_core.so made/swift --swift-sources --headers --modulemap
+          find made -type f | xargs wc
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !cancelled() }}
+        with:
+          name: core-for-kotlin-and-swift
+          path: apps/core/made
+      - name: Everything is formatted and Cargo.lock is up to date
+        run: git diff --exit-code --stat -- .
+
+  # The same requests as in the apps, with a real server and a real computer.
+  core-with-a-server:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install stable --profile minimal && rustup default stable
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: |
+            .
+            apps/core
+          cache-on-failure: true
+      - name: Build
+        run: |
+          mkdir -p web/dist && echo '<!doctype html>' > web/dist/index.html
+          cargo build
+          cd apps/core && cargo test --test server --no-run
+      - name: Set up a computer with films and a screen
+        run: |
+          sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg tigervnc-standalone-server tigervnc-tools xterm xclip fonts-dejavu-core
+          password="Aa1-$(openssl rand -hex 12)" screen=$(openssl rand -hex 4)
+          echo "::add-mask::$password"
+          echo "::add-mask::$screen"
+          {
+            echo "PORCHSIDE_TEST_USER=porchtest"
+            echo "PORCHSIDE_TEST_PASSWORD=$password"
+            echo "PORCHSIDE_SCREEN_PASSWORD=$screen"
+          } >> "$GITHUB_ENV"
+          sudo useradd -m -s /bin/bash porchtest
+          echo "porchtest:$password" | sudo chpasswd
+          echo "PasswordAuthentication yes" | sudo tee /etc/ssh/sshd_config.d/00-test.conf
+          sudo systemctl restart ssh
+          mkdir films && e2e/make-videos.sh films > /dev/null
+          sudo cp -r films/. /home/porchtest/ && sudo chown -R porchtest /home/porchtest
+          printf '%s' "$screen" | vncpasswd -f | sudo tee /home/porchtest/.screen > /dev/null
+          sudo chown porchtest /home/porchtest/.screen && sudo chmod 600 /home/porchtest/.screen
+          sudo -u porchtest -H bash -c 'cd; nohup Xvnc :7 -localhost -rfbport 5900 -geometry 1280x800 -SecurityTypes VncAuth -PasswordFile ~/.screen > /tmp/screen.log 2>&1 &'
+          sleep 2
+          sudo -u porchtest -H bash -c 'cd; DISPLAY=:7 nohup xterm -fa "DejaVu Sans Mono" -fs 15 -geometry 90x24+60+50 > /tmp/xterm.log 2>&1 &'
+      - name: Test
+        working-directory: apps/core
+        env:
+          PORCHSIDE_BIN: ${{ github.workspace }}/target/debug/porchside
+          RUST_LOG: porchside=info
+        run: cargo test --test server -- --ignored
+      - run: cat /tmp/screen.log /tmp/xterm.log || true
+        if: failure()

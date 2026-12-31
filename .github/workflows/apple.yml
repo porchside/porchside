@@ -1,0 +1,73 @@
+# Builds the app for iPhone, iPad and Apple TV, and uses it in Apple's simulators.
+name: App for Apple
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths: &paths [apps/core/**, apps/apple/**, apps/licences.py, apps/art/**, e2e/*.sh, .github/workflows/apple.yml, .github/workflows/device.yml]
+  push:
+    branches: [main, screens]
+    paths: *paths
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: never
+
+jobs:
+  build:
+    runs-on: macos-26
+    timeout-minutes: 40
+    defaults:
+      run:
+        working-directory: apps/apple
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install stable --profile minimal && rustup default stable
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: apps/core
+          cache-on-failure: true
+      - name: Build what the apps share
+        run: ./build-core.sh ios-sim tvos-sim
+      - name: Build the app
+        run: |
+          xcodebuild -version
+          build() {
+            xcodebuild build -project Porchside.xcodeproj -scheme Porchside -configuration Debug \
+              -destination "generic/platform=$1 Simulator" -derivedDataPath "$RUNNER_TEMP/$1" ARCHS=arm64 > "$RUNNER_TEMP/$1.log" 2>&1
+          }
+          build iOS & ios=$!
+          build tvOS & tvos=$!
+          failed=0
+          wait $ios || failed=1
+          wait $tvos || failed=1
+          for system in iOS tvOS; do
+            echo "== $system"
+            sed "s|$PWD/||" "$RUNNER_TEMP/$system.log" | grep -E 'error:|warning:|^[0-9]+\.\s+While' | sort -u | cut -c1-400 | head -90
+            tail -12 "$RUNNER_TEMP/$system.log" | cut -c1-300
+          done
+          exit $failed
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: failure()
+        with:
+          name: apple-logs
+          path: ${{ runner.temp }}/*OS.log
+          retention-days: 3
+
+  # Uses the app like a person does, with a real server.
+  use:
+    strategy:
+      fail-fast: false
+      matrix:
+        device: [iPhone, Apple TV]
+    uses: ./.github/workflows/device.yml
+    with:
+      device: ${{ matrix.device }}

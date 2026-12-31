@@ -171,7 +171,6 @@ abstract class AppTests {
     }
 
     private fun isChosen(what: BySelector) = runCatching {
-        val thing = phone.findObject(what) ?: return false
-        thing.isFocused || thing.hasObject(By.focused(true)) || thing.parent?.isFocused == true
+        phone.findObject(what)?.let { it.isFocused || it.hasObject(By.focused(true)) || it.parent?.isFocused == true } == true
     }.getOrDefault(false)
 }

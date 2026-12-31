@@ -19,7 +19,7 @@
         android:allowBackup="false"
         android:banner="@drawable/banner"
         android:dataExtractionRules="@xml/keep_here"
-        android:enableOnBackInvokedCallback="true"
+        android:fullBackupContent="false"
         android:icon="@mipmap/icon"
         android:label="@string/app"
         android:supportsRtl="true"

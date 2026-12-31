@@ -4,7 +4,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-# The apps bring their own pages, and have a screen to look at as well.
+# The apps bring their own pages, and show more than the phones' browsers.
 FOR_APPS=${FOR_APPS:-}
 
 work=()
@@ -19,9 +19,10 @@ if [ "$(uname)" = Darwin ]; then
   export HOMEBREW_NO_AUTO_UPDATE=1
   begin tools brew install --quiet ffmpeg
 else
-  tools=(ffmpeg openssh-server)
-  [ -z "$FOR_APPS" ] || tools+=(tigervnc-standalone-server tigervnc-tools xterm openbox)
-  install() { sudo apt-get update && sudo apt-get install -y --no-install-recommends "${tools[@]}"; }
+  install() {
+    sudo apt-get update
+    sudo apt-get install -y --no-install-recommends ffmpeg openssh-server tigervnc-standalone-server tigervnc-tools xterm openbox
+  }
   begin tools install
 fi
 if [ -n "$FOR_APPS" ]; then
@@ -36,23 +37,10 @@ for one in "${work[@]}"; do
   wait "${one%%:*}" || { tail -40 "${one#*:}.log"; exit 1; }
 done
 
+home=$(bash e2e/add-account.sh "$TEST_USER")
 if [ "$(uname)" = Darwin ]; then
-  home=/Users/$TEST_USER
-  sudo sysadminctl -addUser "$TEST_USER" -password "$DEVICE_PASSWORD" 2>&1 | grep -v -i password || true
-  sudo createhomedir -c -u "$TEST_USER"
-  sudo dseditgroup -o edit -a "$TEST_USER" -t user com.apple.access_ssh || true
-  sudo launchctl enable system/com.openssh.sshd
-  sudo launchctl bootstrap system /System/Library/LaunchDaemons/ssh.plist || true
-else
-  home=/home/$TEST_USER
-  sudo useradd -m -s /bin/bash "$TEST_USER"
-  echo "$TEST_USER:$DEVICE_PASSWORD" | sudo chpasswd
-  echo "PasswordAuthentication yes" | sudo tee /etc/ssh/sshd_config.d/01-test.conf
-  sudo systemctl restart ssh
-fi
-if [ -n "$FOR_APPS" ] && [ "$(uname)" = Darwin ]; then
   bash e2e/mac-screen.sh
-elif [ -n "$FOR_APPS" ]; then
+else
   echo "$SCREEN_PASSWORD" | vncpasswd -f | sudo -u "$TEST_USER" tee "$home/.screen" > /dev/null
   sudo -u "$TEST_USER" bash -c "cd $home && chmod 600 .screen && export HOME=$home DISPLAY=:7 &&
     (setsid Xtigervnc :7 -localhost -rfbport 5900 -geometry 1280x800 -SecurityTypes VncAuth -PasswordFile .screen > /tmp/screen.log 2>&1 &) &&

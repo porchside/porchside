@@ -1,13 +1,33 @@
 #!/usr/bin/env bash
 # Runs Porchside with made-up devices, photos and films, for the pictures in the
-# README. Only for GitHub's Linux machines: it adds an account and renames them.
-# Needs the passwords from pictures.yml.
+# README. Only for GitHub's machines with Linux or macOS: it adds an account and
+# renames them. Needs the passwords from pictures.yml.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-(cd web && npm ci --no-audit --no-fund && npm run build) > web.log 2>&1 & web=$!
-(cd e2e && npm ci --no-audit --no-fund) > e2e.log 2>&1 & e2e=$!
-(sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg openssh-server sqlite3 htop xvfb xauth) > apt.log 2>&1 & apt=$!
+# The apps bring their own pages.
+FOR_APPS=${FOR_APPS:-}
+if [ "$(uname)" = Darwin ]; then
+  tools() { HOMEBREW_NO_AUTO_UPDATE=1 brew install --quiet ffmpeg htop; }
+else
+  tools() {
+    sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg openssh-server sqlite3 htop xvfb xauth \
+      tigervnc-standalone-server tigervnc-tools dbus-x11 xfce4-session xfce4-panel xfdesktop4 xfwm4 xfce4-settings thunar mousepad \
+      adwaita-icon-theme greybird-gtk-theme fonts-inter
+  }
+fi
+pages() {
+  mkdir -p web/dist
+  if [ -n "$FOR_APPS" ]; then
+    echo '<!doctype html>' > web/dist/index.html
+  else
+    cd web && npm ci --no-audit --no-fund && npm run build
+  fi
+}
+tests() { [ -n "$FOR_APPS" ] || { cd e2e && npm ci --no-audit --no-fund; }; }
+(pages) > web.log 2>&1 & web=$!
+(tests) > e2e.log 2>&1 & e2e=$!
+tools > tools.log 2>&1 & tools=$!
 # Two free films by the Blender Foundation, CC BY 3.0: www.sintel.org and www.bigbuckbunny.org
 mkdir -p demo/frames
 curl -fsSL --retry 3 -o demo/sintel.mp4 https://download.blender.org/durian/trailer/sintel_trailer-1080p.mp4 & sintel=$!
@@ -15,7 +35,7 @@ curl -fsSL --retry 3 -o demo/bunny.mov https://download.blender.org/peach/traile
 wait $web || { tail -40 web.log; exit 1; }
 cargo build
 wait $e2e || { tail -40 e2e.log; exit 1; }
-wait $apt || { tail -40 apt.log; exit 1; }
+wait $tools || { tail -40 tools.log; exit 1; }
 wait $sintel
 wait $bunny
 
@@ -43,7 +63,7 @@ number=2041
 for moment in $SUMMER; do frame "$moment" "$home/Photos/Summer/IMG_$((number++)).jpg"; done
 for moment in $WINTER; do frame "$moment" "$home/Photos/Winter/IMG_$((number++)).jpg"; done
 # All of both films at a glance, to choose from.
-for film in sintel.mp4 bunny.mov; do
+[ -n "$FOR_APPS" ] || for film in sintel.mp4 bunny.mov; do
   clip -i "demo/$film" -vf "fps=1,scale=240:-2,drawtext=text='%{pts\:flt}':fontcolor=white:box=1:boxcolor=black:fontsize=20,tile=8x8" -frames:v 1 "demo/frames/${film%.*}.jpg"
 done
 
@@ -63,14 +83,21 @@ touch "$home/.hushlogin"
 # This machine plays all of the devices.
 sudo hostname attic
 echo "127.0.0.1 attic" | sudo tee -a /etc/hosts > /dev/null
-sudo useradd --no-create-home --home-dir /home/maya --shell /bin/bash maya
-echo "maya:$DEVICE_PASSWORD" | sudo chpasswd
-sudo mv "$home" /home/maya
-sudo chown -R maya:maya /home/maya
-# shellcheck disable=SC2016
-echo 'PS1="\[\e[32m\]\u@\h\[\e[0m\]:\[\e[34m\]\w\[\e[0m\]\$ "; alias ls="ls --color=auto"' | sudo tee /etc/profile.d/demo.sh > /dev/null
-echo "PasswordAuthentication yes" | sudo tee /etc/ssh/sshd_config.d/01-demo.conf > /dev/null
-sudo systemctl restart ssh
+maya=$(bash e2e/add-account.sh maya)
+sudo cp -R "$home/." "$maya/"
+if [ "$(uname)" = Darwin ]; then
+  # shellcheck disable=SC2016
+  echo 'PS1="%F{green}%n@attic%f:%F{blue}%~%f$ "; alias ls="ls -G"; PATH="/opt/homebrew/bin:$PATH"' | sudo tee "$maya/.zshrc" > /dev/null
+  bash e2e/mac-screen.sh
+else
+  # shellcheck disable=SC2016
+  echo 'PS1="\[\e[32m\]\u@\h\[\e[0m\]:\[\e[34m\]\w\[\e[0m\]\$ "; alias ls="ls --color=auto"' | sudo tee /etc/profile.d/demo.sh > /dev/null
+  # A small desktop, with one of the photos on it.
+  echo "$DEVICE_PASSWORD" | vncpasswd -f | sudo tee "$maya/.screen" > /dev/null
+  sudo cp e2e/desktop.sh "$maya/.desktop.sh"
+fi
+sudo chown -R maya "$maya"
+[ "$(uname)" = Darwin ] || sudo -u maya -H bash "$maya/.desktop.sh"
 
 mkdir data
 start() {
@@ -94,14 +121,14 @@ add "Studio PC" desktop Home
 add "Living room" mini Home
 add "Garden server" mini "Summer house"
 add "Workshop PC" desktop "Summer house"
-ask libraries '{"device_id": 1, "path": "/home/maya/Movies", "name": "Movies", "kind": "movies"}' | jq .name
-ask libraries '{"device_id": 1, "path": "/home/maya/Shows", "name": "Shows", "kind": "shows"}' | jq .name
+ask libraries "$(jq -n --arg path "$maya/Movies" '{device_id: 1, $path, name: "Movies", kind: "movies"}')" | jq .name
+ask libraries "$(jq -n --arg path "$maya/Shows" '{device_id: 1, $path, name: "Shows", kind: "shows"}')" | jq .name
 share() { # share <name> <access to the first device>
   id=$(ask users "$(jq -n --arg name "$1" '{$name, password: env.OWNER_PASSWORD}')" | jq .id)
   ask "devices/1/access/$id" "$2" PUT > /dev/null
 }
-share Robin '{"files": "write", "terminal": true, "folder": ""}'
-share Sam '{"files": "read", "terminal": false, "folder": "/home/maya/Photos"}'
+share Robin '{"files": "write", "terminal": true, "screen": true, "folder": ""}'
+share Sam "$(jq -n --arg folder "$maya/Photos" '{files: "read", terminal: false, screen: false, $folder}')"
 progress() { # progress <title> <episode or null> <position> <duration>
   id=$(curl -fsS -b cookies "$PORCHSIDE_ADDRESS/api/media" | jq --arg title "$1" --argjson episode "$2" 'map(select(.title == $title and .episode == $episode))[0].id')
   ask "media/$id/progress" "{\"position\": $3, \"duration\": $4}" PUT

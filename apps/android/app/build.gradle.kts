@@ -36,6 +36,8 @@ android {
         warningsAsErrors = true
         // Newer versions of the libraries come with their own update.
         disable += listOf("GradleDependency", "NewerVersionAvailable", "AndroidGradlePluginVersion", "OldTargetApi")
+        // The only picture is the banner, which TVs want in this one size.
+        disable += "IconMissingDensityFolder"
     }
 }
 

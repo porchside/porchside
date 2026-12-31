@@ -11,6 +11,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.core.content.getSystemService
+import androidx.core.graphics.createBitmap
 import io.github.porchside.base.Live
 import io.github.porchside.base.words
 import io.github.porchside.core.Device
@@ -105,7 +106,7 @@ class ScreenLine(context: Context, private val server: Server, val device: Devic
             is Live.News.Text -> when (val told = core.hear(news.text)) {
                 is ScreenNews.Size -> {
                     val (width, height) = told.width.toInt() to told.height.toInt()
-                    if (picture?.width != width || picture?.height != height) picture = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888).apply { setHasMipMap(true) }
+                    if (picture?.width != width || picture?.height != height) picture = createBitmap(width, height).apply { setHasMipMap(true) }
                     password = ""
                     stage = Stage.OPEN
                     surface?.invalidate()

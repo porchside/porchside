@@ -40,6 +40,7 @@ class ScreenView(context: Context, private val line: ScreenLine, private val onT
         lineTo(18f, 8.5f)
         close()
     }
+    private val whole = RectF()
     private var pointer: Bitmap? = null
     private var pointerX = 0
     private var pointerY = 0
@@ -79,7 +80,7 @@ class ScreenView(context: Context, private val line: ScreenLine, private val onT
         canvas.scale(density, density)
         canvas.translate(frame.x.toFloat(), frame.y.toFloat())
         val scale = frame.scale.toFloat()
-        synchronized(picture) { canvas.drawBitmap(picture, null, RectF(0f, 0f, picture.width * scale, picture.height * scale), paint) }
+        synchronized(picture) { canvas.drawBitmap(picture, null, whole.apply { set(0f, 0f, picture.width * scale, picture.height * scale) }, paint) }
         // A finger covers what it points at, so there is no need for this.
         if (!line.touchpad) return
         val at = line.core.pointer()

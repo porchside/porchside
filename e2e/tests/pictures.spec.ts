@@ -51,6 +51,13 @@ async function terminal(page: Page, commands: string[]) {
   }
 }
 
+/** The desktop from desktop.sh. */
+async function openScreen(page: Page) {
+  await page.getByLabel("Password").fill(env("DEVICE_PASSWORD"));
+  await page.getByRole("button", { name: "Show the screen" }).click();
+  await expect(page.getByLabel("The screen of Attic server")).toBeVisible();
+}
+
 async function play(page: Page) {
   await page.goto(`${home}/movies`);
   await watch(page, "Sintel").click();
@@ -82,6 +89,10 @@ for (const colorScheme of ["light", "dark"] as const) {
     await terminal(page, ["ls Photos/Summer", "htop -u maya"]);
     await page.waitForTimeout(3000);
     await still(page, "terminal");
+    await page.goto(`${home}/device/1/screen`);
+    await openScreen(page);
+    await page.waitForTimeout(3000);
+    await still(page, "screen");
     await play(page);
     await page.mouse.move(640, 500);
     await page.mouse.move(640, 520);
@@ -104,12 +115,16 @@ test("pictures of a phone", async ({ browser }) => {
   await still(page, "phone-movies");
   await terminal(page, ["ls", "du -sh Photos Movies", "df -h /", "uptime -p"]);
   await still(page, "phone-terminal");
+  await page.goto(`${home}/device/1/screen`);
+  await openScreen(page);
+  await page.waitForTimeout(3000);
+  await still(page, "phone-screen");
 });
 
 test("the pictures get round corners, and the phones stand side by side", async ({ browser }) => {
   const image = (name: string) => `data:image/png;base64,${readFileSync(`pictures/${name}.png`).toString("base64")}`;
   const page = await (await browser.newContext({ viewport: { width: 1640, height: 1100 }, deviceScaleFactor: 1 })).newPage();
-  for (const name of ["devices-light", "devices-dark", "files-light", "files-dark", "movies-light", "movies-dark", "people-light", "people-dark", "terminal", "player"]) {
+  for (const name of ["devices-light", "devices-dark", "files-light", "files-dark", "movies-light", "movies-dark", "people-light", "people-dark", "terminal", "player", "screen"]) {
     await page.setContent(`<body style="margin:0;background:none"><img id="all" src="${image(name)}"
       style="display:block;width:1600px;box-sizing:border-box;border-radius:22px;border:2px solid rgb(128 128 128 / 0.35)">`);
     await page.locator("#all").screenshot({ path: `pictures/done-${name}.png`, omitBackground: true });
@@ -225,6 +240,20 @@ test("the demo", async () => {
     await page.keyboard.press("Enter");
     await page.waitForTimeout(wait);
   }
+  await click(page.getByRole("link", { name: "Back to Attic server" }));
+  await click(page.getByRole("link", { name: /^Screen/ }));
+  await click(page.getByLabel("Password"));
+  await page.keyboard.type(env("DEVICE_PASSWORD"), { delay: 25 });
+  await page.waitForTimeout(200);
+  await click(page.getByRole("button", { name: "Show the screen" }));
+  const screen = page.getByLabel("The screen of Attic server");
+  await expect(screen).toBeVisible();
+  await page.waitForTimeout(1500);
+  // Writes into the text that is open there.
+  await click(screen);
+  await page.keyboard.press("Control+End");
+  await page.keyboard.type("Written from the sofa.", { delay: 70 });
+  await page.waitForTimeout(1500);
   recorder.stdin!.write("q");
   await saved;
   await browser.close();

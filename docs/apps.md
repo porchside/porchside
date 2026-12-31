@@ -43,6 +43,6 @@ Run `build-core.sh` again after changing something in `apps/core`.
 
 ## How they are tested
 
-`.github/workflows/apps.yml` builds both, and then uses them like a person does:
-on a simulated iPhone, Apple TV, Android phone and Android TV, with a real server
-and real computers. It keeps pictures of what they showed.
+`apple.yml` and `android.yml` in `.github/workflows` build them, and use them
+like a person does: on a simulated iPhone, Apple TV, Android phone and Android
+TV, with a real server and real computers. They keep pictures of what was shown.

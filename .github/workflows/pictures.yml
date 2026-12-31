@@ -29,13 +29,7 @@ jobs:
           node-version: 24
       - run: rustup toolchain install stable --profile minimal && rustup default stable
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-      - name: Make up passwords
-        run: |
-          for name in OWNER_PASSWORD DEVICE_PASSWORD PORCHSIDE_SETUP_CODE; do
-            value="Aa1-$(openssl rand -hex 12)"
-            echo "::add-mask::$value"
-            echo "$name=$value" >> "$GITHUB_ENV"
-          done
+      - run: bash e2e/passwords.sh
       - run: bash e2e/demo-server.sh
       - run: xvfb-run -a -s "-screen 0 1280x960x24" npx playwright test pictures --project pictures
         working-directory: e2e

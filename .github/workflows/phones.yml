@@ -54,13 +54,7 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           cache-on-failure: true
-      - name: Make up passwords
-        run: |
-          for name in OWNER_PASSWORD DEVICE_PASSWORD PORCHSIDE_SETUP_CODE; do
-            value="Aa1-$(openssl rand -hex 12)"
-            echo "::add-mask::$value"
-            echo "$name=$value" >> "$GITHUB_ENV"
-          done
+      - run: bash e2e/passwords.sh
       - name: Start the iPhone
         if: matrix.phone == 'iphone'
         run: |

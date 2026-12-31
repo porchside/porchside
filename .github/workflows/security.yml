@@ -30,7 +30,7 @@ jobs:
         with:
           tool: cargo-deny@0.22.3
       - run: cargo deny --locked check
-      - run: cargo deny --locked --manifest-path apps/core/Cargo.toml check --config deny.toml
+      - run: cargo deny --locked --manifest-path apps/core/Cargo.toml check
         if: ${{ !cancelled() }}
       - run: npm audit --audit-level=low
         working-directory: web

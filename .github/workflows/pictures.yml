@@ -62,7 +62,7 @@ jobs:
       fail-fast: false
       matrix:
         device: [iPhone, iPad, Apple TV, Android phone, Android TV]
-    uses: ./.github/workflows/device.yml
+    uses: $/.github/workflows/device.yml
     with:
       device: ${{ matrix.device }}
       pictures: true

@@ -68,6 +68,6 @@ jobs:
       fail-fast: false
       matrix:
         device: [iPhone, Apple TV]
-    uses: ./.github/workflows/device.yml
+    uses: $/.github/workflows/device.yml
     with:
       device: ${{ matrix.device }}

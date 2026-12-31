@@ -60,6 +60,6 @@ jobs:
       fail-fast: false
       matrix:
         device: [Android phone, Android TV]
-    uses: ./.github/workflows/device.yml
+    uses: $/.github/workflows/device.yml
     with:
       device: ${{ matrix.device }}

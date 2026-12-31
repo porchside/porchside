@@ -21,7 +21,7 @@ if [ "$(uname)" = Darwin ]; then
 else
   install() {
     sudo apt-get update
-    sudo apt-get install -y --no-install-recommends ffmpeg openssh-server tigervnc-standalone-server tigervnc-tools xterm openbox
+    sudo apt-get install -y --no-install-recommends ffmpeg openssh-server tigervnc-standalone-server tigervnc-tools xterm openbox xinput
   }
   begin tools install
 fi
@@ -44,7 +44,11 @@ else
   echo "$SCREEN_PASSWORD" | vncpasswd -f | sudo -u "$TEST_USER" tee "$home/.screen" > /dev/null
   sudo -u "$TEST_USER" bash -c "cd $home && chmod 600 .screen && export HOME=$home DISPLAY=:7 &&
     (setsid Xtigervnc :7 -localhost -rfbport 5900 -geometry 1280x800 -SecurityTypes VncAuth -PasswordFile .screen > /tmp/screen.log 2>&1 &) &&
-    sleep 3 && (setsid openbox > /dev/null 2>&1 &) && (setsid xterm -maximized -fa Monospace -fs 14 > /dev/null 2>&1 &)"
+    sleep 3 && (setsid openbox > /dev/null 2>&1 &) && (setsid xinput test-xi2 --root > /tmp/arrived.log 2>&1 &) &&
+    sleep 2 && (setsid xterm -maximized -fa Monospace -fs 14 > /dev/null 2>&1 &) &&
+    sleep 2 && (setsid xterm -geometry 14x2-20-20 > /dev/null 2>&1 &)"
+  # The small window gets the keyboard, so what is typed only goes to the big
+  # one after a click on it.
 fi
 
 mkdir videos data

@@ -170,7 +170,11 @@ jobs:
 
       - name: What was typed on the other screen arrived there
         if: ${{ !inputs.pictures }}
-        run: ls /tmp/typed-by-*
+        run: |
+          ls /tmp/typed-by-* && exit
+          # What came instead: buttons and keys, and where.
+          grep -E '^EVENT|detail|root:' /tmp/arrived.log | paste -sd ' ' - | sed 's/EVENT/\n/g' | grep -E '(Button|Key)(Press|Release)' | tail -60 || true
+          exit 1
       - name: What Porchside said
         if: failure()
         run: |

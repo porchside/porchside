@@ -34,7 +34,7 @@ use axum::{
 
 use crate::{
     auth::LoginGuard, config::Config, copies::Copies, db::Db, devices::Pool, key::Key,
-    pairing::Pairing, pieces::Showings, play::Player,
+    pairing::Pairing, pieces::Showings, play::Player, screen::Screens,
 };
 
 /// Everything a request handler can reach. Cloning is cheap.
@@ -49,6 +49,7 @@ pub struct App {
     pub key: Arc<Key>,
     pub pairing: Arc<Pairing>,
     pub showings: Arc<Showings>,
+    pub screens: Arc<Screens>,
 }
 
 impl App {
@@ -78,6 +79,7 @@ impl App {
             copies: Arc::default(),
             pairing: Arc::default(),
             showings: Arc::default(),
+            screens: Arc::default(),
         })
     }
 }

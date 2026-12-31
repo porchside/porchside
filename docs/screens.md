@@ -39,7 +39,9 @@ SSH server.
 
 **The clipboard doesn't work with a Mac**: macOS keeps the clipboard to itself
 when someone other than the person at the Mac asks for it. Use the same account
-for the screen as the one that Porchside signs in with.
+for the screen as the one that Porchside signs in with. People you share the Mac
+with also need to be allowed to use its terminal, because that is the way the
+clipboard takes.
 
 **Some letters are missing with xrdp**: older versions only know the letters of a
 US keyboard. Set the same keyboard on the computer, or use a VNC server.

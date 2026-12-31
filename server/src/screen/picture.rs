@@ -180,6 +180,13 @@ impl Canvas {
     }
 }
 
+/// Devices say how large they are, which has to be looked at before making room
+/// for it. No size at all isn't a screen either.
+pub fn is_possible(width: usize, height: usize) -> bool {
+    let pixels = width.saturating_mul(height);
+    pixels > 0 && pixels <= MAX_PIXELS && width.max(height) <= MAX_SIDE
+}
+
 impl View {
     fn change(&self, work: impl FnOnce(&mut Canvas)) {
         work(&mut self.canvas.lock().expect("screen"));
@@ -188,13 +195,12 @@ impl View {
 
     /// Returns false if no screen can be this large, or it has no size.
     pub fn resize(&self, width: usize, height: usize) -> bool {
-        let pixels = width.saturating_mul(height);
-        if pixels == 0 || pixels > MAX_PIXELS || width.max(height) > MAX_SIDE {
+        if !is_possible(width, height) {
             return false;
         }
         self.change(|canvas| {
             (canvas.width, canvas.height) = (width, height);
-            canvas.pixels = vec![0; pixels * 4];
+            canvas.pixels = vec![0; width * height * 4];
             canvas.changed = vec![true; width.div_ceil(TILE) * height.div_ceil(TILE)];
             canvas.resized = true;
         });

@@ -2,7 +2,7 @@
 //! hard part.
 
 use std::{
-    collections::HashMap,
+    collections::{HashMap, VecDeque},
     net::{Ipv4Addr, SocketAddr},
     sync::Once,
 };
@@ -20,9 +20,10 @@ use ironrdp::{
     graphics::image_processing::PixelFormat,
     input::{Database, MouseButton, MousePosition, Operation, Scancode, WheelRotations},
     pdu::{
-        PduResult,
+        Action, PduResult,
         gcc::{ConnectionType, KeyboardType, RdpVersion},
         geometry::InclusiveRectangle,
+        nego::SecurityProtocol,
         rdp::{
             capability_sets::{MajorPlatformType, RailSupportLevel, client_codecs_capabilities},
             client_info::{CompressionType, PerformanceFlags, TimezoneInfo},
@@ -39,7 +40,8 @@ use ironrdp_tokio::{
 };
 use tokio::{
     sync::mpsc,
-    time::{Duration, sleep, timeout},
+    task::yield_now,
+    time::{Duration, Instant, sleep_until, timeout},
 };
 use tokio_rustls::rustls;
 
@@ -47,7 +49,7 @@ use super::{
     Line, SIGN_IN_TIMEOUT, Said, ScreenError, SignIn,
     clipboard::{Clipboard, Event, answer, offer},
     keys::{character, scancode},
-    picture::{Area, Cursor, View},
+    picture::{Area, Cursor, View, is_possible},
     strange,
 };
 
@@ -61,6 +63,13 @@ const LETTERS_AT_ONCE: usize = 20;
 const PAUSE: Duration = Duration::from_millis(15);
 /// Nobody holds more keys than this.
 const MOST_KEYS: usize = 32;
+/// Large pictures come in pieces, which are kept until the last one is there.
+/// This is the most of them, and what each one counts at least.
+const MAX_UNFINISHED: usize = 64 * 1024 * 1024;
+const PIECE: usize = 16 * 1024;
+/// The largest message on the channel that carries all the others, which come
+/// in small pieces.
+const MAX_CARRIED: usize = 1024 * 1024;
 
 type Result<T> = std::result::Result<T, ScreenError>;
 type Framed<S> = MovableTokioFramed<S>;
@@ -171,13 +180,15 @@ pub async fn run(
     view: &View,
     said: mpsc::Receiver<Said>,
 ) -> Result<()> {
+    let only_with_proof = sign_in.only_with_proof;
     let config = config(sign_in)?;
     let (clipboard, events) = mpsc::unbounded_channel();
-    let (result, mut framed) = timeout(SIGN_IN_TIMEOUT, start(line, config, clipboard))
+    let signing_in = start(line, config, clipboard, only_with_proof);
+    let (result, mut framed) = timeout(SIGN_IN_TIMEOUT, signing_in)
         .await
         .map_err(|_| ScreenError::Timeout)??;
 
-    let DesktopSize { width, height } = result.desktop_size;
+    let image = nothing_yet(result.desktop_size)?;
     let stage = ActiveStageBuilder {
         static_channels: result.static_channels,
         user_channel_id: result.user_channel_id,
@@ -191,12 +202,15 @@ pub async fn run(
     .build();
     let mut screen = Screen {
         stage,
-        image: DecodedImage::new(PixelFormat::RgbA32, width, height),
+        image,
         view,
         size: (0, 0),
+        unfinished: 0,
         input: Database::new(),
         buttons: 0,
         down: HashMap::new(),
+        waiting: VecDeque::new(),
+        next: Instant::now(),
         events,
         copied: String::new(),
     };
@@ -205,10 +219,18 @@ pub async fn run(
     screen.follow(&mut framed, said, || restart.create()).await
 }
 
+fn nothing_yet(DesktopSize { width, height }: DesktopSize) -> Result<DecodedImage> {
+    if !is_possible(width.into(), height.into()) {
+        return Err(strange("its size"));
+    }
+    Ok(DecodedImage::new(PixelFormat::RgbA32, width, height))
+}
+
 async fn start<S: Line>(
     line: S,
     config: Config,
     clipboard: mpsc::UnboundedSender<Event>,
+    only_with_proof: bool,
 ) -> Result<(ConnectionResult, Framed<tokio_rustls::client::TlsStream<S>>)> {
     static TLS: Once = Once::new();
     // It fails if something else has chosen one already, which is just as good.
@@ -218,8 +240,11 @@ async fn start<S: Line>(
 
     let nowhere = SocketAddr::from((Ipv4Addr::LOCALHOST, 0));
     let graphics = GraphicsPipelineClient::new(Box::new(Handler), None);
+    let channels = DrdynvcClient::new()
+        .with_max_transport_message_size(MAX_CARRIED)
+        .with_dynamic_channel(graphics);
     let mut connector = ClientConnector::new(config, nowhere)
-        .with_static_channel(DrdynvcClient::new().with_dynamic_channel(graphics))
+        .with_static_channel(channels)
         .with_static_channel(CliprdrClient::new(Box::new(Clipboard(clipboard))));
     let mut framed = Framed::new(line);
     let upgrade = connect_begin(&mut framed, &mut connector)
@@ -233,6 +258,10 @@ async fn start<S: Line>(
         return Err(ScreenError::Unsupported(
             "This device only offers an old kind of remote desktop that isn't safe.",
         ));
+    }
+    let proof = SecurityProtocol::HYBRID | SecurityProtocol::HYBRID_EX;
+    if only_with_proof && !selected_protocol.intersects(proof) {
+        return Err(strange("it wants the password itself"));
     }
     // Devices make their certificates up themselves, so there is nothing to
     // compare one with. That it is the right device is known from its SSH key,
@@ -264,11 +293,16 @@ struct Screen<'a> {
     image: DecodedImage,
     view: &'a View,
     size: (u16, u16),
+    /// How much came since the last complete picture.
+    unfinished: usize,
     /// Which keys and buttons the device believes to be held.
     input: Database,
     buttons: u8,
     /// The keys that are held, and what they were sent as.
     down: HashMap<String, Pressed>,
+    /// Letters that are still to be typed, and when the next ones are.
+    waiting: VecDeque<Vec<Operation>>,
+    next: Instant,
     events: mpsc::UnboundedReceiver<Event>,
     /// What someone copied last, for when it is pasted on the device.
     copied: String,
@@ -287,13 +321,21 @@ impl Screen<'_> {
                 read = framed.read_pdu() => {
                     let (action, data) = read?;
                     let at = framed.last_read_at();
-                    self.stage.process(&mut self.image, action, &data, at)?
+                    let outputs = self.stage.process(&mut self.image, action, &data, at)?;
+                    if action == Action::FastPath {
+                        self.count(data.len(), &outputs)?;
+                    }
+                    outputs
                 }
-                said = said.recv() => {
+                said = said.recv(), if self.waiting.is_empty() => {
                     let Some(said) = said else {
                         return Ok(());
                     };
                     self.pass_on(framed, said).await?;
+                    continue;
+                }
+                () = sleep_until(self.next), if !self.waiting.is_empty() => {
+                    self.go_on(framed).await?;
                     continue;
                 }
             };
@@ -325,7 +367,23 @@ impl Screen<'_> {
                 }
             }
             self.exchange(framed).await?;
+            // A device that never stops talking would keep this from ending.
+            yield_now().await;
         }
+    }
+
+    /// Ends this if a picture never gets complete, because all of it is kept.
+    fn count(&mut self, bytes: usize, outputs: &[ActiveStageOutput]) -> Result<()> {
+        let nothing = |output: &ActiveStageOutput| matches!(output, ActiveStageOutput::ResponseFrame(frame) if frame.is_empty());
+        self.unfinished = if outputs.iter().all(nothing) {
+            self.unfinished + bytes + PIECE
+        } else {
+            0
+        };
+        if self.unfinished > MAX_UNFINISHED {
+            return Err(strange("a picture without an end"));
+        }
+        Ok(())
     }
 
     /// Does what the device asked for about the clipboard.
@@ -386,10 +444,11 @@ impl Screen<'_> {
                 }
             }
         };
-        let DesktopSize { width, height } = timeout(SIGN_IN_TIMEOUT, work)
+        let size = timeout(SIGN_IN_TIMEOUT, work)
             .await
             .map_err(|_| ScreenError::Timeout)??;
-        self.image = DecodedImage::new(PixelFormat::RgbA32, width, height);
+        self.image = nothing_yet(size)?;
+        self.unfinished = 0;
         self.check_size()
     }
 
@@ -434,21 +493,23 @@ impl Screen<'_> {
                 .clipboard(framed, |board| board.initiate_copy(&formats))
                 .await;
         }
-        let mut groups = self.operations(said).into_iter().peekable();
-        while let Some(operations) = groups.next() {
-            let events = self.input.apply(operations);
-            for output in self
-                .stage
-                .process_fastpath_input(&mut self.image, &events)?
-            {
-                if let ActiveStageOutput::ResponseFrame(frame) = output {
-                    framed.write_all(&frame).await?;
-                }
-            }
-            if groups.peek().is_some() {
-                sleep(PAUSE).await;
+        self.waiting = self.operations(said).into();
+        self.go_on(framed).await
+    }
+
+    /// Sends the next thing that waits. The device is listened to in between,
+    /// because others use the same connection.
+    async fn go_on<S: Line>(&mut self, framed: &mut Framed<S>) -> Result<()> {
+        let events = self.input.apply(self.waiting.pop_front().unwrap_or_default());
+        for output in self
+            .stage
+            .process_fastpath_input(&mut self.image, &events)?
+        {
+            if let ActiveStageOutput::ResponseFrame(frame) = output {
+                framed.write_all(&frame).await?;
             }
         }
+        self.next = Instant::now() + PAUSE;
         Ok(())
     }
 
@@ -604,6 +665,14 @@ fn finish(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn no_room_is_made_for_impossible_screens() {
+        let size = |width, height| nothing_yet(DesktopSize { width, height });
+        assert!(size(1280, 800).is_ok());
+        assert!(size(32766, 32766).is_err());
+        assert!(size(0, 800).is_err());
+    }
 
     #[test]
     fn shortcuts_are_what_is_written_on_the_key() {

@@ -241,6 +241,36 @@ async fn a_phone_signs_in_with_a_picture() {
 }
 
 #[tokio::test]
+async fn nobody_comes_back_after_signing_out() {
+    let server = server();
+    let owner = set_up(&server).await;
+    let person = json!({ "name": "Owner", "password": PASSWORD });
+    let (_, _, cookie) = call(&server, "POST", "/api/login", "", person).await;
+    let lost = cookie.split(';').next().unwrap();
+    let address = json!({ "address": "https://home.example.com" });
+    let (_, offer, _) = call(&server, "POST", "/api/pair/offer", lost, address.clone()).await;
+    let (_, kept, _) = call(&server, "POST", "/api/pair/offer", &owner, address).await;
+    let name = json!({ "name": "TV" });
+    let (_, asked, _) = call(&server, "POST", "/api/pair", "", name).await;
+    let path = format!("/api/pair/code/{}", asked["code"].as_str().unwrap());
+    let (_, found, _) = call(&server, "GET", &path, lost, Value::Null).await;
+    assert_eq!(found["near"], true, "{found}");
+    let yes = json!({ "allow": true });
+    let (code, _, _) = call(&server, "POST", &path, lost, yes).await;
+    assert_eq!(code, StatusCode::NO_CONTENT);
+
+    call(&server, "POST", "/api/logout", lost, Value::Null).await;
+    let accept = |offer: Value| json!({ "secret": offer["secret"], "name": "Phone" });
+    let (code, _, _) = call(&server, "POST", "/api/pair/accept", "", accept(offer)).await;
+    assert_eq!(code, StatusCode::NOT_FOUND, "the offer ended as well");
+    let secret = json!({ "secret": asked["secret"] });
+    let (code, _, _) = call(&server, "POST", "/api/pair/finish", "", secret).await;
+    assert_eq!(code, StatusCode::NOT_FOUND, "and so did the yes");
+    let (code, _, _) = call(&server, "POST", "/api/pair/accept", "", accept(kept)).await;
+    assert_eq!(code, StatusCode::OK, "others aren't affected");
+}
+
+#[tokio::test]
 async fn whoever_keeps_coming_back_stays_signed_in() {
     let (server, app) = server_and_app();
     let cookie = set_up(&server).await;

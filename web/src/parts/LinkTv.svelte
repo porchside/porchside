@@ -4,7 +4,8 @@
   let { code = "", ondone }: { code?: string; ondone: () => void } = $props();
   // svelte-ignore state_referenced_locally
   let typed = $state(code);
-  let found = $state<{ name: string; address: string }>();
+  type Asking = { name: string; address: string; near: boolean };
+  let found = $state<Asking>();
   let problem = $state("");
   let busy = $state(false);
   let done = $state("");
@@ -21,7 +22,7 @@
   }
   const address = () => `/pair/code/${encodeURIComponent(typed.trim())}`;
   const look = () => attempt(async () => {
-    found = await api<{ name: string; address: string }>("GET", address());
+    found = await api<Asking>("GET", address());
   });
   const answer = (allow: boolean) => attempt(async () => {
     await api("POST", address(), { allow });
@@ -40,6 +41,9 @@
   <div class="form">
     <p>Sign in <strong>{found.name}</strong> as you? It can then use everything that you can use here.</p>
     <p class="note small">Only say yes if you see <strong class="mono">{typed.toUpperCase()}</strong> on your own screen right now. If someone sent you this code, say no.</p>
+    {#if !found.near}
+      <p class="note small">It isn't in the same network as you. It asks from <strong class="mono">{found.address}</strong>.</p>
+    {/if}
     {#if problem}<p class="problem" role="alert">{problem}</p>{/if}
     <div class="row">
       <button class="button main" disabled={busy} onclick={() => answer(true)}>Yes, sign it in</button>

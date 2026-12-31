@@ -49,6 +49,9 @@ const BEHIND_BYTES: usize = 32 * 1024 * 1024;
 const MAX_BOX: usize = 256 * 1024 * 1024;
 /// How long a player may ask for nothing, such as while it is paused.
 const IDLE: Duration = Duration::from_secs(180);
+/// How many one person can watch at once. All of them take memory, also when
+/// nothing is made any more.
+const MOST_PER_PERSON: usize = 3;
 
 /// Everything that is being watched in pieces, by a key that only its player
 /// knows. That is enough to get the pieces, because a TV that someone sends the
@@ -57,6 +60,7 @@ const IDLE: Duration = Duration::from_secs(180);
 pub struct Showings(Mutex<HashMap<String, Arc<Showing>>>);
 
 struct Showing {
+    user: i64,
     media: i64,
     /// To see if this person still may watch it.
     headers: HeaderMap,
@@ -89,6 +93,21 @@ struct Piece {
 enum End {
     Complete,
     Failed,
+}
+
+impl Showings {
+    /// Ends the oldest one of someone who watches too many.
+    fn add(&self, key: String, showing: Arc<Showing>) {
+        let mut all = self.0.lock().expect("showings");
+        let own = all.iter().filter(|(_, one)| one.user == showing.user);
+        if own.clone().count() >= MOST_PER_PERSON {
+            let oldest = own.min_by_key(|(_, one)| one.began);
+            if let Some(key) = oldest.map(|(key, _)| key.clone()) {
+                all.remove(&key).inspect(|showing| showing.end());
+            }
+        }
+        all.insert(key, showing);
+    }
 }
 
 impl Pieces {
@@ -163,6 +182,7 @@ pub async fn begin(
     let media = library::find(&app, &user, id)?;
     let making = play::make(&app, media, &form).await?;
     let showing = Arc::new(Showing {
+        user: user.id,
         media: id,
         headers,
         state: Mutex::default(),
@@ -171,10 +191,7 @@ pub async fn begin(
         began: Instant::now(),
     });
     let key = new_token();
-    let all = &app.showings.0;
-    all.lock()
-        .expect("showings")
-        .insert(key.clone(), showing.clone());
+    app.showings.add(key.clone(), showing.clone());
     let listed = Listed {
         app: app.clone(),
         key: key.clone(),
@@ -205,8 +222,7 @@ pub async fn begin(
 pub async fn end(State(app): State<App>, Path(key): Path<String>) -> StatusCode {
     let found = app.showings.0.lock().expect("showings").remove(&key);
     if let Some(showing) = found {
-        showing.asked.store(u64::MAX, Ordering::Relaxed);
-        showing.changed.notify_waiters();
+        showing.end();
     }
     StatusCode::NO_CONTENT
 }
@@ -217,11 +233,11 @@ pub async fn send(
 ) -> ApiResult<Response> {
     let found = app.showings.0.lock().expect("showings").get(&key).cloned();
     let showing = found.ok_or_else(ApiError::not_found)?;
+    // Losing access also ends what someone is watching.
+    let user = find_user(&app, &showing.headers)?.ok_or_else(ApiError::sign_in)?;
+    library::find(&app, &user, showing.media)?;
     showing.is_wanted();
     if name == "list.m3u8" {
-        // Losing access also ends what someone is watching.
-        let user = find_user(&app, &showing.headers)?.ok_or_else(ApiError::sign_in)?;
-        library::find(&app, &user, showing.media)?;
         return showing.send_list().await;
     }
     if name == "start.mp4" {
@@ -244,6 +260,11 @@ fn answer(kind: &'static str, body: Bytes) -> Response {
 }
 
 impl Showing {
+    fn end(&self) {
+        self.asked.store(u64::MAX, Ordering::Relaxed);
+        self.changed.notify_waiters();
+    }
+
     fn is_wanted(&self) {
         let now = self.began.elapsed().as_secs();
         self.asked.fetch_max(now, Ordering::Relaxed);
@@ -323,6 +344,8 @@ async fn cut(mut making: Making, showing: &Showing) -> anyhow::Result<()> {
         showing.changed.notify_waiters();
     };
     while let Some((kind, bytes)) = next_box(output).await? {
+        let size = start.len() + piece.len() + bytes.len();
+        anyhow::ensure!(size <= MAX_BOX, "a piece doesn't end");
         match &kind {
             b"ftyp" => start.extend(bytes),
             b"moov" => {
@@ -585,6 +608,32 @@ mod tests {
         assert!(next_box(&mut &file[..10]).await.is_err());
         assert!(next_box(&mut &b"\0\0\0\x04mdat"[..]).await.is_err());
         assert!(next_box(&mut &b"\xff\xff\xff\xffmdat"[..]).await.is_err());
+    }
+
+    #[test]
+    fn one_person_cant_fill_the_memory() {
+        let showings = Showings::default();
+        let begin = |user: i64, key: &str| {
+            let showing = Arc::new(Showing {
+                user,
+                media: 1,
+                headers: HeaderMap::new(),
+                state: Mutex::default(),
+                changed: Notify::new(),
+                asked: AtomicU64::new(0),
+                began: Instant::now(),
+            });
+            showings.add(key.to_owned(), showing.clone());
+            showing
+        };
+        let ended = |one: &Showing| one.asked.load(Ordering::Relaxed) == u64::MAX;
+        let first = begin(1, "a");
+        let other = begin(2, "b");
+        let rest = ["c", "d", "e"].map(|key| begin(1, key));
+        assert!(ended(&first));
+        assert!(!ended(&other));
+        assert!(!rest.iter().any(|one| ended(one)));
+        assert_eq!(showings.0.lock().unwrap().len(), 4);
     }
 
     #[test]

@@ -56,6 +56,10 @@ impl Clipboard {
 }
 
 impl CliprdrBackend for Clipboard {
+    fn max_message_size(&self) -> Option<usize> {
+        Some(MAX_BYTES + 1024)
+    }
+
     fn temporary_directory(&self) -> &str {
         ""
     }
@@ -83,7 +87,7 @@ impl CliprdrBackend for Clipboard {
     }
 
     fn on_format_data_response(&mut self, response: FormatDataResponse<'_>) {
-        if response.is_error() || response.data().len() > MAX_BYTES {
+        if response.is_error() {
             return;
         }
         if let Ok(text) = response.to_unicode_string() {

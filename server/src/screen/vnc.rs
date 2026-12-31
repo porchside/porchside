@@ -13,6 +13,7 @@ use num_bigint::BigUint;
 use tokio::{
     io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt, BufReader, split},
     sync::mpsc,
+    task::yield_now,
     time::{Instant, sleep_until, timeout},
 };
 
@@ -44,6 +45,10 @@ const MAX_CURSOR: usize = 512;
 const ZRLE_TILE: usize = 64;
 /// Asking for the next picture sooner would only make the device busy.
 const PAUSE: Duration = Duration::from_millis(25);
+/// How often one update may draw the whole screen, and change its size. A few
+/// bytes are enough to ask for a lot of work.
+const MOST_DRAWN: usize = 16;
+const MOST_SIZES: usize = 4;
 
 type Result<T> = std::result::Result<T, ScreenError>;
 
@@ -343,8 +348,15 @@ impl<R: AsyncRead + Unpin> Screen<R> {
     }
 
     async fn picture(&mut self, view: &View) -> Result<()> {
+        let all = |(width, height): (u16, u16)| {
+            let pixels = usize::from(width).saturating_mul(height.into());
+            pixels.saturating_mul(MOST_DRAWN)
+        };
+        let (mut left, mut sizes) = (all(self.size), 0);
         self.from.read_u8().await?;
         for _ in 0..self.from.read_u16().await? {
+            // So that this ends when nobody watches any more.
+            yield_now().await;
             let [x, y, width, height] = [
                 self.from.read_u16().await?,
                 self.from.read_u16().await?,
@@ -362,6 +374,11 @@ impl<R: AsyncRead + Unpin> Screen<R> {
                 && area.y + area.height <= self.size.1.into();
             if !inside && !matches!(encoding, CURSOR | NEW_SIZE) {
                 return Err(strange("a picture outside of the screen"));
+            }
+            if inside {
+                left = left
+                    .checked_sub(area.width * area.height)
+                    .ok_or_else(|| strange("more pictures than anyone can see"))?;
             }
             let stride = area.width * 4;
             let fits = match encoding {
@@ -406,6 +423,11 @@ impl<R: AsyncRead + Unpin> Screen<R> {
                 }
                 NEW_SIZE => {
                     self.size = (width, height);
+                    left = all(self.size);
+                    sizes += 1;
+                    if sizes > MOST_SIZES {
+                        return Err(strange("its size"));
+                    }
                     view.resize(area.width, area.height)
                 }
                 other => return Err(strange(format!("encoding {other}"))),
@@ -677,6 +699,7 @@ mod tests {
             password: "caf\u{e9}".into(),
             width: 1,
             height: 1,
+            only_with_proof: false,
         };
         let prime = BigUint::parse_bytes(b"FFFFFFFFFFFFFFC5FFFFFFFFFFFFFF43", 16).unwrap();
         let (prime_bytes, secret) = (prime.to_bytes_be(), BigUint::from(123_456_789u32));
@@ -742,6 +765,30 @@ mod tests {
         ] {
             assert!(tiles(data, area(2, 2)).is_err(), "{data:?}");
         }
+    }
+
+    #[tokio::test]
+    async fn a_few_bytes_cant_ask_for_endless_work() {
+        let update = async |count: u16, rectangle: &[u8]| {
+            let mut data = vec![0];
+            data.extend(count.to_be_bytes());
+            data.extend(rectangle.repeat(count.into()));
+            let mut screen = Screen {
+                from: &data[..],
+                ask: mpsc::unbounded_channel().0,
+                size: (64, 64),
+                zlib: Decompress::new(true),
+            };
+            let view = View::default();
+            assert!(view.resize(64, 64));
+            screen.picture(&view).await
+        };
+        let copy = [0, 0, 0, 0, 0, 64, 0, 64, 0, 0, 0, 1, 0, 0, 0, 0];
+        assert!(update(16, &copy).await.is_ok());
+        assert!(update(17, &copy).await.is_err());
+        let size = [&[0, 0, 0, 0, 1, 0, 1, 0][..], &NEW_SIZE.to_be_bytes()].concat();
+        assert!(update(4, &size).await.is_ok());
+        assert!(update(5, &size).await.is_err());
     }
 
     #[test]

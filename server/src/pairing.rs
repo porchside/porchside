@@ -13,7 +13,7 @@ use std::{
 use axum::{
     Json,
     extract::{Path, State},
-    http::StatusCode,
+    http::{HeaderMap, StatusCode},
     response::{IntoResponse, Response},
 };
 use qrcode::{EcLevel, QrCode, types::Color};
@@ -23,14 +23,17 @@ use serde_json::{Value, json};
 
 use crate::{
     App,
-    auth::{Client, User, hash_token, new_token, start_session},
+    auth::{Client, User, hash_token, new_token, session_of, start_session, user_of},
     error::{ApiError, ApiResult},
 };
 
 const ASK_FOR: Duration = Duration::from_secs(10 * 60);
 const OFFER_FOR: Duration = Duration::from_secs(5 * 60);
-const MOST: usize = 200;
-const MOST_PER_ADDRESS: usize = 10;
+/// So many that a crowd of strangers can't push out the TV of someone else. All
+/// of them together take a few megabytes.
+const MOST: usize = 20_000;
+/// From one address, or for one person.
+const MOST_OF_ONE: usize = 10;
 /// Without letters and numbers that look alike, or that could make a word.
 const LETTERS: &[u8] = b"BCDFGHJKLMNPQRSTVWXZ23456789";
 const LENGTH: usize = 6;
@@ -49,19 +52,23 @@ struct Asked {
     name: String,
     from: IpAddr,
     since: Instant,
-    user: Option<i64>,
+    /// The session of whoever said yes. This has to end with it, or someone
+    /// who is signed out could come back this way.
+    allowed_by: Option<String>,
 }
 
 /// What someone who is signed in made for their phone.
 struct Offered {
     secret: String,
     user: i64,
+    /// Where it was made. It ends with that session, as above.
+    session: String,
     since: Instant,
 }
 
 /// Makes room for one more, by forgetting the oldest if there are too many.
 fn make_room<T>(all: &mut Vec<T>, same: impl Fn(&T) -> bool) {
-    if all.iter().filter(|one| same(one)).count() >= MOST_PER_ADDRESS {
+    if all.iter().filter(|one| same(one)).count() >= MOST_OF_ONE {
         let oldest = all.iter().position(&same).expect("there are some");
         all.remove(oldest);
     } else if all.len() >= MOST {
@@ -89,7 +96,7 @@ impl Pairing {
             name,
             from,
             since: Instant::now(),
-            user: None,
+            allowed_by: None,
         });
         (code, secret)
     }
@@ -106,26 +113,24 @@ impl Pairing {
             .collect();
         let mut asked = self.asked.lock().expect("pairing");
         let place = asked.iter().position(|one| {
-            one.code == code && one.user.is_none() && one.since.elapsed() < ASK_FOR
+            one.code == code && one.allowed_by.is_none() && one.since.elapsed() < ASK_FOR
         })?;
         Some(work(&mut asked, place))
     }
 
-    /// None if nobody waits with this, and otherwise who said yes, if anyone.
-    fn answer(&self, secret: &str) -> Option<Option<(i64, String)>> {
+    /// None if nobody waits with this, and otherwise the session of whoever said
+    /// yes and the name, if anyone did.
+    fn answer(&self, secret: &str) -> Option<Option<(String, String)>> {
         let secret = hash_token(secret);
         let mut asked = self.asked.lock().expect("pairing");
         let place = asked
             .iter()
             .position(|one| one.secret == secret && one.since.elapsed() < ASK_FOR)?;
-        Some(
-            asked[place]
-                .user
-                .map(|user| (user, asked.remove(place).name)),
-        )
+        let session = asked[place].allowed_by.take();
+        Some(session.map(|session| (session, asked.remove(place).name)))
     }
 
-    fn offer(&self, user: i64) -> String {
+    fn offer(&self, user: i64, session: String) -> String {
         let mut offered = self.offered.lock().expect("pairing");
         offered.retain(|one| one.since.elapsed() < OFFER_FOR);
         make_room(&mut offered, |one| one.user == user);
@@ -133,30 +138,20 @@ impl Pairing {
         offered.push(Offered {
             secret: hash_token(&secret),
             user,
+            session,
             since: Instant::now(),
         });
         secret
     }
 
-    fn accept(&self, secret: &str) -> Option<i64> {
+    /// The session that it was made in.
+    fn accept(&self, secret: &str) -> Option<String> {
         let secret = hash_token(secret);
         let mut offered = self.offered.lock().expect("pairing");
         let place = offered
             .iter()
             .position(|one| one.secret == secret && one.since.elapsed() < OFFER_FOR)?;
-        Some(offered.remove(place).user)
-    }
-
-    /// For when someone changes their password or is removed.
-    pub fn forget(&self, user: i64) {
-        self.asked
-            .lock()
-            .expect("pairing")
-            .retain(|one| one.user != Some(user));
-        self.offered
-            .lock()
-            .expect("pairing")
-            .retain(|one| one.user != user);
+        Some(offered.remove(place).session)
     }
 }
 
@@ -194,10 +189,10 @@ pub struct Secret {
 
 /// The TV looks whether someone said yes.
 pub async fn finish(State(app): State<App>, Json(form): Json<Secret>) -> ApiResult<Response> {
-    let Some((user, name)) = app.pairing.answer(&form.secret).ok_or_else(gone)? else {
+    let Some((session, name)) = app.pairing.answer(&form.secret).ok_or_else(gone)? else {
         return Ok((StatusCode::ACCEPTED, Json(json!({ "waiting": true }))).into_response());
     };
-    let user = User::load(&app, user)?.ok_or_else(gone)?;
+    let user = user_of(&app, &session)?.ok_or_else(gone)?;
     start_session(&app, user, &name)
 }
 
@@ -212,11 +207,32 @@ pub async fn look(
     let key = format!(" pair {}", user.id);
     app.logins.attempt(client, &key)?;
     let found = app.pairing.with_code(&code, |asked, place| {
-        json!({ "name": asked[place].name, "address": asked[place].from.to_string() })
+        let Asked { name, from, .. } = &asked[place];
+        // Someone who sits in front of their TV can expect it to be close.
+        json!({ "name": name, "address": from.to_string(), "near": is_near(*from, client.0) })
     });
     let found = found.ok_or_else(gone)?;
     app.logins.succeeded(client, &key);
     Ok(Json(found))
+}
+
+/// Whether two addresses can belong to the same home. Those that only exist in
+/// private networks can.
+fn is_near(one: IpAddr, other: IpAddr) -> bool {
+    let is_private = |address: IpAddr| match address {
+        IpAddr::V4(short) => {
+            let [first, second, ..] = short.octets();
+            short.is_private()
+                || short.is_loopback()
+                || short.is_link_local()
+                // What Headscale and Tailscale give out.
+                || (first == 100 && (64..128).contains(&second))
+        }
+        IpAddr::V6(long) => {
+            long.is_loopback() || long.is_unique_local() || long.is_unicast_link_local()
+        }
+    };
+    one == other || (is_private(one) && is_private(other))
 }
 
 #[derive(Deserialize)]
@@ -228,6 +244,7 @@ pub async fn answer(
     State(app): State<App>,
     user: User,
     client: Client,
+    headers: HeaderMap,
     Path(code): Path<String>,
     Json(form): Json<Answer>,
 ) -> ApiResult<StatusCode> {
@@ -235,7 +252,7 @@ pub async fn answer(
     app.logins.attempt(client, &key)?;
     let name = app.pairing.with_code(&code, |asked, place| {
         if form.allow {
-            asked[place].user = Some(user.id);
+            asked[place].allowed_by = Some(session_of(&headers));
             asked[place].name.clone()
         } else {
             asked.remove(place).name
@@ -259,6 +276,7 @@ pub struct Offer {
 pub async fn offer(
     State(app): State<App>,
     user: User,
+    headers: HeaderMap,
     Json(form): Json<Offer>,
 ) -> ApiResult<Json<Value>> {
     let address = form.address.trim_end_matches('/');
@@ -268,7 +286,7 @@ pub async fn offer(
             "Open Porchside with its usual address first.",
         ));
     }
-    let secret = app.pairing.offer(user.id);
+    let secret = app.pairing.offer(user.id, session_of(&headers));
     // Browsers don't send the part after the # anywhere.
     let squares = squares(&format!("{address}/app#{secret}")).map_err(ApiError::internal)?;
     Ok(Json(json!({
@@ -293,8 +311,8 @@ pub struct Accept {
 
 /// The phone has read the picture.
 pub async fn accept(State(app): State<App>, Json(form): Json<Accept>) -> ApiResult<Response> {
-    let user = app.pairing.accept(&form.secret).ok_or_else(gone)?;
-    let user = User::load(&app, user)?.ok_or_else(gone)?;
+    let session = app.pairing.accept(&form.secret).ok_or_else(gone)?;
+    let user = user_of(&app, &session)?.ok_or_else(gone)?;
     let name = crate::auth::name_of_device(&form.name);
     app.db.log(user.id, "sign in a device", &name)?;
     start_session(&app, user, &name)
@@ -317,34 +335,45 @@ mod tests {
         assert_eq!(pairing.answer(&secret), Some(None));
 
         let typed = format!(" {}-{}", code[..3].to_lowercase(), &code[3..]);
-        let agree = |asked: &mut Vec<Asked>, place: usize| asked[place].user = Some(7);
+        let agree = |asked: &mut Vec<Asked>, place: usize| {
+            asked[place].allowed_by = Some("mine".into());
+        };
         assert!(pairing.with_code(&typed, agree).is_some());
         assert!(pairing.with_code(&typed, agree).is_none(), "it is taken");
         assert_eq!(pairing.answer(&other), Some(None));
-        assert_eq!(pairing.answer(&secret), Some(Some((7, "TV".into()))));
+        assert_eq!(pairing.answer(&secret), Some(Some(("mine".into(), "TV".into()))));
         assert_eq!(pairing.answer(&secret), None);
     }
 
     #[test]
     fn an_offer_works_once() {
         let pairing = Pairing::default();
-        let secret = pairing.offer(3);
+        let secret = pairing.offer(3, "mine".into());
         assert_eq!(pairing.accept("guess"), None);
-        assert_eq!(pairing.accept(&secret), Some(3));
+        assert_eq!(pairing.accept(&secret), Some("mine".into()));
         assert_eq!(pairing.accept(&secret), None);
-        let secret = pairing.offer(3);
-        pairing.forget(3);
-        assert_eq!(pairing.accept(&secret), None);
+    }
+
+    #[test]
+    fn a_stranger_is_far_away() {
+        let near = |one: &str, other: &str| is_near(one.parse().unwrap(), other.parse().unwrap());
+        assert!(near("203.0.113.5", "203.0.113.5"), "behind the same router");
+        assert!(near("192.168.1.20", "100.64.0.3"));
+        assert!(near("fd7a::1", "10.0.0.2"));
+        assert!(!near("203.0.113.5", "192.168.1.20"));
+        assert!(!near("192.168.1.20", "100.128.0.1"));
+        assert!(!near("203.0.113.5", "203.0.113.6"));
+        assert!(!near("2001:db8::", "fd7a::1"));
     }
 
     #[test]
     fn nobody_can_fill_it_up() {
         let pairing = Pairing::default();
         let (_, first) = pairing.ask("TV".into(), address(1));
-        for _ in 0..MOST {
-            pairing.ask("Many".into(), address(2));
+        for number in 0..200 {
+            pairing.ask("Many".into(), address(2 + number % 20));
         }
-        assert_eq!(pairing.asked.lock().unwrap().len(), MOST_PER_ADDRESS + 1);
+        assert_eq!(pairing.asked.lock().unwrap().len(), 20 * MOST_OF_ONE + 1);
         assert_eq!(
             pairing.answer(&first),
             Some(None),

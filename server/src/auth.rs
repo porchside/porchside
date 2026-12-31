@@ -273,17 +273,28 @@ fn session_token(headers: &HeaderMap) -> Option<&str> {
         .find_map(|pair| pair.trim().strip_prefix(COOKIE)?.strip_prefix('='))
 }
 
+/// Which session these headers belong to, in the way that it is saved. There may
+/// be none like it.
+pub fn session_of(headers: &HeaderMap) -> String {
+    hash_token(session_token(headers).unwrap_or(""))
+}
+
 /// Who is signed in with the cookie in these headers.
 pub fn find_user(app: &App, headers: &HeaderMap) -> ApiResult<Option<User>> {
-    let Some(token) = session_token(headers) else {
+    if session_token(headers).is_none() {
         return Ok(None);
-    };
+    }
+    user_of(app, &session_of(headers))
+}
+
+/// Who a session belongs to, if it didn't end.
+pub fn user_of(app: &App, session: &str) -> ApiResult<Option<User>> {
     Ok(app.db.with(|db| {
         db.query_row(
             "SELECT users.id, users.name, users.is_admin FROM sessions
              JOIN users ON users.id = sessions.user_id
              WHERE token_hash = ?1 AND expires_at > unixepoch()",
-            [hash_token(token)],
+            [session],
             |row| {
                 Ok(User {
                     id: row.get(0)?,
@@ -358,7 +369,7 @@ pub async fn list_sessions(
     user: User,
     headers: HeaderMap,
 ) -> ApiResult<Json<Vec<Value>>> {
-    let this = hash_token(session_token(&headers).unwrap_or(""));
+    let this = session_of(&headers);
     let sessions = app.db.with(|db| {
         db.prepare(
             "SELECT rowid, name, created_at, used_at, token_hash = ?2 FROM sessions
@@ -588,7 +599,7 @@ pub async fn change_password(
     }
     app.logins.succeeded(client, &key);
     let hash = hash_password(form.next).await?;
-    let this = hash_token(session_token(&headers).unwrap_or(""));
+    let this = session_of(&headers);
     app.db.with(|db| {
         let step = db.transaction()?;
         step.execute(
@@ -603,7 +614,6 @@ pub async fn change_password(
         step.execute("DELETE FROM tokens WHERE user_id = ?1", [user.id])?;
         step.commit()
     })?;
-    app.pairing.forget(user.id);
     app.db.log(user.id, "change password", "")?;
     Ok(StatusCode::NO_CONTENT)
 }
@@ -714,7 +724,6 @@ pub async fn remove_user(
         return Err(ApiError::not_found());
     }
     app.copies.forget(id);
-    app.pairing.forget(id);
     app.db.log(user.id, "remove user", &id.to_string())?;
     Ok(StatusCode::NO_CONTENT)
 }

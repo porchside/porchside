@@ -19,7 +19,12 @@ pub mod picture;
 mod rdp;
 mod vnc;
 
-use std::{collections::HashMap, pin::pin, sync::Arc, time::Duration};
+use std::{
+    collections::HashMap,
+    pin::pin,
+    sync::{Arc, Mutex},
+    time::Duration,
+};
 
 use axum::{
     Json,
@@ -52,8 +57,8 @@ use self::{
 };
 use crate::{
     App,
-    auth::User,
-    devices::{self, Device},
+    auth::{Client, User},
+    devices::{self, Access, Device},
     error::{ApiError, ApiResult},
     sockets,
     ssh::{Session, SshError},
@@ -61,6 +66,11 @@ use crate::{
 
 /// Where screen sharing usually is. Only these can be reached this way.
 const PLACES: [(u16, Kind); 3] = [(3389, Kind::Rdp), (5900, Kind::Vnc), (5901, Kind::Vnc)];
+/// Macs always use the same one.
+const PLACES_ON_A_MAC: [(u16, Kind); 1] = [(5900, Kind::Vnc)];
+/// Every open screen needs memory and a thread.
+const MOST: usize = 16;
+const MOST_PER_PERSON: usize = 4;
 const OPEN_TIMEOUT: Duration = Duration::from_secs(5);
 const START_TIMEOUT: Duration = Duration::from_secs(45);
 const SIGN_IN_TIMEOUT: Duration = Duration::from_secs(20);
@@ -98,6 +108,10 @@ pub struct SignIn {
     /// The size that would fit best. Only RDP can change it.
     width: u16,
     height: u16,
+    /// Whether the device has to show that it knows the password as well, and
+    /// never gets to see it.
+    #[serde(skip)]
+    only_with_proof: bool,
 }
 
 /// What a person does. Places are in the size that they were sent.
@@ -157,6 +171,13 @@ enum ScreenError {
     /// In the device's own words.
     #[error("The device didn't accept this sign-in. It says: {0}")]
     RefusedBecause(String),
+    /// Wrong passwords are slowed down, as when signing in to Porchside.
+    #[error("{0}")]
+    TooOften(String),
+    #[error("Too many screens are open right now. Try again later.")]
+    TooMany,
+    #[error("You opened more screens elsewhere, so this one was closed.")]
+    Replaced,
     #[error("The device didn't answer in time.")]
     Timeout,
     #[error("The device ended this.")]
@@ -180,6 +201,52 @@ impl From<std::io::Error> for ScreenError {
 /// Like [`ScreenError::Strange`], for things that never happen by themselves.
 fn strange(what: impl Into<String>) -> ScreenError {
     ScreenError::Strange(what.into())
+}
+
+/// The screens that are open. The oldest come first.
+#[derive(Default)]
+pub struct Screens(Mutex<Vec<Arc<Opened>>>);
+
+struct Opened {
+    user: i64,
+    replaced: CancellationToken,
+}
+
+impl Screens {
+    /// Makes room for one more, by closing the oldest of the same person. It
+    /// may belong to a phone that was switched off, so that isn't an error.
+    fn enter(self: &Arc<Self>, user: i64) -> Option<Entered> {
+        let mut open = self.0.lock().expect("screens");
+        if open.iter().filter(|one| one.user == user).count() >= MOST_PER_PERSON {
+            let oldest = open.iter().position(|one| one.user == user)?;
+            open.remove(oldest).replaced.cancel();
+        }
+        if open.len() >= MOST {
+            return None;
+        }
+        let opened = Arc::new(Opened {
+            user,
+            replaced: CancellationToken::new(),
+        });
+        open.push(opened.clone());
+        Some(Entered {
+            screens: self.clone(),
+            opened,
+        })
+    }
+}
+
+/// Holds the place of one screen until it is dropped.
+struct Entered {
+    screens: Arc<Screens>,
+    opened: Arc<Opened>,
+}
+
+impl Drop for Entered {
+    fn drop(&mut self) {
+        let mut open = self.screens.0.lock().expect("screens");
+        open.retain(|one| !Arc::ptr_eq(one, &self.opened));
+    }
 }
 
 trait Line: AsyncRead + AsyncWrite + Send + Unpin + 'static {}
@@ -208,12 +275,22 @@ async fn session(app: &App, device: &Device) -> ApiResult<Arc<Session>> {
     app.pool.session(app, device).await
 }
 
-fn may_see(app: &App, user: &User, id: i64) -> ApiResult<Device> {
+fn may_see(app: &App, user: &User, id: i64) -> ApiResult<(Device, Access)> {
     let (device, access) = devices::find(app, user, id)?;
     if access.screen {
-        Ok(device)
+        Ok((device, access))
     } else {
         Err(ApiError::forbidden())
+    }
+}
+
+/// Anyone with an account on a device could answer in a place that nothing else
+/// uses, and ask for a password there. So this only looks where it has to.
+fn places(device: &Device) -> &'static [(u16, Kind)] {
+    if device.os == "macos" {
+        &PLACES_ON_A_MAC
+    } else {
+        &PLACES
     }
 }
 
@@ -223,9 +300,9 @@ pub async fn ways(
     user: User,
     Path(id): Path<i64>,
 ) -> ApiResult<Json<Value>> {
-    let device = may_see(&app, &user, id)?;
+    let (device, _) = may_see(&app, &user, id)?;
     let session = session(&app, &device).await?;
-    let looks = PLACES.map(|(port, kind)| {
+    let looks = places(&device).iter().map(|&(port, kind)| {
         let session = &session;
         async move {
             let line = reach(session, port).await?;
@@ -267,6 +344,7 @@ pub struct Place {
 pub async fn open(
     State(app): State<App>,
     user: User,
+    client: Client,
     Path(id): Path<i64>,
     Query(place): Query<Place>,
     headers: HeaderMap,
@@ -275,8 +353,9 @@ pub async fn open(
     if !sockets::from_our_page(&headers) {
         return Err(ApiError::forbidden());
     }
-    let device = may_see(&app, &user, id)?;
-    let Some((port, kind)) = PLACES.into_iter().find(|(port, _)| *port == place.port) else {
+    let (device, access) = may_see(&app, &user, id)?;
+    let found = places(&device).iter().find(|(port, _)| *port == place.port);
+    let Some(&(port, kind)) = found else {
         return Err(ApiError::not_found());
     };
     let session = session(&app, &device).await?;
@@ -287,21 +366,46 @@ pub async fn open(
         ));
     };
     app.db.log(user.id, "open screen", &device.name)?;
-    // Macs keep what is copied to themselves, unless they are asked this way.
-    let mac = (device.os == "macos").then(|| (device.username, session.clone()));
+    let only_with_proof = device.os == "windows";
+    // Macs keep what is copied to themselves, unless they are asked this way. It
+    // is done as the account that Porchside uses, so it is only for people who
+    // can use that account anyway.
+    let mac = (device.os == "macos" && access.terminal)
+        .then(|| (device.username.clone(), session.clone()));
     Ok(upgrade
         .max_message_size(MAX_MESSAGE)
         .on_upgrade(move |mut socket| async move {
             // Losing access also ends what is open, even while something is being sent.
-            let refused = sockets::until_refused(app, headers, id, |access| access.screen);
+            let refused = sockets::until_refused(app.clone(), headers, id, |access| access.screen);
+            let work = async {
+                let Some(mut sign_in) = first_message(&mut socket).await? else {
+                    return Ok(());
+                };
+                sign_in.only_with_proof = only_with_proof;
+                let entered = app.screens.enter(user.id).ok_or(ScreenError::TooMany)?;
+                let replaced = entered.opened.replaced.clone();
+                let attempts = Attempts::new(&app, client, &user, &device)?;
+                let work = carry(&mut socket, line, kind, sign_in, mac, entered, &attempts);
+                let result = tokio::select! {
+                    () = replaced.cancelled() => Err(ScreenError::Replaced),
+                    result = work => result,
+                };
+                attempts.end(&result);
+                result
+            };
             let result = tokio::select! {
                 () = refused => Ok(()),
-                result = carry(&mut socket, line, kind, mac) => result,
+                result = work => result,
             };
             if let Err(error) = result {
                 let told = Told::Ended {
                     error: &error.to_string(),
-                    sign_in: matches!(error, ScreenError::Refused | ScreenError::RefusedBecause(_)),
+                    sign_in: matches!(
+                        error,
+                        ScreenError::Refused
+                            | ScreenError::RefusedBecause(_)
+                            | ScreenError::TooOften(_)
+                    ),
                 };
                 let _ = timeout(CLOSE_TIMEOUT, socket.send(told.message())).await;
             }
@@ -317,29 +421,54 @@ impl Told<'_> {
     }
 }
 
+/// Someone who may see a screen may still not know its password. The device
+/// can't tell who tries one, because everyone comes from Porchside.
+struct Attempts<'a> {
+    app: &'a App,
+    client: Client,
+    key: String,
+}
+
+impl<'a> Attempts<'a> {
+    fn new(
+        app: &'a App,
+        client: Client,
+        user: &User,
+        device: &Device,
+    ) -> Result<Self, ScreenError> {
+        let key = format!(" screen {} {}", user.id, device.id);
+        let allowed = app.logins.attempt(client, &key);
+        allowed.map_err(|error| ScreenError::TooOften(error.message))?;
+        Ok(Self { app, client, key })
+    }
+
+    fn succeeded(&self) {
+        self.app.logins.succeeded(self.client, &self.key);
+    }
+
+    fn end(&self, result: &Result<(), ScreenError>) {
+        if let Err(ScreenError::Refused | ScreenError::RefusedBecause(_)) = result {
+            self.app.logins.failed(self.client, &self.key);
+        }
+    }
+}
+
 /// Ends without an error if the person leaves.
 async fn carry(
     socket: &mut WebSocket,
     line: impl Line,
     kind: Kind,
+    sign_in: SignIn,
     mac: Option<(String, Arc<Session>)>,
+    entered: Entered,
+    attempts: &Attempts<'_>,
 ) -> Result<(), ScreenError> {
-    let Ok(first) = timeout(START_TIMEOUT, first_message(socket)).await else {
-        return Err(ScreenError::Timeout);
-    };
-    let Some(sign_in) = first else {
-        return Ok(());
-    };
-    if sign_in.username.len() > MAX_FIELD || sign_in.password.len() > MAX_FIELD {
-        return Err(ScreenError::Refused);
-    }
-
     let view = Arc::new(View::default());
     let pasteboard = mac
         .filter(|(username, _)| *username == sign_in.username)
         .map(|(_, session)| Pasteboard::new(session, view.clone()));
     let (tell, said) = mpsc::channel(256);
-    let work = follow(line, kind, sign_in, view.clone(), said, pasteboard);
+    let work = follow(line, kind, sign_in, view.clone(), said, pasteboard, entered);
     let mut device = pin!(work);
     let (mut sink, mut stream) = socket.split();
     let room = Semaphore::new(PICTURES);
@@ -347,7 +476,7 @@ async fn carry(
     tokio::select! {
         result = &mut device => return result,
         () = listen(&mut stream, &tell, &room, &mut held) => {}
-        () = show(&mut sink, &view, &room) => {}
+        () = show(&mut sink, &view, &room, attempts) => {}
     }
     // A key that is still held would stay so on the device, and write there
     // all night.
@@ -378,6 +507,7 @@ async fn follow(
     view: Arc<View>,
     said: mpsc::Receiver<Said>,
     pasteboard: Option<Pasteboard>,
+    entered: Entered,
 ) -> Result<(), ScreenError> {
     let stop = CancellationToken::new();
     let _stopped_at_the_end = stop.clone().drop_guard();
@@ -393,7 +523,11 @@ async fn follow(
             () = stop.cancelled() => Ok(()),
         }
     };
-    let thread = move || Handle::current().block_on(work());
+    let thread = move || {
+        // Until the thread is free again.
+        let _entered = entered;
+        Handle::current().block_on(work())
+    };
     match tokio::task::spawn_blocking(thread).await {
         Ok(result) => result,
         Err(error) => {
@@ -403,13 +537,25 @@ async fn follow(
     }
 }
 
-async fn first_message(socket: &mut WebSocket) -> Option<SignIn> {
-    loop {
-        match socket.recv().await?.ok()? {
-            Message::Text(text) => return serde_json::from_str(&text).ok(),
-            Message::Ping(_) | Message::Pong(_) => {}
-            _ => return None,
+/// None if the person leaves before that, or says something else.
+async fn first_message(socket: &mut WebSocket) -> Result<Option<SignIn>, ScreenError> {
+    let first = async {
+        loop {
+            match socket.recv().await?.ok()? {
+                Message::Text(text) => return serde_json::from_str::<SignIn>(&text).ok(),
+                Message::Ping(_) | Message::Pong(_) => {}
+                _ => return None,
+            }
         }
+    };
+    let first = timeout(START_TIMEOUT, first).await;
+    let first = first.map_err(|_| ScreenError::Timeout)?;
+    let too_long = |text: &str| text.len() > MAX_FIELD;
+    match first {
+        Some(first) if too_long(&first.username) || too_long(&first.password) => {
+            Err(ScreenError::Refused)
+        }
+        first => Ok(first),
     }
 }
 
@@ -484,9 +630,18 @@ async fn listen(
     }
 }
 
-async fn show(sink: &mut SplitSink<&mut WebSocket, Message>, view: &View, room: &Semaphore) {
+async fn show(
+    sink: &mut SplitSink<&mut WebSocket, Message>,
+    view: &View,
+    room: &Semaphore,
+    attempts: &Attempts<'_>,
+) {
     while let Ok(space) = room.acquire().await {
         let news = view.news().await;
+        // The size is only known after signing in.
+        if news.size.is_some() {
+            attempts.succeeded();
+        }
         let has_picture = !news.parts.is_empty();
         let Ok(Ok(messages)) = tokio::task::spawn_blocking(move || messages(news)).await else {
             return;
@@ -543,6 +698,24 @@ fn messages(news: News) -> anyhow::Result<Vec<Message>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn nobody_can_open_too_many() {
+        let screens = Arc::new(Screens::default());
+        let mut own: Vec<_> = (0..MOST_PER_PERSON).map(|_| screens.enter(1)).collect();
+        let replaced = |one: &Option<Entered>| one.as_ref().unwrap().opened.replaced.is_cancelled();
+        assert!(!own.iter().any(replaced));
+        own.push(screens.enter(1));
+        assert!(replaced(&own[0]), "the oldest makes room");
+        assert!(!own[1..].iter().any(replaced));
+
+        let others: Vec<_> = (2..100).map_while(|user| screens.enter(user)).collect();
+        assert_eq!(others.len(), MOST - MOST_PER_PERSON);
+        drop(own);
+        assert!(screens.enter(100).is_some());
+        drop(others);
+        assert!(screens.0.lock().unwrap().is_empty());
+    }
 
     fn said(text: &str) -> Said {
         serde_json::from_str(text).unwrap()

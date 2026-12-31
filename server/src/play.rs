@@ -214,7 +214,12 @@ fn summarise(probe: &Value) -> Value {
             .filter(move |stream| stream["codec_type"] == kind)
     };
     // Some kinds are unknown to ffmpeg as well.
-    let codec = |stream: &Value| stream["codec_name"].as_str().unwrap_or("unknown").to_owned();
+    let codec = |stream: &Value| {
+        stream["codec_name"]
+            .as_str()
+            .unwrap_or("unknown")
+            .to_owned()
+    };
     let video = of_kind("video")
         .find(|stream| stream["disposition"]["attached_pic"] != 1)
         .map(|stream| {

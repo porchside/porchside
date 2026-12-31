@@ -341,7 +341,10 @@ mod tests {
         assert!(pairing.with_code(&typed, agree).is_some());
         assert!(pairing.with_code(&typed, agree).is_none(), "it is taken");
         assert_eq!(pairing.answer(&other), Some(None));
-        assert_eq!(pairing.answer(&secret), Some(Some(("mine".into(), "TV".into()))));
+        assert_eq!(
+            pairing.answer(&secret),
+            Some(Some(("mine".into(), "TV".into())))
+        );
         assert_eq!(pairing.answer(&secret), None);
     }
 

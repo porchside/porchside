@@ -500,7 +500,9 @@ impl Screen<'_> {
     /// Sends the next thing that waits. The device is listened to in between,
     /// because others use the same connection.
     async fn go_on<S: Line>(&mut self, framed: &mut Framed<S>) -> Result<()> {
-        let events = self.input.apply(self.waiting.pop_front().unwrap_or_default());
+        let events = self
+            .input
+            .apply(self.waiting.pop_front().unwrap_or_default());
         for output in self
             .stage
             .process_fastpath_input(&mut self.image, &events)?

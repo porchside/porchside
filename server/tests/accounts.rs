@@ -224,7 +224,11 @@ async fn a_phone_signs_in_with_a_picture() {
     assert_eq!(code, StatusCode::BAD_REQUEST);
     let (_, offer, _) = call(&server, "POST", "/api/pair/offer", &owner, address).await;
     let squares = offer["squares"].as_array().unwrap();
-    assert!(squares.iter().all(|row| row.as_str().unwrap().len() == squares.len()));
+    assert!(
+        squares
+            .iter()
+            .all(|row| row.as_str().unwrap().len() == squares.len())
+    );
     let form = json!({ "secret": offer["secret"], "name": "Phone" });
     let (code, user, cookie) = call(&server, "POST", "/api/pair/accept", "", form.clone()).await;
     assert_eq!(code, StatusCode::OK);
@@ -243,8 +247,11 @@ async fn whoever_keeps_coming_back_stays_signed_in() {
     let (_, _, again) = call(&server, "GET", "/api/status", &cookie, Value::Null).await;
     assert_eq!(again, "", "not every time");
     let days = |count: i64| {
-        let change = "UPDATE sessions SET used_at = unixepoch() - ?1, expires_at = unixepoch() + 60";
-        app.db.with(|db| db.execute(change, [count * 86400])).unwrap();
+        let change =
+            "UPDATE sessions SET used_at = unixepoch() - ?1, expires_at = unixepoch() + 60";
+        app.db
+            .with(|db| db.execute(change, [count * 86400]))
+            .unwrap();
     };
     days(3);
     let (_, _, again) = call(&server, "GET", "/api/status", &cookie, Value::Null).await;

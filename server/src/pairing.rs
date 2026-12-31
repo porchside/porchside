@@ -94,7 +94,11 @@ impl Pairing {
         (code, secret)
     }
 
-    fn with_code<T>(&self, code: &str, work: impl FnOnce(&mut Vec<Asked>, usize) -> T) -> Option<T> {
+    fn with_code<T>(
+        &self,
+        code: &str,
+        work: impl FnOnce(&mut Vec<Asked>, usize) -> T,
+    ) -> Option<T> {
         let code: String = code
             .chars()
             .filter(char::is_ascii_alphanumeric)
@@ -114,7 +118,11 @@ impl Pairing {
         let place = asked
             .iter()
             .position(|one| one.secret == secret && one.since.elapsed() < ASK_FOR)?;
-        Some(asked[place].user.map(|user| (user, asked.remove(place).name)))
+        Some(
+            asked[place]
+                .user
+                .map(|user| (user, asked.remove(place).name)),
+        )
     }
 
     fn offer(&self, user: i64) -> String {
@@ -141,8 +149,14 @@ impl Pairing {
 
     /// For when someone changes their password or is removed.
     pub fn forget(&self, user: i64) {
-        self.asked.lock().expect("pairing").retain(|one| one.user != Some(user));
-        self.offered.lock().expect("pairing").retain(|one| one.user != user);
+        self.asked
+            .lock()
+            .expect("pairing")
+            .retain(|one| one.user != Some(user));
+        self.offered
+            .lock()
+            .expect("pairing")
+            .retain(|one| one.user != user);
     }
 }
 
@@ -250,7 +264,9 @@ pub async fn offer(
     let address = form.address.trim_end_matches('/');
     let is_ours = address.starts_with("https://") || address.starts_with("http://");
     if !is_ours || address.len() > MAX_ADDRESS {
-        return Err(ApiError::bad("Open Porchside with its usual address first."));
+        return Err(ApiError::bad(
+            "Open Porchside with its usual address first.",
+        ));
     }
     let secret = app.pairing.offer(user.id);
     // Browsers don't send the part after the # anywhere.
@@ -329,6 +345,10 @@ mod tests {
             pairing.ask("Many".into(), address(2));
         }
         assert_eq!(pairing.asked.lock().unwrap().len(), MOST_PER_ADDRESS + 1);
-        assert_eq!(pairing.answer(&first), Some(None), "others aren't pushed out");
+        assert_eq!(
+            pairing.answer(&first),
+            Some(None),
+            "others aren't pushed out"
+        );
     }
 }

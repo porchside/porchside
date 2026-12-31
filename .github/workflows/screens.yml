@@ -135,6 +135,10 @@ jobs:
           sleep 5
           dscl . -authonly "$USER" "$PORCHSIDE_TEST_PASSWORD" && echo "The new password works"
           sudo dseditgroup -o edit -a "$USER" -t user com.apple.access_ssh || true
+          # SSH doesn't trust keys in a folder that others could change.
+          ls -lde "$HOME" "$HOME/.ssh" || true
+          mkdir -p "$HOME/.ssh" && sudo chown "$USER" "$HOME" "$HOME/.ssh"
+          chmod go-w "$HOME" && chmod 700 "$HOME/.ssh"
           sudo launchctl enable system/com.openssh.sshd
           sudo launchctl bootstrap system /System/Library/LaunchDaemons/ssh.plist || true
           # Nobody is there to say yes to these two in System Settings.
@@ -176,6 +180,7 @@ jobs:
           csrutil status
           sudo sqlite3 "/Library/Application Support/com.apple.TCC/TCC.db" "SELECT service, client, auth_value FROM access WHERE client LIKE '%screen%'" || true
           ps ax | grep -i "screensharing\|loginwindow\|ARDAgent" | grep -v grep || true
+          log show --last 4m --style compact --predicate 'process BEGINSWITH "sshd"' | tail -30
           log show --last 4m --style compact --predicate 'process CONTAINS[c] "screensharing"' | tail -80
           screencapture -x pictures/console.png || true
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

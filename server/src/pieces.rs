@@ -172,7 +172,9 @@ pub async fn begin(
     });
     let key = new_token();
     let all = &app.showings.0;
-    all.lock().expect("showings").insert(key.clone(), showing.clone());
+    all.lock()
+        .expect("showings")
+        .insert(key.clone(), showing.clone());
     let listed = Listed {
         app: app.clone(),
         key: key.clone(),
@@ -194,7 +196,9 @@ pub async fn begin(
         showing.until_idle().await;
         drop(listed);
     });
-    Ok(Json(json!({ "key": key, "list": format!("/api/pieces/{key}/list.m3u8") })))
+    Ok(Json(
+        json!({ "key": key, "list": format!("/api/pieces/{key}/list.m3u8") }),
+    ))
 }
 
 /// Players say when they are done, so that the next film can begin at once.
@@ -225,7 +229,9 @@ pub async fn send(
         return Ok(answer("video/mp4", start));
     }
     let number = name.strip_suffix(".m4s").and_then(|name| name.parse().ok());
-    let piece = showing.piece(number.ok_or_else(ApiError::not_found)?).await?;
+    let piece = showing
+        .piece(number.ok_or_else(ApiError::not_found)?)
+        .await?;
     Ok(answer("video/iso.segment", piece))
 }
 
@@ -255,7 +261,11 @@ impl Showing {
     }
 
     /// Waits for something to be true, and returns it.
-    async fn wait<T>(&self, time: Duration, mut look: impl FnMut(&mut Pieces) -> Option<T>) -> Option<T> {
+    async fn wait<T>(
+        &self,
+        time: Duration,
+        mut look: impl FnMut(&mut Pieces) -> Option<T>,
+    ) -> Option<T> {
         timeout(time, async {
             loop {
                 // Before looking, so that nothing that happens in between is missed.
@@ -348,13 +358,16 @@ async fn cut(mut making: Making, showing: &Showing) -> anyhow::Result<()> {
 }
 
 /// The next part of an MP4 file, with its header.
-async fn next_box(from: &mut (impl AsyncReadExt + Unpin)) -> anyhow::Result<Option<([u8; 4], Vec<u8>)>> {
+async fn next_box(
+    from: &mut (impl AsyncReadExt + Unpin),
+) -> anyhow::Result<Option<([u8; 4], Vec<u8>)>> {
     let mut head = [0; 8];
     if from.read(&mut head[..1]).await? == 0 {
         return Ok(None);
     }
     from.read_exact(&mut head[1..]).await?;
-    let [size, kind] = [&head[..4], &head[4..]].map(|part| <[u8; 4]>::try_from(part).expect("four"));
+    let [size, kind] =
+        [&head[..4], &head[4..]].map(|part| <[u8; 4]>::try_from(part).expect("four"));
     let mut bytes = head.to_vec();
     let mut size = u64::from(u32::from_be_bytes(size));
     if size == 1 {
@@ -395,7 +408,9 @@ fn inside(bytes: &[u8]) -> impl Iterator<Item = (&[u8], &[u8])> {
 fn find<'a>(bytes: &'a [u8], path: &[&[u8; 4]]) -> Option<&'a [u8]> {
     path.iter().try_fold(bytes, |bytes, wanted| {
         let mut parts = inside(bytes);
-        parts.find(|(kind, _)| kind == wanted).map(|(_, content)| content)
+        parts
+            .find(|(kind, _)| kind == wanted)
+            .map(|(_, content)| content)
     })
 }
 
@@ -421,7 +436,11 @@ impl Film {
                 .filter(|(kind, _)| kind == b"trex")
                 .find(|(_, content)| number(content, 4) == Some(track))
                 .and_then(|(_, content)| number(content, 12))?;
-            Some(Self { track, steps, usual })
+            Some(Self {
+                track,
+                steps,
+                usual,
+            })
         };
         read()
             .filter(|film| film.steps > 0)
@@ -438,9 +457,15 @@ impl Film {
                     continue;
                 }
                 let flags = number(head, 0)?;
-                let skipped = [(0x1, 8), (0x2, 4)].iter().filter(|(flag, _)| flags & flag != 0);
+                let skipped = [(0x1, 8), (0x2, 4)]
+                    .iter()
+                    .filter(|(flag, _)| flags & flag != 0);
                 let at = 8 + skipped.map(|(_, size)| size).sum::<usize>();
-                let usual = if flags & 0x8 == 0 { self.usual } else { number(head, at)? };
+                let usual = if flags & 0x8 == 0 {
+                    self.usual
+                } else {
+                    number(head, at)?
+                };
                 for (_, run) in inside(part).filter(|(kind, _)| kind == b"trun") {
                     steps += in_run(run, usual)?;
                 }
@@ -477,7 +502,10 @@ mod tests {
     }
 
     fn numbers(numbers: &[u32]) -> Vec<u8> {
-        numbers.iter().flat_map(|number| number.to_be_bytes()).collect()
+        numbers
+            .iter()
+            .flat_map(|number| number.to_be_bytes())
+            .collect()
     }
 
     fn start() -> Vec<u8> {
@@ -507,7 +535,14 @@ mod tests {
     #[test]
     fn knows_how_long_a_part_is() {
         let film = Film::read(&start()).unwrap();
-        assert_eq!(film, Film { track: 2, steps: 12800, usual: 512 });
+        assert_eq!(
+            film,
+            Film {
+                track: 2,
+                steps: 12800,
+                usual: 512
+            }
+        );
 
         // 25 pictures that take as long as usual, and other sound.
         let sound = [
@@ -518,7 +553,10 @@ mod tests {
             part(b"tfhd", &[&numbers(&[0x20000, 2])]),
             part(b"trun", &[&numbers(&[0x1, 25, 0])]),
         ];
-        let both = [part(b"traf", &[&sound.concat()]), part(b"traf", &[&picture.concat()])];
+        let both = [
+            part(b"traf", &[&sound.concat()]),
+            part(b"traf", &[&picture.concat()]),
+        ];
         assert_eq!(film.length(&part(b"moof", &[&both.concat()])).unwrap(), 1.0);
 
         // Two that say it themselves, each with its size as well.
@@ -554,7 +592,10 @@ mod tests {
         let mut pieces = Pieces::default();
         let add = |pieces: &mut Pieces| {
             let bytes = vec![0; 10 * 1024 * 1024].into();
-            pieces.add(Piece { bytes, seconds: 6.0 });
+            pieces.add(Piece {
+                bytes,
+                seconds: 6.0,
+            });
         };
         for _ in 0..6 {
             assert!(!pieces.is_enough());

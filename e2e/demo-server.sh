@@ -1,0 +1,110 @@
+#!/usr/bin/env bash
+# Runs Porchside with made-up devices, photos and films, for the pictures in the
+# README. Only for GitHub's Linux machines: it adds an account and renames them.
+# Needs the passwords from pictures.yml.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+(cd web && npm ci --no-audit --no-fund && npm run build) > web.log 2>&1 & web=$!
+(cd e2e && npm ci --no-audit --no-fund) > e2e.log 2>&1 & e2e=$!
+(sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg openssh-server sqlite3 xvfb xauth) > apt.log 2>&1 & apt=$!
+# Two free films by the Blender Foundation, CC BY 3.0: www.sintel.org and www.bigbuckbunny.org
+mkdir -p demo/frames
+curl -fsSL --retry 3 -o demo/sintel.mp4 https://download.blender.org/durian/trailer/sintel_trailer-1080p.mp4 & sintel=$!
+curl -fsSL --retry 3 -o demo/bunny.mov https://download.blender.org/peach/trailer/trailer_1080p.mov & bunny=$!
+wait $web || { tail -40 web.log; exit 1; }
+cargo build
+wait $e2e || { tail -40 e2e.log; exit 1; }
+wait $apt || { tail -40 apt.log; exit 1; }
+wait $sintel
+wait $bunny
+
+# What is on the made-up devices.
+home=$PWD/demo/home
+mkdir -p "$home"/{Documents,Movies,Music,Photos/Mountains,Photos/Garden,Projects,Shows}
+clip() { ffmpeg -nostdin -loglevel error -y "$@"; }
+clip -i demo/sintel.mp4 -c copy -movflags +faststart "$home/Movies/Sintel (2010).mp4"
+clip -i demo/bunny.mov -map 0:v:0 -map 0:a:0 -c:v copy -c:a aac -movflags +faststart "$home/Movies/Big Buck Bunny (2008).mp4"
+cat > "$home/Movies/Sintel (2010).srt" <<'TEXT'
+1
+00:00:00,000 --> 00:00:52,000
+Subtitles come from the .srt file next to the film.
+TEXT
+frame() { # frame <film> <second> <file> [filter]
+  clip -ss "$2" -i "$1" -frames:v 1 -update 1 -vf "${4:-scale=1600:-2}" -q:v 3 "$3"
+}
+frame demo/sintel.mp4 "$SINTEL_POSTER" "$home/Movies/Sintel (2010).jpg" "crop=ih*2/3:ih,scale=600:900"
+frame demo/bunny.mov "$BUNNY_POSTER" "$home/Movies/Big Buck Bunny (2008).jpg" "crop=ih*2/3:ih,scale=600:900"
+number=2041
+for second in $SINTEL_PHOTOS; do frame demo/sintel.mp4 "$second" "$home/Photos/Mountains/IMG_$((number++)).jpg"; done
+for second in $BUNNY_PHOTOS; do frame demo/bunny.mov "$second" "$home/Photos/Garden/IMG_$((number++)).jpg"; done
+# All of both films at a glance, to choose from.
+for film in sintel.mp4 bunny.mov; do
+  clip -i "demo/$film" -vf "fps=1,scale=240:-2,drawtext=text='%{pts\:flt}':fontcolor=white:box=1:boxcolor=black:fontsize=20,tile=8x8" -frames:v 1 "demo/frames/${film%.*}.jpg"
+done
+
+clip -f lavfi -i color=0x23433a:s=640x360:r=24:d=90 -c:v libx264 -preset ultrafast demo/plain.mp4
+for title in "A Field in June (2008)" "Harbour Lights (2017)" "Night Garden (2019)" "Old Reel (1987)" "Paper Lanterns (2021)" \
+  "Salt and Cedar (2015)" "Seven Quiet Winters (2003)" "Slow Train North (1994)"; do
+  cp demo/plain.mp4 "$home/Movies/$title.mp4"
+done
+for show in "The Long Porch" "Tidewater"; do
+  mkdir -p "$home/Shows/$show/Season 1"
+  for episode in 01 02 03; do cp demo/plain.mp4 "$home/Shows/$show/Season 1/$show S01E$episode.mp4"; done
+done
+echo "Water the tomatoes, and ask Sam about the ladder." > "$home/Documents/Garden plan.txt"
+echo "# Shopping" > "$home/Shopping list.md"
+touch "$home/.hushlogin"
+
+# This machine plays all of the devices.
+sudo hostname attic
+echo "127.0.0.1 attic" | sudo tee -a /etc/hosts > /dev/null
+sudo useradd --no-create-home --home-dir /home/maya --shell /bin/bash maya
+echo "maya:$DEVICE_PASSWORD" | sudo chpasswd
+sudo mv "$home" /home/maya
+sudo chown -R maya:maya /home/maya
+# shellcheck disable=SC2016
+echo 'PS1="\[\e[32m\]\u@\h\[\e[0m\]:\[\e[34m\]\w\[\e[0m\]\$ "; alias ls="ls --color=auto"' | sudo tee /etc/profile.d/demo.sh > /dev/null
+echo "PasswordAuthentication yes" | sudo tee /etc/ssh/sshd_config.d/01-demo.conf > /dev/null
+sudo systemctl restart ssh
+
+mkdir data
+start() {
+  PORCHSIDE_DATA="$PWD/data" PORCHSIDE_LISTEN=127.0.0.1:8080 nohup target/debug/porchside >> porchside.log 2>&1 &
+  server=$!
+  for _ in $(seq 60); do curl -fsS "$PORCHSIDE_ADDRESS/api/status" 2> /dev/null && break; sleep 1; done
+}
+ask() { # ask <path> <json> [method]
+  curl -sS --fail-with-body -b cookies -c cookies -X "${3:-POST}" -H 'Content-Type: application/json' -d "$2" "$PORCHSIDE_ADDRESS/api/$1"
+}
+start
+ask setup "$(jq -n '{code: env.PORCHSIDE_SETUP_CODE, name: "Maya", password: env.OWNER_PASSWORD}')" > /dev/null
+fingerprint=$(ask devices/probe '{"host": "127.0.0.1", "port": 22}' | jq -r .fingerprint)
+add() { # add <name> <icon> <group>
+  ask devices "$(jq -n --arg fingerprint "$fingerprint" --arg name "$1" --arg icon "$2" --arg group "$3" \
+    '{$name, $icon, $group, host: "127.0.0.1", port: 22, username: "maya", password: env.DEVICE_PASSWORD, $fingerprint}')" | jq .id
+}
+add "Attic server" server Home
+add "Maya's laptop" laptop Home
+add "Studio PC" desktop Home
+add "Living room" mini Home
+add "Cabin server" mini Cabin
+add "Workshop PC" desktop Cabin
+ask libraries '{"device_id": 1, "path": "/home/maya/Movies", "name": "Movies", "kind": "movies"}' | jq .name
+ask libraries '{"device_id": 1, "path": "/home/maya/Shows", "name": "Shows", "kind": "shows"}' | jq .name
+progress() { # progress <title> <episode or null> <position> <duration>
+  id=$(curl -fsS -b cookies "$PORCHSIDE_ADDRESS/api/media" | jq --arg title "$1" --argjson episode "$2" 'map(select(.title == $title and .episode == $episode))[0].id')
+  ask "media/$id/progress" "{\"position\": $3, \"duration\": $4}" PUT
+}
+progress "The Long Porch" 2 41 90
+progress "Slow Train North" null 60 90
+progress "Sintel" null "$SINTEL_START" 52
+
+# Some of them pretend to be other systems, and one is off.
+kill $server
+wait $server || true
+sqlite3 data/*.db "UPDATE devices SET os = 'macos' WHERE name = 'Maya''s laptop';
+  UPDATE devices SET os = 'windows' WHERE name LIKE '% PC';
+  UPDATE devices SET port = 9 WHERE name = 'Workshop PC';"
+start
+curl -fsS -b cookies "$PORCHSIDE_ADDRESS/api/devices" | jq -c 'map([.name, .os, .online])'

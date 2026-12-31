@@ -1,0 +1,64 @@
+# Makes the pictures and the demo for the README, from the real Porchside with
+# made-up devices. Look at the result before putting it into docs/pictures.
+name: Pictures
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [pictures]
+
+permissions:
+  contents: read
+
+jobs:
+  pictures:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      PORCHSIDE_ADDRESS: http://localhost:8080
+      # Seconds of the two films.
+      SINTEL_POSTER: 25
+      SINTEL_PHOTOS: 14 16 18 20 22 27 30 33
+      SINTEL_START: 13
+      BUNNY_POSTER: 12
+      BUNNY_PHOTOS: 5 9 13 17 21 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+      - run: rustup toolchain install stable --profile minimal && rustup default stable
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - name: Make up passwords
+        run: |
+          for name in OWNER_PASSWORD DEVICE_PASSWORD PORCHSIDE_SETUP_CODE; do
+            value="Aa1-$(openssl rand -hex 12)"
+            echo "::add-mask::$value"
+            echo "$name=$value" >> "$GITHUB_ENV"
+          done
+      - run: bash e2e/demo-server.sh
+      - run: xvfb-run -a -s "-screen 0 1280x960x24" npx playwright test pictures --project pictures
+        working-directory: e2e
+      - name: Make them small
+        if: always()
+        working-directory: e2e/pictures
+        run: |
+          cp -r ../../demo/frames .
+          for picture in done-*.png; do
+            ffmpeg -nostdin -loglevel error -y -i "$picture" -c:v libwebp -quality 86 -compression_level 6 "${picture%.png}.webp"
+          done
+          ffmpeg -nostdin -loglevel error -y -i raw.mkv -an -c:v libx264 -preset slow -crf 23 -pix_fmt yuv420p -movflags +faststart demo.mp4
+          ffmpeg -nostdin -loglevel error -y -i raw.mkv -an -vf "fps=12,scale=960:-2:flags=lanczos" -c:v libwebp_anim -quality 68 -compression_level 6 -loop 0 demo.webp
+          rm raw.mkv
+          ls -l
+      - name: What Porchside said
+        if: failure()
+        run: sed 's/#setup=.*/#setup=(hidden)/' porchside.log | tail -60
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: pictures
+          path: e2e/pictures
+          retention-days: 7

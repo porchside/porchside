@@ -200,6 +200,17 @@ abstract class AppTests {
         throw AssertionError(last)
     }
 
+    /** The buttons of the player go away by themselves, and come back when someone touches the film. */
+    fun tapInFilm(name: String) {
+        repeat(8) {
+            val button = phone.findObject(By.desc(name))
+            if (button != null && runCatching { button.click() }.isSuccess) return
+            phone.click(phone.displayWidth / 2, phone.displayHeight / 4)
+            phone.wait(Until.hasObject(By.desc(name)), 1_500)
+        }
+        throw AssertionError("The film has no \"$name\"")
+    }
+
     // Remotes
 
     fun press(key: Int, times: Int = 1) = repeat(times) {

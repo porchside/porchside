@@ -211,6 +211,17 @@ class AppTests: XCTestCase {
         }
     }
 
+    /// The buttons of the player go away by themselves, and come back when
+    /// someone touches the film.
+    func tapInFilm(_ name: String, file: StaticString = #filePath, line: UInt = #line) throws {
+        let button = app.buttons[name]
+        for _ in 0 ..< 8 {
+            if button.waitForExistence(timeout: 1.5), button.isHittable { return button.tap() }
+            app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.2)).tap()
+        }
+        try see(button, file: file, line: line)
+    }
+
     func openScreen() throws {
         let name = try see(find("screen name"))
         picture("screen, sign in")

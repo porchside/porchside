@@ -76,11 +76,9 @@ final class PhoneTests: AppTests {
             try open("film \(title)")
             try await watch(from: 3)
             picture("film \(title)")
-            app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.2)).tap()
-            try see(app.buttons["Forward 30 seconds"]).tap()
+            try tapInFilm("Forward 30 seconds")
             try await watch(from: 31)
-            if !app.buttons["Close"].exists { app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.2)).tap() }
-            try see(app.buttons["Close"]).tap()
+            try tapInFilm("Close")
             try gone(app.buttons["Close"])
         }
         // It remembers where someone was.

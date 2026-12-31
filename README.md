@@ -26,11 +26,20 @@ Self-hosted, and works with [Headscale](https://github.com/juanfont/headscale).
 - Gives each person their own access, down to a single folder
 - Lets AI assistants read the same information over MCP
 
-| | |
-| --- | --- |
-| **Devices**<br><picture><source media="(prefers-color-scheme: dark)" srcset="docs/pictures/devices-dark.webp"><img src="docs/pictures/devices-light.webp" alt="Every device as a card, in groups, with buttons for files, terminal and movies"></picture> | **Files**<br><picture><source media="(prefers-color-scheme: dark)" srcset="docs/pictures/files-dark.webp"><img src="docs/pictures/files-light.webp" alt="A folder of photos on a server, shown as a grid"></picture> |
-| **Movies**<br><picture><source media="(prefers-color-scheme: dark)" srcset="docs/pictures/movies-dark.webp"><img src="docs/pictures/movies-light.webp" alt="Movies and shows from all devices, with the ones to carry on watching first"></picture> | **Player**<br><img src="docs/pictures/player.webp" alt="A movie playing in the browser with subtitles"> |
-| **Terminal**<br><img src="docs/pictures/terminal.webp" alt="A terminal on a server, running htop"> | **People**<br><picture><source media="(prefers-color-scheme: dark)" srcset="docs/pictures/people-dark.webp"><img src="docs/pictures/people-light.webp" alt="Choosing what each person may do on a device"></picture> |
+<table>
+  <tr>
+    <td width="50%"><b>Devices</b><br><picture><source media="(prefers-color-scheme: dark)" srcset="docs/pictures/devices-dark.webp"><img src="docs/pictures/devices-light.webp" alt="Every device as a card, in groups, with buttons for files, terminal and movies"></picture></td>
+    <td width="50%"><b>Files</b><br><picture><source media="(prefers-color-scheme: dark)" srcset="docs/pictures/files-dark.webp"><img src="docs/pictures/files-light.webp" alt="A folder of photos on a server, shown as a grid"></picture></td>
+  </tr>
+  <tr>
+    <td width="50%"><b>Movies</b><br><picture><source media="(prefers-color-scheme: dark)" srcset="docs/pictures/movies-dark.webp"><img src="docs/pictures/movies-light.webp" alt="Movies and shows from all devices, with the ones to carry on watching first"></picture></td>
+    <td width="50%"><b>Player</b><br><img src="docs/pictures/player.webp" alt="A movie playing in the browser with subtitles"></td>
+  </tr>
+  <tr>
+    <td width="50%"><b>Terminal</b><br><img src="docs/pictures/terminal.webp" alt="A terminal on a server, running htop"></td>
+    <td width="50%"><b>People</b><br><picture><source media="(prefers-color-scheme: dark)" srcset="docs/pictures/people-dark.webp"><img src="docs/pictures/people-light.webp" alt="Choosing what each person may do on a device"></picture></td>
+  </tr>
+</table>
 
 **On a phone**, in the browser, with nothing to install:
 

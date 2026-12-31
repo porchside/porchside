@@ -35,7 +35,7 @@ struct Ended: Error {}
 class AppTests: XCTestCase {
     let app = XCUIApplication()
 
-    private func end(_ why: String, _ file: StaticString, _ line: UInt) throws -> Never {
+    private func giveUp(_ why: String, _ file: StaticString, _ line: UInt) throws -> Never {
         XCTFail(why, file: file, line: line)
         throw Ended()
     }
@@ -88,12 +88,12 @@ class AppTests: XCTestCase {
 
     @discardableResult
     func see(_ thing: XCUIElement, seconds: TimeInterval = 30, file: StaticString = #filePath, line: UInt = #line) throws -> XCUIElement {
-        guard thing.waitForExistence(timeout: seconds) else { try end("\(thing) isn't there", file, line) }
+        guard thing.waitForExistence(timeout: seconds) else { try giveUp("\(thing) isn't there", file, line) }
         return thing
     }
 
     func gone(_ thing: XCUIElement, seconds: TimeInterval = 20, file: StaticString = #filePath, line: UInt = #line) throws {
-        guard thing.waitForNonExistence(timeout: seconds) else { try end("\(thing) is still there", file, line) }
+        guard thing.waitForNonExistence(timeout: seconds) else { try giveUp("\(thing) is still there", file, line) }
     }
 
     func until(_ what: String, seconds: TimeInterval = 40, file: StaticString = #filePath, line: UInt = #line, _ isTrue: () -> Bool) async throws {
@@ -102,7 +102,7 @@ class AppTests: XCTestCase {
             if isTrue() { return }
             try await Task.sleep(for: .milliseconds(300))
         }
-        try end("Not within \(Int(seconds)) seconds: \(what)", file, line)
+        try giveUp("Not within \(Int(seconds)) seconds: \(what)", file, line)
     }
 
     /// Keeps what is on the screen.
@@ -138,7 +138,7 @@ class AppTests: XCTestCase {
             remote.press(here.isNull ? .down : way(from: here, to: thing.frame, isAcross: isAcross))
         }
         let here = chosen.allElementsBoundByIndex.map { "\($0.identifier) \($0.label) \($0.frame)" }
-        try end("The remote can't get to \(thing), and is at \(here)", file, line)
+        try giveUp("The remote can't get to \(thing), and is at \(here)", file, line)
     }
 
     private func way(from: CGRect, to: CGRect, isAcross: Bool) -> XCUIRemote.Button {
@@ -251,6 +251,6 @@ class AppTests: XCTestCase {
             }
             try await Task.sleep(for: .milliseconds(700))
         }
-        try end(last, file, line)
+        try giveUp(last, file, line)
     }
 }

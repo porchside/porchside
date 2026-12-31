@@ -353,7 +353,7 @@
             <p>On the PC, open Settings, System and then Remote Desktop, and turn it on.</p>
             <p>Windows Home doesn't have this. Install a VNC server there instead, such as TightVNC, and let it accept connections from the PC itself.</p>
           {:else}
-            <p>With GNOME, open Settings, System and then Remote Desktop. With KDE, look for Remote Desktop in System Settings.</p>
+            <p>With GNOME, open Settings, System and then Remote Desktop. With KDE Plasma 6.7 or newer, look for Remote Desktop in System Settings.</p>
             <p>Anything else works with a VNC server on port 5900, such as x11vnc, wayvnc or TigerVNC.</p>
           {/if}
           <p class="small muted">Nothing has to be opened in a firewall, because Porchside goes through SSH.</p>

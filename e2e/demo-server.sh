@@ -35,35 +35,20 @@ tests() { [ -n "$FOR_APPS" ] || { cd e2e && npm ci --no-audit --no-fund; }; }
 (pages) > web.log 2>&1 & web=$!
 (tests) > e2e.log 2>&1 & e2e=$!
 tools > tools.log 2>&1 & tools=$!
-# Two free films by the Blender Foundation, CC BY 3.0: www.sintel.org and www.bigbuckbunny.org
 mkdir -p demo/frames
-# Blender's own site turns some of GitHub's machines away, so there is a second place.
-film() { # film <file> <checksum> <address>...
-  local file=$1 checksum=$2 address
-  shift 2
-  for address in "$@"; do
-    curl -fsSL --retry 3 --max-time 180 -o "$file" "$address" &&
-      [ "$(openssl dgst -sha256 -r "$file" | cut -d' ' -f1)" = "$checksum" ] && return
-  done
-  return 1
-}
-film demo/sintel.mp4 34bbd52a4b89fdf63c8ace50b268da26653a59508288100cd3c23de276db7931 \
-  https://download.blender.org/durian/trailer/sintel_trailer-1080p.mp4 https://media.w3.org/2010/05/sintel/trailer_hd.mp4 & sintel=$!
-film demo/bunny.mov 67a3abdfd142e6c32a1994960077a5669b59a5745adceac41de8de540736dc9f \
-  https://download.blender.org/peach/trailer/trailer_1080p.mov https://web.archive.org/web/2023id_/https://download.blender.org/peach/trailer/trailer_1080p.mov & bunny=$!
+bash e2e/films.sh & films=$!
 wait $web || { tail -40 web.log; exit 1; }
 cargo build
 wait $e2e || { tail -40 e2e.log; exit 1; }
 wait $tools || { tail -40 tools.log; exit 1; }
-wait $sintel
-wait $bunny
+wait $films
 
 # What is on the made-up devices.
 home=$PWD/demo/home
 mkdir -p "$home"/{Documents,Movies,Music,Photos/Summer,Photos/Winter,Projects,Shows}
 clip() { ffmpeg -nostdin -loglevel error -y "$@"; }
-clip -i demo/sintel.mp4 -c copy -movflags +faststart "$home/Movies/Sintel (2010).mp4"
-clip -i demo/bunny.mov -map 0:v:0 -map 0:a:0 -c:v copy -c:a aac -movflags +faststart "$home/Movies/Big Buck Bunny (2008).mp4"
+clip -i demo/films/sintel.mp4 -c copy -movflags +faststart "$home/Movies/Sintel (2010).mp4"
+clip -i demo/films/bunny.mov -map 0:v:0 -map 0:a:0 -c:v copy -c:a aac -movflags +faststart "$home/Movies/Big Buck Bunny (2008).mp4"
 cat > "$home/Movies/Sintel (2010).srt" <<'TEXT'
 1
 00:00:00,000 --> 00:00:52,000
@@ -71,8 +56,8 @@ Subtitles come from the .srt file next to the film.
 TEXT
 frame() { # frame <film>:<second> <file> [filter]
   case $1 in
-    sintel:*) film=demo/sintel.mp4 cut=crop=iw:816 ;; # without the black bars
-    *) film=demo/bunny.mov cut=null ;;
+    sintel:*) film=demo/films/sintel.mp4 cut=crop=iw:816 ;; # without the black bars
+    *) film=demo/films/bunny.mov cut=null ;;
   esac
   clip -ss "${1#*:}" -i $film -frames:v 1 -update 1 -vf "$cut,${3:-scale=1600:-2}" -q:v 3 "$2"
 }
@@ -83,7 +68,7 @@ for moment in $SUMMER; do frame "$moment" "$home/Photos/Summer/IMG_$((number++))
 for moment in $WINTER; do frame "$moment" "$home/Photos/Winter/IMG_$((number++)).jpg"; done
 # All of both films at a glance, to choose from.
 [ -n "$FOR_APPS" ] || for film in sintel.mp4 bunny.mov; do
-  clip -i "demo/$film" -vf "fps=1,scale=240:-2,drawtext=text='%{pts\:flt}':fontcolor=white:box=1:boxcolor=black:fontsize=20,tile=8x8" -frames:v 1 "demo/frames/${film%.*}.jpg"
+  clip -i "demo/films/$film" -vf "fps=1,scale=240:-2,drawtext=text='%{pts\:flt}':fontcolor=white:box=1:boxcolor=black:fontsize=20,tile=8x8" -frames:v 1 "demo/frames/${film%.*}.jpg"
 done
 
 clip -f lavfi -i color=0x23433a:s=640x360:r=24:d=90 -c:v libx264 -preset ultrafast demo/plain.mp4

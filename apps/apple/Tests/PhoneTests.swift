@@ -76,10 +76,9 @@ final class PhoneTests: AppTests {
             try open("film \(title)")
             try await watch(from: 3)
             picture("film \(title)")
-            try tapInFilm("Forward 30 seconds")
+            try await tapInFilm("Forward 30 seconds") { (saidSecond ?? 0) > 31 }
             try await watch(from: 31)
-            try tapInFilm("Close")
-            try gone(app.buttons["Close"])
+            try await tapInFilm("Close") { !isInFilm }
         }
         // It remembers where someone was.
         try see(app.staticTexts["Carry on watching"])
@@ -114,7 +113,7 @@ final class PhoneTests: AppTests {
         try open("use Screen")
         try openScreen()
         try await Task.sleep(for: .seconds(3))
-        app.buttons["Keyboard"].tap()
+        try openKeyboard()
         app.typeText("touch /tmp/typed-by-an-iphone\n")
         try await Task.sleep(for: .seconds(2))
         picture("screen")

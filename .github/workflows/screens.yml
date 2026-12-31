@@ -4,10 +4,10 @@ name: Real screens
 on:
   workflow_dispatch:
   pull_request:
-    paths: ["server/**", Cargo.lock, e2e/mac-screen.sh, .github/workflows/screens.yml]
+    paths: ["server/**", Cargo.lock, e2e/mac-screen.sh, e2e/gnome-screen.sh, e2e/kde-screen.sh, .github/workflows/screens.yml]
   push:
-    branches: [main, screens, apps-next, checks]
-    paths: ["server/**", "web/**", Cargo.lock, e2e/mac-screen.sh, .github/workflows/screens.yml]
+    branches: [main]
+    paths: ["server/**", "web/**", Cargo.lock, e2e/mac-screen.sh, e2e/gnome-screen.sh, e2e/kde-screen.sh, .github/workflows/screens.yml]
 
 permissions:
   contents: read
@@ -65,6 +65,8 @@ jobs:
           - { name: Windows, os: windows-latest, port: 3389 }
           - { name: "Linux, RDP", os: ubuntu-latest, port: 3389 }
           - { name: "Linux, VNC", os: ubuntu-latest, port: 5900 }
+          - { name: "Linux, GNOME", os: ubuntu-latest, port: 3389, desktop: gnome }
+          - { name: "Linux, KDE", os: ubuntu-latest, port: 3389, desktop: kde }
     env:
       PORCHSIDE_TEST_USER: porchtest
       PORCHSIDE_SCREEN_PORT: ${{ matrix.port }}
@@ -96,7 +98,7 @@ jobs:
           sudo apt-get update -q
           sudo apt-get install -qy --no-install-recommends xterm openbox xclip
       - name: Share a screen with RDP (Linux)
-        if: runner.os == 'Linux' && matrix.port == 3389
+        if: runner.os == 'Linux' && matrix.port == 3389 && !matrix.desktop
         run: |
           sudo apt-get install -qy --no-install-recommends xrdp xorgxrdp dbus-x11
           printf 'openbox &\nexec xterm -maximized -fa Monospace -fs 14\n' |
@@ -104,6 +106,16 @@ jobs:
           sudo systemctl restart xrdp
           # It has its own way to ask for a password, inside of the picture.
           echo "PORCHSIDE_ASKS_LATER=yes" >> "$GITHUB_ENV"
+      - name: Share the screen of GNOME (Linux)
+        if: matrix.desktop == 'gnome'
+        run: |
+          bash e2e/gnome-screen.sh
+          echo "PORCHSIDE_PLAIN_LETTERS=yes" >> "$GITHUB_ENV"
+      - name: Share the screen of KDE (Linux)
+        if: matrix.desktop == 'kde'
+        run: |
+          bash e2e/kde-screen.sh
+          echo "PORCHSIDE_PLAIN_LETTERS=yes" >> "$GITHUB_ENV"
       - name: Share a screen with VNC (Linux)
         if: runner.os == 'Linux' && matrix.port == 5900
         run: |
@@ -150,6 +162,17 @@ jobs:
       - run: cargo test --test screens -- --ignored --nocapture
         env:
           RUST_LOG: porchside=debug
+      - name: What GNOME says about it
+        if: failure() && matrix.desktop == 'gnome'
+        run: |
+          id=$(id -u "$PORCHSIDE_TEST_USER")
+          for unit in gnome-remote-desktop-headless shell terminal; do
+            echo "== $unit"
+            sudo journalctl _UID="$id" USER_UNIT=$unit.service + _UID="$id" _SYSTEMD_USER_UNIT=$unit.service --no-pager | tail -40 | cut -c1-300
+          done
+      - name: What KDE says about it
+        if: failure() && matrix.desktop == 'kde'
+        run: docker exec kde tail -200 /tmp/run/log | cut -c1-300
       - name: What the Mac says about it
         if: failure() && runner.os == 'macOS'
         run: |

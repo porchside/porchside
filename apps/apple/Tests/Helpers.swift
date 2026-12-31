@@ -216,14 +216,43 @@ class AppTests: XCTestCase {
     }
 
     /// The buttons of the player go away by themselves, and come back when
-    /// someone touches the film.
-    func tapInFilm(_ name: String, file: StaticString = #filePath, line: UInt = #line) throws {
+    /// someone touches the film. On a slow machine they can go just before a
+    /// tap, so this taps where the button was, and looks at what came of it.
+    func tapInFilm(_ name: String, file: StaticString = #filePath, line: UInt = #line, until isDone: () -> Bool) async throws {
         let button = app.buttons[name]
-        for _ in 0 ..< 8 {
-            if button.waitForExistence(timeout: 1.5), button.isHittable { return button.tap() }
-            app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.2)).tap()
+        for _ in 0 ..< 4 {
+            for _ in 0 ..< 8 {
+                if button.waitForExistence(timeout: 1.5), let place = try? button.snapshot().frame, !place.isEmpty {
+                    app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: place.midX, dy: place.midY)).tap()
+                    break
+                }
+                app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.2)).tap()
+            }
+            let end = Date.now.addingTimeInterval(12)
+            while Date.now < end {
+                if isDone() { return }
+                try await Task.sleep(for: .milliseconds(300))
+            }
         }
-        try see(button, file: file, line: line)
+        try giveUp("\(name) doesn't do anything", file, line)
+    }
+
+    /// The film can always be touched, with or without buttons on it.
+    var isInFilm: Bool {
+        app.descendants(matching: .any).matching(NSPredicate(format: "label IN {'Hide the buttons', 'Show the buttons'}")).firstMatch.exists
+    }
+
+    /// iOS may offer to keep the password at any moment, right over the button.
+    func openKeyboard(file: StaticString = #filePath, line: UInt = #line) throws {
+        let button = app.buttons["Keyboard"]
+        for _ in 0 ..< 5 {
+            if button.isHittable {
+                button.tap()
+                if app.keyboards.firstMatch.waitForExistence(timeout: 5) { return }
+            }
+            noThanks()
+        }
+        try giveUp("The keyboard doesn't come", file, line)
     }
 
     func openScreen() throws {

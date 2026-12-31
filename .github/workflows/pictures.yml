@@ -29,6 +29,18 @@ jobs:
       - run: rustup toolchain install stable --profile minimal && rustup default stable
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
       - run: bash e2e/passwords.sh
+      # The places they come from only give them away so often.
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: films
+        with:
+          path: demo/films
+          key: films-1
+      - run: bash e2e/films.sh
+      - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        if: steps.films.outputs.cache-hit != 'true'
+        with:
+          path: demo/films
+          key: films-1
       - run: bash e2e/demo-server.sh
       - run: xvfb-run -a -s "-screen 0 1280x960x24" npx playwright test pictures --project pictures
         working-directory: e2e

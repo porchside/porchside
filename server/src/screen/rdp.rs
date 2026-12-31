@@ -91,16 +91,19 @@ struct Handler;
 impl GraphicsPipelineHandler for Handler {}
 
 fn refused(error: ConnectorError) -> ScreenError {
-    tracing::debug!(%error, "RDP sign-in failed");
+    let whole = error.report().to_string();
+    tracing::debug!(error = whole, "RDP sign-in failed");
     match error.kind() {
         ConnectorErrorKind::Credssp(_) | ConnectorErrorKind::AccessDenied => ScreenError::Refused,
-        _ => strange(error.to_string()),
+        // Some hang up like this when they can't show their screen.
+        _ if whole.contains("disconnect provider ultimatum") => ScreenError::Closed,
+        _ => strange(whole),
     }
 }
 
 impl From<SessionError> for ScreenError {
     fn from(error: SessionError) -> Self {
-        strange(error.to_string())
+        strange(error.report().to_string())
     }
 }
 

@@ -110,6 +110,9 @@ final class Tour: AppTests {
         try reach(app.buttons["device Attic server"])
         try await Task.sleep(for: .seconds(3))
         print("The tour begins at \(Date.now.timeIntervalSince1970)")
+        // A recording can start later than it says, so nothing happens for a
+        // moment at both ends.
+        try await Task.sleep(for: .seconds(2))
         try await press(.right, 3)
         try await press(.down)
         try await press(.up, 2)
@@ -122,6 +125,7 @@ final class Tour: AppTests {
         try see(words("Subtitles come from"), seconds: 60)
         try await Task.sleep(for: .seconds(8))
         print("The tour ends at \(Date.now.timeIntervalSince1970)")
+        try await Task.sleep(for: .seconds(5))
     }
 }
 #endif

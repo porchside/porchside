@@ -6,7 +6,7 @@ on:
   pull_request:
     paths: [apps/core/**, server/**, .github/workflows/core.yml]
   push:
-    branches: [main, screens, apps-next]
+    branches: [main]
     paths: [apps/core/**, server/**, .github/workflows/core.yml]
 
 concurrency:

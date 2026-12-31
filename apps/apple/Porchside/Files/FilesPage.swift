@@ -391,7 +391,7 @@ private struct FileTile: View {
                         .background(.backdrop)
                         .clipShape(.rect(cornerRadius: Space.round * 0.7))
                         .overlay(alignment: .topTrailing) { mark.padding(6) }
-                    Text(entry.name).font(.callout.weight(.medium)).lineLimit(2).multilineTextAlignment(.leading)
+                    Text(entry.name).font(.fileName).lineLimit(2).multilineTextAlignment(.leading)
                     if !entry.folder { Text(formatSize(bytes: entry.size)).font(.footnote).foregroundStyle(.muted) }
                     Spacer(minLength: 0)
                 }

@@ -10,10 +10,12 @@ extension Font {
     static let pageTitle = heading(62, as: .title)
     static let sectionTitle = heading(38, as: .title3)
     static let cardTitle = heading(31, as: .headline)
+    static let fileName = heading(26, as: .subheadline)
     #else
     static let pageTitle = heading(30, as: .title)
     static let sectionTitle = heading(21, as: .title3)
     static let cardTitle = heading(17, as: .headline)
+    static let fileName = heading(14, as: .subheadline)
     #endif
 }
 

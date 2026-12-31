@@ -49,6 +49,20 @@ jobs:
         with:
           tool: cargo-ndk@4.1.2
       - run: bash e2e/passwords.sh
+      # The places they come from only give them away so often.
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        if: inputs.pictures
+        id: films
+        with:
+          path: demo/films
+          key: films-1
+      - run: bash e2e/films.sh
+        if: inputs.pictures
+      - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        if: inputs.pictures && steps.films.outputs.cache-hit != 'true'
+        with:
+          path: demo/films
+          key: films-1
 
       # Apple
       - name: Build the app

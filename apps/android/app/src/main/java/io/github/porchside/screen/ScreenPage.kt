@@ -186,7 +186,7 @@ private fun ColumnScope.Help(line: ScreenLine) {
                 Text("Windows Home doesn't have this. Install a VNC server there instead, such as TightVNC, and let it accept connections from the PC itself.")
             }
             else -> {
-                Text("With GNOME, open Settings, System and then Remote Desktop. With KDE, look for Remote Desktop in System Settings.")
+                Text("With GNOME, open Settings, System and then Remote Desktop. With KDE Plasma 6.7 or newer, look for Remote Desktop in System Settings.")
                 Text("Anything else works with a VNC server on port 5900, such as x11vnc, wayvnc or TigerVNC.")
             }
         }

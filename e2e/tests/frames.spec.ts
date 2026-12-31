@@ -14,7 +14,7 @@ async function put(page: Page, name: string, content: string) {
     #all { display: flex; align-items: center; width: max-content }
     img { display: block; box-sizing: border-box; object-fit: cover; object-position: top }
     .phone { width: 370px; height: 804px; border-radius: 46px; border: 9px solid #1c2623 }
-    .phone[alt="Android phone"] { border-radius: 34px }
+    .phone[alt="Android phone"] { border-radius: 18px }
     .tablet { width: 1600px; border-radius: 52px; border: 26px solid #1c2623 }
     .tv { width: 1600px; border-radius: 12px; border: 12px solid #1c2623 }
     .foot { width: 420px; height: 12px; margin: 34px auto 0; border-radius: 6px; background: #1c2623 }

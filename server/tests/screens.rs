@@ -253,8 +253,9 @@ async fn a_real_screen() {
             .await;
         viewer.watch(Duration::from_secs(4)).await;
     }
-    // Older versions of xrdp only know the letters of an American keyboard.
-    let name = if later {
+    // GNOME, KDE and older versions of xrdp only know the letters of the
+    // keyboard that is set there, which is an American one.
+    let name = if later || std::env::var("PORCHSIDE_PLAIN_LETTERS").is_ok() {
         "typed-1.txt"
     } else {
         "typed-été-1.txt"

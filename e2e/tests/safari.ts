@@ -90,7 +90,7 @@ export class Safari {
       await pause(60);
       await this.command("DELETE", "/actions");
       // A busy Mac can need seconds, and tapping again too early would press a button twice.
-      for (const end = Date.now() + 4000; Date.now() < end; ) {
+      for (const end = Date.now() + 8000; Date.now() < end; ) {
         await pause(500);
         if (await this.run<boolean>("window.tapped")) return true;
       }

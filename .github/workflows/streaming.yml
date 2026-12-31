@@ -3,6 +3,7 @@ name: Streaming over SSH
 on:
   workflow_dispatch:
   push:
+    branches: [main]
     paths:
       - server/examples/stream_bench.rs
       - .github/workflows/streaming.yml

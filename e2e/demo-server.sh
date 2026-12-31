@@ -7,7 +7,7 @@ cd "$(dirname "$0")/.."
 
 (cd web && npm ci --no-audit --no-fund && npm run build) > web.log 2>&1 & web=$!
 (cd e2e && npm ci --no-audit --no-fund) > e2e.log 2>&1 & e2e=$!
-(sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg openssh-server sqlite3 xvfb xauth) > apt.log 2>&1 & apt=$!
+(sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg openssh-server sqlite3 htop xvfb xauth) > apt.log 2>&1 & apt=$!
 # Two free films by the Blender Foundation, CC BY 3.0: www.sintel.org and www.bigbuckbunny.org
 mkdir -p demo/frames
 curl -fsSL --retry 3 -o demo/sintel.mp4 https://download.blender.org/durian/trailer/sintel_trailer-1080p.mp4 & sintel=$!
@@ -21,7 +21,7 @@ wait $bunny
 
 # What is on the made-up devices.
 home=$PWD/demo/home
-mkdir -p "$home"/{Documents,Movies,Music,Photos/Mountains,Photos/Garden,Projects,Shows}
+mkdir -p "$home"/{Documents,Movies,Music,Photos/Summer,Photos/Winter,Projects,Shows}
 clip() { ffmpeg -nostdin -loglevel error -y "$@"; }
 clip -i demo/sintel.mp4 -c copy -movflags +faststart "$home/Movies/Sintel (2010).mp4"
 clip -i demo/bunny.mov -map 0:v:0 -map 0:a:0 -c:v copy -c:a aac -movflags +faststart "$home/Movies/Big Buck Bunny (2008).mp4"
@@ -30,14 +30,18 @@ cat > "$home/Movies/Sintel (2010).srt" <<'TEXT'
 00:00:00,000 --> 00:00:52,000
 Subtitles come from the .srt file next to the film.
 TEXT
-frame() { # frame <film> <second> <file> [filter]
-  clip -ss "$2" -i "$1" -frames:v 1 -update 1 -vf "${4:-scale=1600:-2}" -q:v 3 "$3"
+frame() { # frame <film>:<second> <file> [filter]
+  case $1 in
+    sintel:*) film=demo/sintel.mp4 cut=crop=iw:816 ;; # without the black bars
+    *) film=demo/bunny.mov cut=null ;;
+  esac
+  clip -ss "${1#*:}" -i $film -frames:v 1 -update 1 -vf "$cut,${3:-scale=1600:-2}" -q:v 3 "$2"
 }
-frame demo/sintel.mp4 "$SINTEL_POSTER" "$home/Movies/Sintel (2010).jpg" "crop=ih*2/3:ih,scale=600:900"
-frame demo/bunny.mov "$BUNNY_POSTER" "$home/Movies/Big Buck Bunny (2008).jpg" "crop=ih*2/3:ih,scale=600:900"
+frame "$SINTEL_POSTER" "$home/Movies/Sintel (2010).jpg" "crop=ih*2/3:ih,scale=600:900"
+frame "$BUNNY_POSTER" "$home/Movies/Big Buck Bunny (2008).jpg" "crop=ih*2/3:ih,scale=600:900"
 number=2041
-for second in $SINTEL_PHOTOS; do frame demo/sintel.mp4 "$second" "$home/Photos/Mountains/IMG_$((number++)).jpg"; done
-for second in $BUNNY_PHOTOS; do frame demo/bunny.mov "$second" "$home/Photos/Garden/IMG_$((number++)).jpg"; done
+for moment in $SUMMER; do frame "$moment" "$home/Photos/Summer/IMG_$((number++)).jpg"; done
+for moment in $WINTER; do frame "$moment" "$home/Photos/Winter/IMG_$((number++)).jpg"; done
 # All of both films at a glance, to choose from.
 for film in sintel.mp4 bunny.mov; do
   clip -i "demo/$film" -vf "fps=1,scale=240:-2,drawtext=text='%{pts\:flt}':fontcolor=white:box=1:boxcolor=black:fontsize=20,tile=8x8" -frames:v 1 "demo/frames/${film%.*}.jpg"
@@ -88,8 +92,8 @@ add "Attic server" server Home
 add "Maya's laptop" laptop Home
 add "Studio PC" desktop Home
 add "Living room" mini Home
-add "Cabin server" mini Cabin
-add "Workshop PC" desktop Cabin
+add "Garden server" mini "Summer house"
+add "Workshop PC" desktop "Summer house"
 ask libraries '{"device_id": 1, "path": "/home/maya/Movies", "name": "Movies", "kind": "movies"}' | jq .name
 ask libraries '{"device_id": 1, "path": "/home/maya/Shows", "name": "Shows", "kind": "shows"}' | jq .name
 progress() { # progress <title> <episode or null> <position> <duration>

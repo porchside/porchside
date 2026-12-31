@@ -23,17 +23,19 @@ const card = (page: Page, name: string) => page.getByRole("listitem").filter({ h
 const entry = (page: Page, name: string) => page.getByRole("button", { name: new RegExp(`^${name}`) });
 const watch = (page: Page, title: string) => page.getByRole("link", { name: title }).first();
 
-async function still(page: Page, name: string) {
+async function still(page: Page, name: string, { mouse = false } = {}) {
+  // So that nothing looks chosen.
+  if (!mouse) await page.mouse.move(2, 300);
   await page.evaluate(() => document.fonts.ready);
   await page.waitForFunction(() => [...document.images].every((image) => image.complete || image.loading === "lazy"));
   await page.waitForTimeout(800);
   await page.screenshot({ path: `pictures/${name}.png` });
 }
 
-async function terminal(page: Page) {
+async function terminal(page: Page, commands: string[]) {
   await page.goto(`${home}/device/1/terminal`);
   await expect(page.locator(".xterm-rows")).toContainText("$");
-  for (const command of ["ls", "du -sh Photos Movies", "uptime -p"]) {
+  for (const command of commands) {
     await page.keyboard.type(`${command}\n`);
     await page.waitForTimeout(700);
   }
@@ -54,7 +56,7 @@ for (const colorScheme of ["light", "dark"] as const) {
     await still(page, `devices-${colorScheme}`);
     await page.goto(`${home}/device/1/files`);
     await entry(page, "Photos").click();
-    await entry(page, "Mountains").click();
+    await entry(page, "Summer").click();
     await expect(entry(page, "IMG_2041")).toBeVisible();
     await page.waitForTimeout(3000);
     await still(page, `files-${colorScheme}`);
@@ -63,12 +65,13 @@ for (const colorScheme of ["light", "dark"] as const) {
     await page.waitForTimeout(1500);
     await still(page, `movies-${colorScheme}`);
     if (colorScheme === "dark") return;
-    await terminal(page);
+    await terminal(page, ["ls Photos/Summer", "htop -u maya"]);
+    await page.waitForTimeout(3000);
     await still(page, "terminal");
     await play(page);
     await page.mouse.move(640, 500);
     await page.mouse.move(640, 520);
-    await still(page, "player");
+    await still(page, "player", { mouse: true });
   });
 }
 
@@ -79,13 +82,13 @@ test("pictures of a phone", async ({ browser }) => {
   await still(page, "phone-devices");
   await page.goto(`${home}/device/1/files`);
   await entry(page, "Photos").click();
-  await entry(page, "Garden").click();
+  await entry(page, "Summer").click();
   await page.waitForTimeout(3000);
   await still(page, "phone-files");
   await page.goto(`${home}/movies`);
   await page.waitForTimeout(1500);
   await still(page, "phone-movies");
-  await terminal(page);
+  await terminal(page, ["ls", "du -sh Photos Movies", "df -h /", "uptime -p"]);
   await still(page, "phone-terminal");
 });
 
@@ -134,6 +137,7 @@ test("the demo", async () => {
   await page.addInitScript(arrow);
   let at = { x: 640, y: 560 };
   const glide = async (to: Locator, milliseconds = 650) => {
+    await to.scrollIntoViewIfNeeded();
     const box = (await to.boundingBox())!;
     const [from, goal] = [at, { x: box.x + box.width / 2, y: box.y + box.height / 2 }];
     for (let start = Date.now(), part = 0; part < 1; ) {
@@ -177,9 +181,9 @@ test("the demo", async () => {
   await page.waitForTimeout(700);
   await click(entry(page, "Photos"));
   await page.waitForTimeout(500);
-  await click(entry(page, "Mountains"));
+  await click(entry(page, "Summer"));
   await page.waitForTimeout(1300);
-  await click(entry(page, "IMG_2043"));
+  await click(entry(page, "IMG_2042"));
   await page.waitForTimeout(1700);
   await click(page.getByRole("button", { name: "Close" }));
   await page.waitForTimeout(400);
@@ -195,11 +199,11 @@ test("the demo", async () => {
   await click(card(page, "Attic server").getByRole("link", { name: "Terminal" }));
   await expect(page.locator(".xterm-rows")).toContainText("$");
   await page.waitForTimeout(500);
-  for (const command of ["ls Movies", "uptime -p"]) {
-    await page.keyboard.type(command, { delay: 75 });
+  for (const [command, wait] of [["ls Photos/Summer", 1300], ["htop -u maya", 3200]] as const) {
+    await page.keyboard.type(command, { delay: 70 });
     await page.waitForTimeout(250);
     await page.keyboard.press("Enter");
-    await page.waitForTimeout(1300);
+    await page.waitForTimeout(wait);
   }
   recorder.stdin!.write("q");
   await saved;

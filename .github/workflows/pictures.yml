@@ -16,12 +16,12 @@ jobs:
     timeout-minutes: 30
     env:
       PORCHSIDE_ADDRESS: http://localhost:8080
-      # Seconds of the two films.
-      SINTEL_POSTER: 25
-      SINTEL_PHOTOS: 14 16 18 20 22 27 30 33
-      SINTEL_START: 13
-      BUNNY_POSTER: 12
-      BUNNY_PHOTOS: 5 9 13 17 21 25
+      # The film and the second. All of both films is in the folder "frames" of the result.
+      SINTEL_POSTER: sintel:27
+      SINTEL_START: 23.5
+      BUNNY_POSTER: bunny:10
+      SUMMER: bunny:5 bunny:9 sintel:37 bunny:13 bunny:22 sintel:24 bunny:25 sintel:29 bunny:16 sintel:39 bunny:20 sintel:26 bunny:26 bunny:21
+      WINTER: sintel:4 sintel:6 sintel:7 sintel:17
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

@@ -96,6 +96,12 @@ add "Garden server" mini "Summer house"
 add "Workshop PC" desktop "Summer house"
 ask libraries '{"device_id": 1, "path": "/home/maya/Movies", "name": "Movies", "kind": "movies"}' | jq .name
 ask libraries '{"device_id": 1, "path": "/home/maya/Shows", "name": "Shows", "kind": "shows"}' | jq .name
+share() { # share <name> <access to the first device>
+  id=$(ask users "$(jq -n --arg name "$1" '{$name, password: env.OWNER_PASSWORD}')" | jq .id)
+  ask "devices/1/access/$id" "$2" PUT > /dev/null
+}
+share Robin '{"files": "write", "terminal": true, "folder": ""}'
+share Sam '{"files": "read", "terminal": false, "folder": "/home/maya/Photos"}'
 progress() { # progress <title> <episode or null> <position> <duration>
   id=$(curl -fsS -b cookies "$PORCHSIDE_ADDRESS/api/media" | jq --arg title "$1" --argjson episode "$2" 'map(select(.title == $title and .episode == $episode))[0].id')
   ask "media/$id/progress" "{\"position\": $3, \"duration\": $4}" PUT

@@ -39,7 +39,6 @@ struct SettingsPage: View {
                             }
                             .padding(Space.inset * 1.2)
                             .frame(maxWidth: .infinity, alignment: .leading)
-                            .contentShape(.rect)
                         }
                         .tileStyle()
                         .accessibilityIdentifier("settings \(name)")

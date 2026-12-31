@@ -218,7 +218,7 @@ struct KeyCap: View {
                 .background(isHeld ? .lamp : .hairline, in: .rect(cornerRadius: 9))
                 .foregroundStyle(isHeld ? .ground : .ink)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.whole)
         .accessibilityAddTraits(isHeld ? .isSelected : [])
         #endif
     }

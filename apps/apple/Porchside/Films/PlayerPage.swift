@@ -345,7 +345,6 @@ private struct Choices: View {
             }
             .padding(.vertical, Space.inset * 0.7)
             .padding(.horizontal, Space.inset)
-            .contentShape(.rect)
         }
         .tileStyle()
         .accessibilityAddTraits(isOn ? .isSelected : [])

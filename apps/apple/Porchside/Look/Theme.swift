@@ -89,6 +89,22 @@ extension ButtonStyle where Self == MainButton {
     static var main: MainButton { MainButton() }
 }
 
+/// Looks like what is in it, and works everywhere between its edges. The
+/// system's plain style only does where a word or a picture is.
+struct WholeButton: ButtonStyle {
+    @Environment(\.isEnabled) private var isEnabled
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .contentShape(.rect)
+            .opacity(configuration.isPressed ? 0.6 : isEnabled ? 1 : 0.45)
+    }
+}
+
+extension ButtonStyle where Self == WholeButton {
+    static var whole: WholeButton { WholeButton() }
+}
+
 /// What went wrong, in words.
 struct ProblemText: View {
     let text: String

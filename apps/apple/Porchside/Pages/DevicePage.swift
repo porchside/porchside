@@ -151,7 +151,7 @@ extension View {
         #if os(tvOS)
         buttonStyle(.card)
         #else
-        buttonStyle(.plain).card()
+        buttonStyle(.whole).card()
         #endif
     }
 }
@@ -207,7 +207,7 @@ struct LooksForm: View {
                     #if os(tvOS)
                     .buttonStyle(.card)
                     #else
-                    .buttonStyle(.plain)
+                    .buttonStyle(.whole)
                     #endif
                     .accessibilityAddTraits(isChosen ? .isSelected : [])
                 }

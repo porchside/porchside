@@ -99,7 +99,7 @@ private struct DeviceCard: View {
         #else
         VStack(spacing: 0) {
             NavigationLink(value: Route.device(device.id)) { picture }
-                .buttonStyle(.plain)
+                .buttonStyle(.whole)
                 .accessibilityIdentifier("device \(device.name)")
             let uses = device.uses(in: home)
             if !uses.isEmpty {
@@ -111,9 +111,8 @@ private struct DeviceCard: View {
                                 .font(.system(size: 17, weight: .medium))
                                 .foregroundStyle(.leaf)
                                 .frame(maxWidth: .infinity, minHeight: 46)
-                                .contentShape(.rect)
                         }
-                        .buttonStyle(.plain)
+                        .buttonStyle(.whole)
                         .accessibilityLabel("\(use.name) on \(device.name)")
                     }
                 }
@@ -144,7 +143,6 @@ private struct DeviceCard: View {
         #if os(tvOS)
         .background(.surface)
         #endif
-        .contentShape(.rect)
         .accessibilityElement(children: .combine)
     }
 }

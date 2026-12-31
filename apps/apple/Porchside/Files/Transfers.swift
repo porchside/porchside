@@ -258,7 +258,7 @@ struct TransferPill: View {
                     .padding(.horizontal, Space.gap * 1.4)
                     .padding(.vertical, Space.gap)
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.whole)
                 .background(.raised, in: .capsule)
                 .shadow(color: .black.opacity(0.18), radius: 14, y: 5)
                 .transition(.move(edge: .bottom).combined(with: .opacity))

@@ -133,7 +133,6 @@ struct CoverCard<Cover: View>: View {
         .padding(18)
         .background(.surface)
         #endif
-        .contentShape(.rect)
         .accessibilityElement(children: .combine)
     }
 }
@@ -144,7 +143,7 @@ extension View {
         #if os(tvOS)
         buttonStyle(.card)
         #else
-        buttonStyle(.plain)
+        buttonStyle(.whole)
         #endif
     }
 }

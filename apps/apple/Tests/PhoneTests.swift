@@ -28,16 +28,6 @@ final class PhoneTests: AppTests {
         try see(find("use Files"))
         picture("device")
         find("use Files").tap()
-        if !find("file Notes").waitForExistence(timeout: 12) {
-            print("Look: Files didn't open")
-            find("use Files").tap()
-            if !find("file Notes").waitForExistence(timeout: 12) {
-                print("Look: Files didn't open twice")
-                app.navigationBars.buttons.firstMatch.tap()
-                try see(app.buttons["Files on Attic"]).tap()
-                print("Look: from the grid it is \(find("file Notes").waitForExistence(timeout: 12))")
-            }
-        }
         try see(find("file Notes"))
         picture("files")
 

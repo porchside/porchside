@@ -139,7 +139,7 @@ struct FilesPage: View {
         #if os(tvOS)
         .buttonStyle(.card)
         #else
-        .buttonStyle(.plain)
+        .buttonStyle(.whole)
         #endif
         .contextMenu { actions([entry]) }
         .accessibilityIdentifier("file \(entry.name)")
@@ -405,7 +405,6 @@ private struct FileTile: View {
         }
         .background(isChosen == true ? .softLeaf : .clear, in: .rect(cornerRadius: Space.round * 0.8))
         .opacity(entry.name.hasPrefix(".") ? 0.6 : 1)
-        .contentShape(.rect)
         .accessibilityElement(children: .combine)
         .accessibilityAddTraits(isChosen == true ? .isSelected : [])
     }
@@ -557,7 +556,6 @@ struct FolderPicker: View {
             .lineLimit(1)
             .padding(Space.inset * 0.8)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .contentShape(.rect)
     }
 
     private func open(_ to: String) {

@@ -17,6 +17,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -58,6 +59,9 @@ import io.github.porchside.look.Words
 import io.github.porchside.look.WorkButton
 import io.github.porchside.look.colours
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 
 private enum class Over { EDIT, PEOPLE, REMOVE }
 
@@ -169,14 +173,19 @@ fun LooksForm(looks: Looks, onChange: (Looks) -> Unit) {
 private fun DevicePeople(home: Home, device: Device, onClose: () -> Unit) = Paper("Who can use ${device.name}", onClose) {
     var people by remember { mutableStateOf<List<PersonAccess>?>(null) }
     var problem by remember { mutableStateOf("") }
-    LaunchedEffect(Unit) {
+    val turn = remember { Mutex() }
+    var unsent by remember { mutableIntStateOf(0) }
+    var isWrong by remember { mutableStateOf(false) }
+    val load = suspend {
         try {
             people = home.server.deviceAccess(device.id)
         } catch (error: Exception) {
             if (error is CancellationException) throw error
+            people = null
             problem = home.wordsFor(error)
         }
     }
+    LaunchedEffect(Unit) { load() }
     Muted("Admins can always use every device.")
     Problem(problem)
     val all = people
@@ -188,14 +197,22 @@ private fun DevicePeople(home: Home, device: Device, onClose: () -> Unit) = Pape
     for (one in all.orEmpty()) {
         PersonCard(device, one.person, one.access) { access ->
             people = people?.map { if (it.person.id == one.person.id) PersonAccess(one.person, access) else it }
-            home.attempt { home.server.setDeviceAccess(device.id, one.person.id, access) }
+            unsent++
+            home.scope.launch {
+                // One after the other. If one didn't work, what is true is shown again after the last.
+                turn.withLock { if (!home.trying { home.server.setDeviceAccess(device.id, one.person.id, access) }) isWrong = true }
+                if (--unsent == 0 && isWrong) {
+                    isWrong = false
+                    load()
+                }
+            }
         }
     }
 }
 
 @Composable
 private fun PersonCard(device: Device, person: User, access: Access, onChange: (Access) -> Unit) = Card {
-    var folder by remember { mutableStateOf(access.folder) }
+    var folder by remember(access.folder) { mutableStateOf(access.folder) }
     val save by rememberUpdatedState({ if (folder != access.folder) onChange(access.copy(folder = folder)) })
     DisposableEffect(Unit) { onDispose { save() } }
     Heading(person.name)

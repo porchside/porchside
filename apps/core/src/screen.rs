@@ -31,6 +31,12 @@ pub enum ScreenNews {
     Unknown,
 }
 
+/// Phones have no room for more. The server makes larger ones smaller.
+fn can_be_shown(width: u32, height: u32) -> bool {
+    const MOST: u32 = 25_000_000;
+    (1..=MOST).contains(&width.saturating_mul(height))
+}
+
 /// A part of the screen that changed, as a PNG or JPEG picture.
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
 pub struct ScreenPart {
@@ -190,6 +196,10 @@ impl Screen {
             return ScreenNews::Unknown;
         };
         match told {
+            Told::Size { width, height } if !can_be_shown(width, height) => ScreenNews::Ended {
+                reason: "This screen can't be shown here.".to_owned(),
+                sign_in: false,
+            },
             Told::Size { width, height } => {
                 let mut state = self.state();
                 (state.width, state.height) = (width.into(), height.into());
@@ -506,6 +516,11 @@ mod tests {
             }
         );
         assert_eq!(screen.hear("{}".into()), ScreenNews::Unknown);
+        for size in [(0, 800), (32766, 32766), (u32::MAX, u32::MAX)] {
+            let (width, height) = size;
+            let told = format!(r#"{{"type":"size","width":{width},"height":{height}}}"#);
+            assert!(matches!(screen.hear(told), ScreenNews::Ended { .. }), "{size:?}");
+        }
     }
 
     #[test]

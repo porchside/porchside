@@ -42,7 +42,6 @@ import io.github.porchside.base.Home
 import io.github.porchside.core.Device
 import io.github.porchside.core.Held
 import io.github.porchside.core.TerminalKey
-import io.github.porchside.films.colour
 import io.github.porchside.look.Field
 import io.github.porchside.look.MainButton
 import io.github.porchside.look.SignButton
@@ -50,6 +49,7 @@ import io.github.porchside.look.Space
 import io.github.porchside.look.Words
 import io.github.porchside.look.colours
 import io.github.porchside.look.isTv
+import io.github.porchside.look.night
 
 @Composable
 fun TerminalPage(home: Home, device: Device) {
@@ -63,7 +63,7 @@ fun TerminalPage(home: Home, device: Device) {
             Text(device.name, Modifier.weight(1f).padding(8.dp), colours.ink, style = Words.card, maxLines = 1)
             if (!isTv) SignButton(R.drawable.sign_clipboard_paste, "Paste") { view?.paste() }
         }
-        Box(Modifier.weight(1f).fillMaxWidth().background(colour(line.core.sheet().back)), Alignment.Center) {
+        Box(Modifier.weight(1f).fillMaxWidth().background(night.ground), Alignment.Center) {
             AndroidView(
                 { TerminalView(it, line).also { made -> view = made } }, Modifier.fillMaxSize().padding(start = 8.dp, top = 6.dp, end = 8.dp),
                 update = {

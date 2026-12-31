@@ -4,6 +4,7 @@ import io.github.porchside.core.Header
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.channels.ReceiveChannel
+import kotlinx.coroutines.channels.trySendBlocking
 import okhttp3.Response
 import okhttp3.WebSocket
 import okhttp3.WebSocketListener
@@ -21,7 +22,8 @@ class Live(address: String, headers: List<Header>) {
         class Closed(val wasOpen: Boolean) : News
     }
 
-    private val told = Channel<News>(Channel.UNLIMITED)
+    /** With a full channel, the server has to wait. Otherwise a lot of output would fill the memory. */
+    private val told = Channel<News>(64)
     val news: ReceiveChannel<News> = told
 
     private val listener = object : WebSocketListener() {
@@ -29,15 +31,15 @@ class Live(address: String, headers: List<Header>) {
 
         override fun onOpen(webSocket: WebSocket, response: Response) {
             wasOpen = true
-            told.trySend(News.Open)
+            told.trySendBlocking(News.Open)
         }
 
         override fun onMessage(webSocket: WebSocket, text: String) {
-            told.trySend(News.Text(text))
+            told.trySendBlocking(News.Text(text))
         }
 
         override fun onMessage(webSocket: WebSocket, bytes: ByteString) {
-            told.trySend(News.Data(bytes.toByteArray()))
+            told.trySendBlocking(News.Data(bytes.toByteArray()))
         }
 
         override fun onClosing(webSocket: WebSocket, code: Int, reason: String) {
@@ -48,7 +50,7 @@ class Live(address: String, headers: List<Header>) {
         override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) = end()
 
         private fun end() {
-            told.trySend(News.Closed(wasOpen))
+            told.trySendBlocking(News.Closed(wasOpen))
             told.close()
         }
     }
@@ -66,6 +68,6 @@ class Live(address: String, headers: List<Header>) {
 
     fun close() {
         socket.close(1000, null)
-        told.close()
+        told.cancel()
     }
 }

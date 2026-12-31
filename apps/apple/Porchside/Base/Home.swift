@@ -50,7 +50,7 @@ final class Home {
     func greet() async {
         guard let status = try? await server.status() else { return }
         version = status.version
-        if let now = status.user { user = now } else { door.leave(because: "Sign in again to go on.") }
+        if let now = status.user { user = now } else { door.leave(self, because: "Sign in again to go on.") }
     }
 
     func loadDevices() async {
@@ -87,7 +87,7 @@ final class Home {
     /// What to tell someone about an error. It also notices if they have to
     /// sign in again.
     func words(for error: any Error) -> String {
-        if error.isSignedOut { door.leave(because: error.words) }
+        if error.isSignedOut { door.leave(self, because: error.words) }
         return error.words
     }
 
@@ -115,7 +115,7 @@ final class Home {
 
     func signOut() async {
         try? await server.signOut()
-        door.leave()
+        door.leave(self)
     }
 }
 

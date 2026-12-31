@@ -2,27 +2,31 @@ import ImageIO
 import PorchsideCore
 import SwiftUI
 
-/// A picture from the server, or something else until it is there.
+/// A picture from the server, or something else until it is there. That gets to
+/// know if it never will be.
 struct Photo<Other: View>: View {
     let address: String
     /// How large it is shown at most.
     let size: CGFloat
     var mode = ContentMode.fill
-    @ViewBuilder let other: Other
+    @ViewBuilder let other: (_ isMissing: Bool) -> Other
     @Environment(Home.self) private var home
     @Environment(\.displayScale) private var scale
     @State private var picture: UIImage?
+    @State private var isMissing = false
 
     var body: some View {
         ZStack {
             if let picture {
                 Image(uiImage: picture).resizable().aspectRatio(contentMode: mode)
             } else {
-                other
+                other(isMissing)
             }
         }
         .task(id: address) {
+            isMissing = false
             picture = await Pictures.load(address, headers: home.server.headers(), pixels: Int(size * scale))
+            isMissing = picture == nil && !Task.isCancelled
         }
     }
 }
@@ -42,7 +46,6 @@ enum Pictures {
         return picture
     }
 
-    /// The next person may not be allowed to see them.
     static func forget() {
         cache.removeAllObjects()
     }

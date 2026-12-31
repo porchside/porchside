@@ -132,6 +132,7 @@ private struct ShareLibrary: View {
     @State private var people: [User] = []
     @State private var everyone = false
     @State private var chosen: Set<Int64> = []
+    @State private var isKnown = false
 
     var body: some View {
         Paper(title: "Share \(library.name)") {
@@ -149,12 +150,14 @@ private struct ShareLibrary: View {
                 home.say("Saved")
                 dismiss()
             }
+            // Before that, it would take the library away from everyone.
+            .disabled(!isKnown)
         }
         .task {
             await home.attempt {
                 let now = try await home.server.librarySharing(id: library.id)
                 people = try await home.server.people().filter { $0.id != home.user.id }
-                (everyone, chosen) = (now.everyone, Set(now.people))
+                (everyone, chosen, isKnown) = (now.everyone, Set(now.people), true)
             }
         }
     }

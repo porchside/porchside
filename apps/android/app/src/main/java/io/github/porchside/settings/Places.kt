@@ -108,6 +108,7 @@ private fun LinkTv(home: Home, onClose: () -> Unit) = Paper("Add a TV", onClose)
             "Only say yes if you see ${code.uppercase()} on your own screen right now. If someone sent you this code, say no.",
             Modifier.fillMaxWidth().background(colours.softLeaf, Space.small).padding(Space.inset),
         )
+        if (!asking.near) Muted("It isn't in the same network as you. It asks from ${asking.address}.")
         WorkButton(home, "Yes, sign it in") {
             home.server.answerCode(code, true)
             done = "${asking.name} is signed in now."

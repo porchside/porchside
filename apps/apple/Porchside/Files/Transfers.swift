@@ -19,13 +19,24 @@ final class Transfers {
     private(set) var copies: [Copying] = []
     var isOpen = false
 
-    @ObservationIgnored private unowned let home: Home
+    /// Gone once someone has signed out, while the last pieces still arrive.
+    @ObservationIgnored private weak var home: Home?
+    @ObservationIgnored private let server: Server
     @ObservationIgnored private var work: [String: Task<Void, Never>] = [:]
     @ObservationIgnored private var last: Task<Void, Never>?
     @ObservationIgnored private var watching: Task<Void, Never>?
 
     init(home: Home) {
         self.home = home
+        server = home.server
+    }
+
+    /// Ends everything from here, because someone else is here now. Copies
+    /// between devices go on without this app.
+    func close() {
+        home = nil
+        watching?.cancel()
+        for task in work.values { task.cancel() }
     }
 
     var all: [Item] {
@@ -44,16 +55,16 @@ final class Transfers {
     // Between devices
 
     func copy(from device: Int64, paths: [String], to other: Int64, folder: String) async throws {
-        _ = try await home.server.copy(from: device, paths: paths, to: other, folder: folder)
+        _ = try await server.copy(from: device, paths: paths, to: other, folder: folder)
         watch()
     }
 
     /// Follows copies until all of them have ended.
     func watch() {
-        guard watching == nil else { return }
+        guard watching == nil, home != nil else { return }
         watching = Task {
             repeat {
-                guard let now = try? await home.server.copies() else { break }
+                guard let now = try? await server.copies() else { break }
                 copies = now
                 guard now.contains(where: { $0.stage == .running }) else { break }
                 try? await Task.sleep(for: .milliseconds(800))
@@ -67,7 +78,7 @@ final class Transfers {
             task.cancel()
             change(item.id) { $0.stage = .cancelled }
         } else if let id = Int64(item.id.dropFirst("copy ".count)) {
-            Task { await home.attempt { try await home.server.cancelCopy(id: id) } }
+            Task { await home?.attempt { try await server.cancelCopy(id: id) } }
         }
     }
 
@@ -82,19 +93,23 @@ final class Transfers {
     /// Sends files or folders, one after the other. Temporary ones are deleted
     /// after that.
     func send(_ files: [URL], to device: Device, folder: String, areTemporary: Bool = false) {
+        guard home != nil else { return }
         for file in files {
             let id = "upload \(UUID())"
-            uploads.insert(Item(id: id, name: file.lastPathComponent, way: "This \(UIDevice.current.localizedModel) → \(device.name)", total: Self.size(of: file)), at: 0)
+            uploads.insert(Item(id: id, name: file.lastPathComponent, way: "This \(UIDevice.current.localizedModel) → \(device.name)", total: 0), at: 0)
             let before = last
             let task = Task {
+                defer {
+                    if areTemporary { Passing.drop(file) }
+                    work[id] = nil
+                }
+                let size = await Self.size(of: file)
+                change(id) { $0.total = size }
                 await before?.value
                 guard !Task.isCancelled else { return }
-                // Keeps the app going for a while if someone switches to another.
-                let extra = UIApplication.shared.beginBackgroundTask()
+                let extra = ExtraTime()
                 await send(file, id: id, to: device, folder: folder)
-                UIApplication.shared.endBackgroundTask(extra)
-                if areTemporary { try? FileManager.default.removeItem(at: file) }
-                work[id] = nil
+                extra.end()
             }
             work[id] = task
             last = task
@@ -110,7 +125,7 @@ final class Transfers {
             if file.isFolder {
                 try await makeFolder(path, on: device)
                 var before: UInt64 = 0
-                for (part, name) in Self.parts(of: file) {
+                for (part, name) in await Self.parts(of: file) {
                     try Task.checkCancellation()
                     let place = joinPath(folder: path, name: name)
                     if part.isFolder {
@@ -118,7 +133,7 @@ final class Transfers {
                     } else {
                         let start = before
                         if try await !put(part, on: device, path: place, { sent in self.change(id) { $0.sent = start + sent } }) { alreadyThere += 1 }
-                        before += Self.size(of: part)
+                        before += Self.bytes(in: part)
                     }
                 }
             } else if try await !put(file, on: device, path: path, { sent in self.change(id) { $0.sent = sent } }) {
@@ -129,15 +144,14 @@ final class Transfers {
                 if alreadyThere > 0 { $0.words = "Done, \(alreadyThere) \(alreadyThere == 1 ? "file was" : "files were") already there" }
             }
         } catch {
-            guard !Task.isCancelled else { return }
-            let words = home.words(for: error)
+            guard !Task.isCancelled, let words = home?.words(for: error) else { return }
             change(id) { ($0.stage, $0.words) = (.failed, words) }
         }
     }
 
     private func makeFolder(_ path: String, on device: Device) async throws {
         do {
-            try await home.server.newFolder(device: device.id, path: path)
+            try await server.newFolder(device: device.id, path: path)
         } catch Problem.Refused(status: 409, _) {
             // What is missing in a folder that is already there gets added to it.
         }
@@ -145,15 +159,15 @@ final class Transfers {
 
     /// Says whether there wasn't something with this name already.
     private func put(_ file: URL, on device: Device, path: String, _ progress: @escaping @MainActor (UInt64) -> Void) async throws -> Bool {
-        let address = home.server.uploadAddress(device: device.id, path: path, replace: false)
-        guard var request = URLRequest(address, headers: home.server.headers()) else { return false }
+        let address = server.uploadAddress(device: device.id, path: path, replace: false)
+        guard var request = URLRequest(address, headers: server.headers()) else { return false }
         request.httpMethod = "PUT"
         request.timeoutInterval = 120
         do {
             let (body, answer) = try await Connection.shared.session.upload(for: request, fromFile: file, delegate: Progress(onSent: progress))
             let status = (answer as? HTTPURLResponse)?.statusCode ?? 0
             if status == 409 { return false }
-            try home.server.check(status: UInt16(status), body: body)
+            try server.check(status: UInt16(status), body: body)
             return true
         } catch is URLError {
             throw Problem.Unreachable(reason: "The connection was lost.")
@@ -178,7 +192,20 @@ final class Transfers {
 
     /// Everything in a folder with its path from there, folders before what is
     /// in them.
-    private static func parts(of folder: URL) -> [(URL, String)] {
+    @concurrent
+    private nonisolated static func parts(of folder: URL) async -> [(URL, String)] {
+        all(in: folder)
+    }
+
+    @concurrent
+    private nonisolated static func size(of file: URL) async -> UInt64 {
+        let isScoped = file.startAccessingSecurityScopedResource()
+        defer { if isScoped { file.stopAccessingSecurityScopedResource() } }
+        guard file.isFolder else { return bytes(in: file) }
+        return all(in: file).reduce(0) { $1.0.isFolder ? $0 : $0 + bytes(in: $1.0) }
+    }
+
+    private nonisolated static func all(in folder: URL) -> [(URL, String)] {
         let found = FileManager.default.enumerator(at: folder, includingPropertiesForKeys: [.isDirectoryKey, .fileSizeKey, .isSymbolicLinkKey])
         let start = folder.standardizedFileURL.pathComponents.count
         return (found?.allObjects as? [URL] ?? [])
@@ -186,16 +213,31 @@ final class Transfers {
             .map { ($0, $0.standardizedFileURL.pathComponents.dropFirst(start).joined(separator: "/")) }
     }
 
-    private static func size(of file: URL) -> UInt64 {
-        let isScoped = file.startAccessingSecurityScopedResource()
-        defer { if isScoped { file.stopAccessingSecurityScopedResource() } }
-        if file.isFolder { return parts(of: file).reduce(0) { $1.0.isFolder ? $0 : $0 + size(of: $1.0) } }
-        return UInt64((try? file.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0)
+    private nonisolated static func bytes(in file: URL) -> UInt64 {
+        UInt64((try? file.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0)
     }
     #endif
 }
 
-extension URL {
+#if os(iOS)
+/// Keeps the app going for a while if someone switches to another. The system
+/// ends apps that don't give it back in time.
+private final class ExtraTime {
+    private var id = UIBackgroundTaskIdentifier.invalid
+
+    init() {
+        id = UIApplication.shared.beginBackgroundTask { [weak self] in self?.end() }
+    }
+
+    func end() {
+        guard id != .invalid else { return }
+        UIApplication.shared.endBackgroundTask(id)
+        id = .invalid
+    }
+}
+#endif
+
+nonisolated extension URL {
     var isFolder: Bool { (try? resourceValues(forKeys: [.isDirectoryKey]).isDirectory) == true }
 }
 

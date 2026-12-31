@@ -115,7 +115,11 @@ class Fetching(val name: String, val total: Long) {
                     ensureActive()
                     val count = source.read(piece)
                     if (count < 0) break
-                    into.write(piece, 0, count)
+                    try {
+                        into.write(piece, 0, count)
+                    } catch (_: IOException) {
+                        throw Problem.Refused(400u, "This file couldn't be saved here. Is there enough room?")
+                    }
                     got += count
                 }
             }

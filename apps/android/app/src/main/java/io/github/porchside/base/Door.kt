@@ -13,7 +13,9 @@ import io.github.porchside.core.Problem
 import io.github.porchside.core.Server
 import io.github.porchside.core.User
 import io.github.porchside.core.readInvitation
+import io.github.porchside.files.Fetching
 import io.github.porchside.look.Pictures
+import kotlin.concurrent.thread
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
@@ -46,26 +48,36 @@ class Door(private val app: Application) {
     }
 
     fun enter(server: Server, user: User) {
+        val sealed = server.session()?.let(vault::seal)
+        // All at once, so that a session never goes to another server.
         settings.edit {
+            putString(Vault.NAME, sealed)
             putString("address", server.address())
             putLong("user.id", user.id)
             putString("user.name", user.name)
             putBoolean("user.admin", user.isAdmin)
         }
-        vault.write(server.session())
         reason = ""
-        home?.close()
+        clear()
         home = Home(app, server, user, this)
     }
 
     fun leave(reason: String = "") {
-        val home = home ?: return
+        if (home == null) return
         this.reason = reason
-        vault.write(null)
-        settings.edit { remove("user.name") }
+        settings.edit {
+            remove(Vault.NAME)
+            remove("user.name")
+        }
+        clear()
+        home = null
+    }
+
+    /** The next person may not be allowed to see what this one did. */
+    private fun clear() {
+        home?.close()
         Pictures.forget()
-        home.close()
-        this.home = null
+        thread { Fetching.tidy(app) }
     }
 
     fun open(link: String) {

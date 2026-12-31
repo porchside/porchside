@@ -197,12 +197,19 @@ private struct TvSignIn: View {
     @State private var code: Code?
     @State private var problem = ""
     @State private var round = 0
+    @State private var isSure = false
 
     var body: some View {
         HStack(alignment: .center, spacing: 80) {
             VStack(alignment: .leading, spacing: 30) {
                 Text("Sign in with your phone").font(.pageTitle)
-                if let code {
+                if needsWarning {
+                    Text("This address isn't protected, so others on the way could take over the sign-in and read what you do.")
+                    Button("Go on anyway") {
+                        isSure = true
+                        round += 1
+                    }
+                } else if let code {
                     Text("Point its camera at the picture. Or open Porchside anywhere, then Settings, Phones and TVs, Add a TV, and type this code:")
                         .foregroundStyle(.muted)
                     Text(code.code)
@@ -223,8 +230,10 @@ private struct TvSignIn: View {
             .frame(minWidth: 700, alignment: .leading)
             if let code { Squares(rows: code.squares).frame(width: 520) }
         }
-        .task(id: round) { await wait() }
+        .task(id: round) { if !needsWarning { await wait() } }
     }
+
+    private var needsWarning: Bool { !isSure && isExposed(address: found.address) }
 
     /// Shows a code, and a new one when it is too old.
     private func wait() async {

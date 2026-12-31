@@ -11,8 +11,10 @@ import io.github.porchside.core.Server
 import io.github.porchside.core.Terminal
 import io.github.porchside.core.TerminalKey
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /** A terminal that is open on a device. */
 class TerminalLine(private val server: Server, private val device: Device, private val scope: CoroutineScope) {
@@ -63,7 +65,7 @@ class TerminalLine(private val server: Server, private val device: Device, priva
         when (news) {
             Live.News.Open -> isOpen = true
             is Live.News.Data -> {
-                val answer = core.feed(news.bytes)
+                val answer = withContext(Dispatchers.Default) { core.feed(news.bytes) }
                 if (answer.isNotEmpty()) live.send(answer)
                 version++
             }

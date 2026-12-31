@@ -43,10 +43,14 @@ final class Playing {
     // Opening
 
     func open(_ id: Int64) async {
+        round += 1
+        let mine = round
         (film, problem, isWaiting, isOver, said) = (nil, "", true, false, [])
         Sound.turnOn()
         do {
             let film = try await server.film(id: id)
+            // Someone may have closed it, or opened another one.
+            guard mine == round else { return }
             self.film = film
             length = film.length
             (track, shift) = (0, 0)
@@ -56,7 +60,7 @@ final class Playing {
             listen()
             await start(at: film.start)
         } catch {
-            stop(because: error.words)
+            if mine == round { stop(because: error.words) }
         }
     }
 
@@ -69,6 +73,7 @@ final class Playing {
         watching = []
         player.replaceCurrentItem(with: nil)
         await leavePieces()
+        guard mine == round else { return }
         do {
             let asset: AVURLAsset?
             if way == .direct {

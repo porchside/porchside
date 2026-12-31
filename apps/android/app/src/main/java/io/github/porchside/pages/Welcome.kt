@@ -192,7 +192,9 @@ private fun TvSignIn(door: Door, found: Found, onPassword: () -> Unit, onBack: (
     var code by remember { mutableStateOf<Code?>(null) }
     var problem by remember { mutableStateOf("") }
     var round by remember { mutableIntStateOf(0) }
-    LaunchedEffect(round) {
+    var isSure by remember { mutableStateOf(!isExposed(found.address)) }
+    LaunchedEffect(round, isSure) {
+        if (!isSure) return@LaunchedEffect
         problem = ""
         val server = Server(found.address, null, Connection)
         try {
@@ -216,7 +218,10 @@ private fun TvSignIn(door: Door, found: Found, onPassword: () -> Unit, onBack: (
             Logo(34.dp)
             Text("Sign in with your phone", style = Words.page)
             val shown = code
-            if (shown != null) {
+            if (!isSure) {
+                Text("This address isn't protected, so others on the way could take over the sign-in and read what you do.")
+                MainButton("Go on anyway") { isSure = true }
+            } else if (shown != null) {
                 Muted("Point its camera at the picture. Or open Porchside anywhere, then Settings, Phones and TVs, Add a TV, and type this code:")
                 Text(shown.code, Modifier.testTag("code"), style = Words.code.copy(fontSize = 40.sp, lineHeight = 48.sp))
             } else if (problem.isEmpty()) {

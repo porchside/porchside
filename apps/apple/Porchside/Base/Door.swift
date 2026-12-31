@@ -16,6 +16,7 @@ final class Door {
     var lastAddress: String { Self.settings.string(forKey: "address") ?? "" }
 
     init() {
+        Passing.empty()
         guard let session = Vault.read(), !lastAddress.isEmpty, let user = Self.lastUser else { return }
         let server = Server(address: lastAddress, session: session, http: Connection.shared)
         home = Home(server: server, user: user, door: self)
@@ -26,16 +27,26 @@ final class Door {
         Self.lastUser = user
         Vault.write(server.session())
         reason = ""
+        clear()
         home = Home(server: server, user: user, door: self)
     }
 
-    func leave(because reason: String = "") {
-        guard home != nil else { return }
+    /// Something that was still going on for someone who has left can't sign
+    /// out whoever came after them.
+    func leave(_ from: Home, because reason: String = "") {
+        guard home === from else { return }
         self.reason = reason
         Vault.write(nil)
-        Pictures.forget()
         Self.lastUser = nil
+        clear()
         home = nil
+    }
+
+    /// The next person may not be allowed to see what this one did.
+    private func clear() {
+        home?.transfers.close()
+        Pictures.forget()
+        Passing.empty()
     }
 
     func open(_ url: URL) {
@@ -76,6 +87,26 @@ final class Door {
         #else
         UIDevice.current.localizedModel
         #endif
+    }
+}
+
+/// Files that are only on their way to somewhere else.
+nonisolated enum Passing {
+    private static let folder = FileManager.default.temporaryDirectory.appending(path: "passing")
+
+    /// A place where a file can have its own name.
+    static func place(for name: String) throws -> URL {
+        let own = folder.appending(path: UUID().uuidString)
+        try FileManager.default.createDirectory(at: own, withIntermediateDirectories: true)
+        return own.appending(path: name.replacing("/", with: "-"))
+    }
+
+    static func drop(_ file: URL) {
+        try? FileManager.default.removeItem(at: file.deletingLastPathComponent())
+    }
+
+    static func empty() {
+        try? FileManager.default.removeItem(at: folder)
     }
 }
 

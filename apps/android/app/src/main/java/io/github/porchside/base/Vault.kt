@@ -4,7 +4,6 @@ import android.content.SharedPreferences
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import android.util.Base64
-import androidx.core.content.edit
 import java.security.GeneralSecurityException
 import java.security.KeyStore
 import javax.crypto.Cipher
@@ -28,12 +27,12 @@ class Vault(private val settings: SharedPreferences) {
         }
     }
 
-    fun write(session: String?) {
-        if (session == null) return settings.edit { remove(NAME) }
+    /** What to keep for a session, under [NAME]. */
+    fun seal(session: String): String {
         val cipher = Cipher.getInstance(KIND)
         cipher.init(Cipher.ENCRYPT_MODE, key())
         val kept = cipher.iv + cipher.doFinal(session.toByteArray())
-        settings.edit { putString(NAME, Base64.encodeToString(kept, Base64.NO_WRAP)) }
+        return Base64.encodeToString(kept, Base64.NO_WRAP)
     }
 
     private fun key(): SecretKey {
@@ -48,10 +47,10 @@ class Vault(private val settings: SharedPreferences) {
         return KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, STORE).apply { init(wanted) }.generateKey()
     }
 
-    private companion object {
+    companion object {
         const val NAME = "session"
-        const val STORE = "AndroidKeyStore"
-        const val KIND = "AES/GCM/NoPadding"
-        const val SALT = 12
+        private const val STORE = "AndroidKeyStore"
+        private const val KIND = "AES/GCM/NoPadding"
+        private const val SALT = 12
     }
 }

@@ -22,7 +22,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.CircularProgressIndicator
@@ -241,7 +241,8 @@ fun FilesPage(home: Home, device: Long, path: String) {
                 val hint = if (!canWrite) "" else if (isTv) " Send something here from another device." else " Send files here with the button at the top."
                 wide { Muted("This folder is empty.$hint", Modifier.padding(vertical = 30.dp)) }
             }
-            items(now.entries.filter { words.isEmpty() || titleMatches(it.name, words) }, { it.name }) { entry ->
+            // Names come from the device, so nothing makes sure that they are all different.
+            itemsIndexed(now.entries.filter { words.isEmpty() || titleMatches(it.name, words) }, { place, it -> "$place ${it.name}" }) { _, entry ->
                 var isOpen by remember { mutableStateOf(false) }
                 Box {
                     val picture = if (fileKind(entry.name, entry.folder) == FileKind.IMAGE && entry.size < 6_000_000u) home.server.downloadAddress(device, full(entry), true) else null
@@ -360,7 +361,7 @@ private fun FilePicture(home: Home, entry: Entry, picture: String?, size: Dp, mo
         }
         Sign(kind.sign, size = if (size > 60.dp) 40.dp else 24.dp, tint = colour)
     }
-    if (picture == null) sign() else Photo(home, picture, size, Modifier.fillMaxSize(), other = sign)
+    if (picture == null) sign() else Photo(home, picture, size, Modifier.fillMaxSize()) { sign() }
 }
 
 @get:DrawableRes

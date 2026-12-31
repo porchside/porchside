@@ -272,7 +272,7 @@ private fun NetworkPart(home: Home) {
     PartFrame(home, Part.NETWORK, network?.let { "Computers and phones on your private network at ${it.address}." } ?: "", load, {
         MainButton("Connect a computer") { isJoining = true }
     }) {
-        items(network?.nodes.orEmpty(), { it.address }) { node ->
+        items(network?.nodes.orEmpty()) { node ->
             PartCard(node.name, node.address) {
                 Sign(R.drawable.sign_lightbulb, if (node.online) "On" else "Off", 22.dp, if (node.online) colours.lamp else colours.muted)
             }

@@ -13,7 +13,7 @@ struct Poster: View {
             .aspectRatio(2 / 3, contentMode: .fit)
             .overlay {
                 if item.poster {
-                    Photo(address: home.server.posterAddress(media: item.id), size: 330) { made }
+                    Photo(address: home.server.posterAddress(media: item.id), size: 330) { _ in made }
                 } else {
                     made
                 }

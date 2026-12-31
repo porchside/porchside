@@ -1,9 +1,9 @@
 package io.github.porchside.films
 
-import android.app.Activity
 import android.view.SurfaceView
 import android.view.WindowManager
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.LocalActivity
 import androidx.annotation.DrawableRes
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
@@ -93,7 +93,7 @@ import kotlinx.coroutines.delay
 /** Uses the whole screen, and keeps it on. */
 @Composable
 fun FillScreen(hideBars: Boolean = true) {
-    val window = (LocalContext.current as Activity).window
+    val window = LocalActivity.current!!.window
     DisposableEffect(hideBars) {
         val bars = WindowCompat.getInsetsController(window, window.decorView)
         bars.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE

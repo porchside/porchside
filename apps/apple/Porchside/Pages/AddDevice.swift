@@ -79,10 +79,10 @@ struct AddDevice: View {
     }
 
     private func look(at node: Node) {
-        (host, looks.name) = (node.address, node.name)
+        (host, port, looks.name) = (node.address, "22", node.name)
         Task {
             await home.attempt {
-                identity = try await home.server.lookAtHost(host: host, port: 22)
+                identity = try await home.server.lookAtHost(host: node.address, port: 22)
                 step = .signIn
             }
         }

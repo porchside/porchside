@@ -94,6 +94,9 @@ struct LinkTv: View {
                     .font(.callout)
                     .padding(Space.inset)
                     .background(.softLeaf, in: .rect(cornerRadius: Space.round * 0.7))
+                if !found.near {
+                    Text("It isn't in the same network as you. It asks from \(found.address).").foregroundStyle(.muted)
+                }
                 WorkButton("Yes, sign it in") {
                     try await home.server.answerCode(code: code, allow: true)
                     done = "\(found.name) is signed in now."

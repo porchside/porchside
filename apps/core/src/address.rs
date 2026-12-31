@@ -64,7 +64,10 @@ fn candidates(typed: &str) -> Vec<String> {
         .unwrap_or("")
         .trim()
         .to_ascii_lowercase();
-    if host.is_empty() || host.contains(|letter: char| letter.is_whitespace() || letter == '@') {
+    // Programs don't agree about what anything else means in an address, so it
+    // could lead somewhere else than what is checked and shown here.
+    let is_known = |letter: char| letter.is_alphanumeric() || ".-_:[]".contains(letter);
+    if host.is_empty() || !host.chars().all(is_known) {
         return Vec::new();
     }
     match scheme.as_deref() {
@@ -114,6 +117,8 @@ fn is_at_home(host: &str) -> bool {
         Ok(IpAddr::V6(address)) => {
             address.is_loopback() || address.is_unique_local() || address.is_unicast_link_local()
         }
+        // These can lead anywhere.
+        Err(_) if is_number(name) || !name.is_ascii() => false,
         Err(_) => {
             !name.contains('.')
                 || [
@@ -128,6 +133,15 @@ fn is_at_home(host: &str) -> bool {
                 .any(|end| name.ends_with(end))
         }
     }
+}
+
+/// Old ways to write an address, such as 3232235777, 0x7f.1 or 010.1.2.3.
+fn is_number(name: &str) -> bool {
+    name.split('.').all(|part| {
+        let digits = part.strip_prefix("0x").unwrap_or(part);
+        digits.chars().all(|digit| digit.is_ascii_hexdigit())
+            && part.starts_with(|first: char| first.is_ascii_digit())
+    })
 }
 
 /// Whether others on the way could read what is sent to this address, passwords
@@ -242,7 +256,15 @@ mod tests {
             candidates("https://home.example.com/settings?x#y"),
             ["https://home.example.com"]
         );
-        for bad in ["", "ftp://home", "me@home.example.com", "two words"] {
+        assert_eq!(candidates("müller.example")[0], "https://müller.example");
+        for bad in [
+            "",
+            "ftp://home",
+            "me@home.example.com",
+            "two words",
+            "http://evil.example\\.local",
+            "http://evil.example%2f.local",
+        ] {
             assert!(candidates(bad).is_empty(), "{bad}");
         }
     }
@@ -259,6 +281,11 @@ mod tests {
             ("http://[fd7a::1]:8080", false),
             ("http://nas.local:8080", false),
             ("http://localhost:8080", false),
+            ("http://server2", false),
+            ("http://3405803785", true),
+            ("http://0xcb00710a", true),
+            ("http://３４０５８０３７８５", true),
+            ("http://0313.0.0x71.9", true),
         ] {
             assert_eq!(is_exposed(address.to_owned()), exposed, "{address}");
         }

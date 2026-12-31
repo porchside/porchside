@@ -24,7 +24,13 @@ struct Viewer: View {
             case .video, .audio:
                 VideoPlayer(player: player)
             case .image:
-                Photo(address: what.address, size: 1920, mode: .fit) { ProgressView() }
+                Photo(address: what.address, size: 1920, mode: .fit) { isMissing in
+                    if isMissing {
+                        Text("This picture can't be shown here.").foregroundStyle(.white)
+                    } else {
+                        ProgressView().tint(.white)
+                    }
+                }
             case .text:
                 ScrollView {
                     Text(text.isEmpty ? "Opening…" : text)
@@ -66,11 +72,18 @@ struct Viewer: View {
         case .text:
             var request = URLRequest(what.address, headers: home.server.headers())
             request?.setValue("bytes=0-199999", forHTTPHeaderField: "Range")
-            guard let request, let (body, _) = try? await Connection.shared.session.data(for: request) else {
+            guard let request, let (body, answer) = try? await Connection.shared.session.data(for: request) else {
                 text = "This file couldn't be opened."
                 return
             }
-            text = body.isEmpty ? "This file is empty." : String(decoding: body, as: UTF8.self)
+            let status = (answer as? HTTPURLResponse)?.statusCode ?? 0
+            do {
+                // There is no beginning of an empty file.
+                if status != 416 { try home.server.check(status: UInt16(status), body: body) }
+                text = body.isEmpty || status == 416 ? "This file is empty." : String(decoding: body, as: UTF8.self)
+            } catch {
+                text = home.words(for: error)
+            }
         default:
             break
         }

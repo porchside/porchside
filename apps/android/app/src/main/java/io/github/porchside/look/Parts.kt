@@ -102,8 +102,8 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
 @Composable
-fun Sign(@DrawableRes id: Int, name: String? = null, size: Dp = 24.dp, tint: Color = colours.ink, modifier: Modifier = Modifier) =
-    Icon(painterResource(id), name, modifier.size(size), tint)
+fun Sign(@DrawableRes id: Int, name: String? = null, size: Dp = 24.dp, tint: Color = colours.ink) =
+    Icon(painterResource(id), name, Modifier.size(size), tint)
 
 @Composable
 fun SignButton(@DrawableRes id: Int, name: String, tint: Color = colours.ink, onClick: () -> Unit) {

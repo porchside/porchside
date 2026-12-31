@@ -55,8 +55,8 @@ fun colour(number: UInt) = Color(0xFF000000L or number.toLong())
 
 /** The picture of a film. Those without one get their own, always the same. */
 @Composable
-fun Poster(home: Home, item: Media, title: String, note: String = "", modifier: Modifier = Modifier) = Box(
-    modifier.fillMaxWidth().aspectRatio(2f / 3f).clip(Space.small).clearAndSetSemantics {},
+fun Poster(home: Home, item: Media, title: String, note: String) = Box(
+    Modifier.fillMaxWidth().aspectRatio(2f / 3f).clip(Space.small).clearAndSetSemantics {},
 ) {
     if (item.poster) Photo(home, home.server.posterAddress(item.id), 200.dp, Modifier.fillMaxSize()) { Made(title, note) } else Made(title, note)
 }

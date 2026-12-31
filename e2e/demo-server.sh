@@ -19,7 +19,7 @@ if [ "$(uname)" = Darwin ]; then
 else
   tools() {
     sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg openssh-server sqlite3 htop xvfb xauth \
-      tigervnc-standalone-server tigervnc-tools dbus-x11 xfce4-session xfce4-panel xfdesktop4 xfwm4 xfce4-settings thunar mousepad \
+      tigervnc-standalone-server tigervnc-tools dbus-x11 xfce4-panel xfwm4 xfce4-settings feh thunar mousepad \
       adwaita-icon-theme greybird-gtk-theme fonts-inter
   }
 fi

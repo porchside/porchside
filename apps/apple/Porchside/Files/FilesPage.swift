@@ -429,7 +429,7 @@ private struct FileTile: View {
         // The clear colour takes the space, so that large pictures don't.
         Color.clear.overlay {
             if let address {
-                Photo(address: address, size: size) { icon(size) }
+                Photo(address: address, size: size) { _ in icon(size) }
             } else {
                 icon(size)
             }

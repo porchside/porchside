@@ -25,18 +25,25 @@ import java.io.IOException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
-/** A picture from the server, or something else until it is there. */
+/** A picture from the server, or something else until it is there. That gets to know if it never will be. */
 @Composable
-fun Photo(home: Home, address: String, size: Dp, modifier: Modifier = Modifier, scale: ContentScale = ContentScale.Crop, other: @Composable () -> Unit) {
+fun Photo(home: Home, address: String, size: Dp, modifier: Modifier = Modifier, scale: ContentScale = ContentScale.Crop, other: @Composable (isMissing: Boolean) -> Unit) {
     val pixels = with(LocalDensity.current) { size.roundToPx() }
     var picture by remember(address) { mutableStateOf(Pictures.known(address, pixels)) }
-    LaunchedEffect(address) { if (picture == null) picture = Pictures.load(home, address, pixels) }
+    var isMissing by remember(address) { mutableStateOf(false) }
+    LaunchedEffect(address) {
+        if (picture == null) picture = Pictures.load(home, address, pixels)
+        isMissing = picture == null
+    }
     Box(modifier, Alignment.Center) {
-        picture?.let { Image(it.asImageBitmap(), null, Modifier.matchParentSize(), contentScale = scale) } ?: other()
+        picture?.let { Image(it.asImageBitmap(), null, Modifier.matchParentSize(), contentScale = scale) } ?: other(isMissing)
     }
 }
 
 object Pictures {
+    private const val MOST_BYTES = 80_000_000L
+    private const val MOST_PIXELS = 12_000_000L
+
     private val cache = object : LruCache<String, Bitmap>((Runtime.getRuntime().maxMemory() / 6).toInt()) {
         override fun sizeOf(key: String, value: Bitmap) = value.allocationByteCount
     }
@@ -46,13 +53,13 @@ object Pictures {
     suspend fun load(home: Home, address: String, pixels: Int): Bitmap? = withContext(Dispatchers.IO) {
         try {
             val answer = Connection.client.newCall(Connection.ask(address, home.server.headers()).build()).await()
-            answer.use { if (it.code == 200) shrink(it.body.bytes(), pixels) else null }?.also { cache.put("$pixels $address", it) }
+            val bytes = answer.use { if (it.code == 200 && it.body.contentLength() < MOST_BYTES) it.body.bytes() else null }
+            bytes?.let { shrink(it, pixels) }?.also { cache.put("$pixels $address", it) }
         } catch (_: IOException) {
             null
         }
     }
 
-    /** The next person may not be allowed to see them. */
     fun forget() = cache.evictAll()
 
     /** Photos have many more pixels than fit on a small tile. */
@@ -61,6 +68,8 @@ object Pictures {
         BitmapFactory.decodeByteArray(bytes, 0, bytes.size, size)
         var step = 1
         while (minOf(size.outWidth, size.outHeight) / (step * 2) >= pixels) step *= 2
+        // Android can't draw more at once, such as a very wide one.
+        while (size.outWidth.toLong() / step * (size.outHeight / step) > MOST_PIXELS) step *= 2
         val picture = BitmapFactory.decodeByteArray(bytes, 0, bytes.size, BitmapFactory.Options().apply { inSampleSize = step }) ?: return null
         val turn = ExifInterface(bytes.inputStream()).rotationDegrees
         if (turn == 0) return picture

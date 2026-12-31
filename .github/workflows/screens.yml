@@ -6,7 +6,7 @@ on:
   pull_request:
     paths: ["server/**", Cargo.lock, e2e/mac-screen.sh, .github/workflows/screens.yml]
   push:
-    branches: [main, screens]
+    branches: [main, screens, apps-next]
     paths: ["server/**", "web/**", Cargo.lock, e2e/mac-screen.sh, .github/workflows/screens.yml]
 
 permissions:

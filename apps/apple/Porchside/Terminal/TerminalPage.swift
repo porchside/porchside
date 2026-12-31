@@ -140,7 +140,7 @@ struct TerminalPage: View {
                 Spacer()
             }
         }
-        .background(Color(number: line?.core.sheet().back ?? 0x0F1715).ignoresSafeArea())
+        .background(Color(number: 0x0F1715).ignoresSafeArea())
         .environment(\.colorScheme, .dark)
         .foregroundStyle(.ink)
         .onAppear { line = TerminalLine(server: home.server, device: device) }

@@ -78,7 +78,9 @@ jobs:
           export JAVA_HOME=$JAVA_HOME_21_X64
           cd apps/android
           ./build-core.sh x86_64
-          ./gradlew --no-daemon --console=plain assembleDebug assembleDebugAndroidTest > "$RUNNER_TEMP/build.log" 2>&1 || failed=1
+          release=assembleRelease
+          [ "$DEVICE $PICTURES" = "Android phone false" ] || release=
+          ./gradlew --no-daemon --console=plain assembleDebug assembleDebugAndroidTest $release > "$RUNNER_TEMP/build.log" 2>&1 || failed=1
           grep -E '^(e|w): ' "$RUNNER_TEMP/build.log" | sort -u | cut -c1-400 | head -100 || true
           grep -A 25 'What went wrong' "$RUNNER_TEMP/build.log" | grep -v '^	at ' | cut -c1-600 || true
           [ -z "${failed:-}" ]
@@ -133,6 +135,11 @@ jobs:
           export PATH="$ANDROID_HOME/platform-tools:$PATH"
           adb pull /sdcard/Android/data/io.github.porchside/files/pictures pictures | tail -1
           adb logcat -d -b crash | tail -60
+
+      # Anything that nobody seems to use is taken out of it, so it can break by itself.
+      - name: The app as people get it works too
+        if: ${{ inputs.device == 'Android phone' && !inputs.pictures }}
+        run: bash e2e/release-app.sh
 
       - name: What was typed on the other screen arrived there
         if: ${{ !inputs.pictures && !endsWith(inputs.device, 'TV') }}

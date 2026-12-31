@@ -57,6 +57,8 @@ pub struct Code {
 pub struct Asking {
     pub name: String,
     pub address: String,
+    /// Whether it can be in the same home as the person who is asked.
+    pub near: bool,
 }
 
 /// A picture that signs in a phone.

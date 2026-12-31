@@ -131,7 +131,7 @@ private fun Picture(home: Home, address: String) {
             translationY = place.y
         }.testTag("picture"),
         ContentScale.Fit,
-    ) { CircularProgressIndicator(color = Color.White) }
+    ) { isMissing -> if (isMissing) Text("This picture can't be shown here.", color = Color.White) else CircularProgressIndicator(color = Color.White) }
 }
 
 @Composable
@@ -144,6 +144,8 @@ private fun Words(home: Home, address: String) {
         text = try {
             val request = Connection.ask(address, home.server.headers()).header("Range", "bytes=0-199999").build()
             val body = Connection.client.newCall(request).await().use { answer ->
+                // There is no beginning of an empty file.
+                if (answer.code == 416) return@use ByteArray(0)
                 if (!answer.isSuccessful) throw IOException()
                 withContext(Dispatchers.IO) { answer.body.bytes() }
             }

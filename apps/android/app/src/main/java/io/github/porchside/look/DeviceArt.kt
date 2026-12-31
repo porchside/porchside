@@ -85,7 +85,7 @@ private fun polygon(corners: List<Offset>) = Path().apply {
 
 /** The house, with its light on. */
 @Composable
-fun Logo(size: Dp = 34.dp, modifier: Modifier = Modifier) {
+fun Logo(size: Dp, modifier: Modifier = Modifier) {
     val colours = colours
     Row(
         modifier.clearAndSetSemantics { contentDescription = "Porchside" },

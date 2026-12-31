@@ -27,10 +27,8 @@ final class Fetching {
             try server.check(status: UInt16(status), body: (try? Data(contentsOf: file)) ?? Data())
             throw URLError(.badServerResponse)
         }
-        // With its own name, in a folder that the system empties by itself.
-        let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
-        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        let place = folder.appending(path: name.replacing("/", with: "-"))
+        try Task.checkCancellation()
+        let place = try Passing.place(for: name)
         try FileManager.default.moveItem(at: file, to: place)
         return place
     }
@@ -107,9 +105,7 @@ nonisolated struct PickedPhoto: Transferable {
 
     static var transferRepresentation: some TransferRepresentation {
         FileRepresentation(importedContentType: .item) { received in
-            let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
-            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-            let place = folder.appending(path: received.file.lastPathComponent)
+            let place = try Passing.place(for: received.file.lastPathComponent)
             try FileManager.default.copyItem(at: received.file, to: place)
             return PickedPhoto(file: place)
         }

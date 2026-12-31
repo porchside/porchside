@@ -56,7 +56,18 @@ class MainActivity : ComponentActivity() {
                 Box(Modifier.fillMaxSize().background(colours.ground).semantics { testTagsAsResourceId = true }) {
                     val home = door.home
                     if (home == null) Welcome(door) else key(home) { Rooms(door, home) }
-                    door.invitation?.let { Invited(door, it) }
+                    // Goes on when the question is gone.
+                    val scope = rememberCoroutineScope()
+                    val nearby = rememberNearby()
+                    door.invitation?.let { invitation ->
+                        Invited(invitation, { door.invitation = null }) {
+                            door.invitation = null
+                            scope.launch {
+                                nearby.ask(invitation.address)
+                                door.accept(invitation)
+                            }
+                        }
+                    }
                 }
             }
         }
@@ -73,26 +84,14 @@ class MainActivity : ComponentActivity() {
 }
 
 @Composable
-private fun Invited(door: Door, invitation: Invitation) {
-    val scope = rememberCoroutineScope()
-    val nearby = rememberNearby()
-    AlertDialog(
-        { door.invitation = null },
-        confirmButton = {
-            PlainButton("Sign in") {
-                door.invitation = null
-                scope.launch {
-                    nearby.ask(invitation.address)
-                    door.accept(invitation)
-                }
-            }
-        },
-        dismissButton = { PlainButton("Cancel") { door.invitation = null } },
-        title = { Text("Sign in?") },
-        text = {
-            val warning = if (isExposed(invitation.address)) " That address isn't protected, so others on the way can read what you do." else ""
-            Text("This app then uses the Porchside at ${invitation.address}.$warning")
-        },
-        containerColor = colours.raised,
-    )
-}
+private fun Invited(invitation: Invitation, onClose: () -> Unit, onYes: () -> Unit) = AlertDialog(
+    onClose,
+    confirmButton = { PlainButton("Sign in", onClick = onYes) },
+    dismissButton = { PlainButton("Cancel", onClick = onClose) },
+    title = { Text("Sign in?") },
+    text = {
+        val warning = if (isExposed(invitation.address)) " That address isn't protected, so others on the way can read what you do." else ""
+        Text("This app then uses the Porchside at ${invitation.address}.$warning")
+    },
+    containerColor = colours.raised,
+)

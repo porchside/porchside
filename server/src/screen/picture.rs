@@ -16,6 +16,8 @@ const TILE: usize = 64;
 /// Screens wider than this are halved until they fit, so that a very sharp one
 /// still arrives quickly.
 const MAX_SENT_WIDTH: usize = 2560;
+/// The same for screens that are higher than wide.
+const MAX_SENT_PIXELS: usize = 12_000_000;
 const MAX_CURSOR: usize = 256;
 const QUALITY: u8 = 82;
 /// Text and windows have few colours and stay exact. Photos have many.
@@ -81,7 +83,11 @@ impl Canvas {
     /// How many of the device's pixels become one that is sent, in each direction.
     fn factor(&self) -> usize {
         let mut factor = 1;
-        while self.width / factor > MAX_SENT_WIDTH && factor < 8 {
+        let is_large = |factor: usize| {
+            self.width / factor > MAX_SENT_WIDTH
+                || self.width * self.height / (factor * factor) > MAX_SENT_PIXELS
+        };
+        while is_large(factor) && factor < 8 {
             factor *= 2;
         }
         factor

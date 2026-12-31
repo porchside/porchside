@@ -206,7 +206,7 @@ class Transfers(private val app: Application, private val home: Home) {
         // Reading it a second time could give something else.
         override fun isOneShot() = true
 
-        override fun writeTo(sink: BufferedSink) {
+        override fun writeTo(sink: BufferedSink) = try {
             val source = files.openInputStream(part.uri!!) ?: throw FileNotFoundException()
             source.use {
                 val piece = ByteArray(64 * 1024)
@@ -219,6 +219,9 @@ class Transfers(private val app: Application, private val home: Home) {
                     onSent(sent)
                 }
             }
+        } catch (_: RuntimeException) {
+            // It belongs to another app, which may not allow this any more.
+            throw FileNotFoundException()
         }
     }
 

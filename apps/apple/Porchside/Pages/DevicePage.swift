@@ -202,6 +202,9 @@ private struct DevicePeople: View {
     @Environment(Home.self) private var home
     @State private var people: [PersonAccess]?
     @State private var problem = ""
+    @State private var last: Task<Void, Never>?
+    @State private var unsent = 0
+    @State private var isWrong = false
 
     var body: some View {
         Paper(title: "Who can use \(device.name)") {
@@ -216,16 +219,28 @@ private struct DevicePeople: View {
                 ProgressView().frame(maxWidth: .infinity)
             }
         }
-        .task {
-            do { people = try await home.server.deviceAccess(id: device.id) } catch { problem = home.words(for: error) }
-        }
+        .task { await load() }
     }
 
+    private func load() async {
+        do { people = try await home.server.deviceAccess(id: device.id) } catch { (people, problem) = (nil, home.words(for: error)) }
+    }
+
+    /// Sends one change after the other. If one didn't work, what is true is
+    /// shown again after the last one.
     private func change(_ person: User, to access: Access) {
         guard let place = people?.firstIndex(where: { $0.person.id == person.id }) else { return }
         people?[place] = PersonAccess(person: person, access: access)
-        Task {
-            await home.attempt { try await home.server.setDeviceAccess(id: device.id, person: person.id, access: access) }
+        unsent += 1
+        let before = last
+        last = Task {
+            await before?.value
+            if await !home.attempt({ try await home.server.setDeviceAccess(id: device.id, person: person.id, access: access) }) { isWrong = true }
+            unsent -= 1
+            if unsent == 0, isWrong {
+                isWrong = false
+                await load()
+            }
         }
     }
 }
@@ -259,6 +274,7 @@ private struct PersonCard: View {
         .padding(Space.inset * 1.2)
         .card()
         .onAppear { folder = access.folder }
+        .onChange(of: access.folder) { folder = access.folder }
         .onDisappear { if folder != access.folder { onChange(access.with(folder: folder)) } }
     }
 

@@ -220,7 +220,7 @@ fn prove_password(password: &str, mut question: [u8; 16]) -> [u8; 16] {
         *place = byte.reverse_bits();
     }
     let des = Des::new(&key.into());
-    for half in question.chunks_exact_mut(8) {
+    for half in question.as_chunks_mut::<8>().0 {
         let mut block = Block::<Des>::default();
         block.copy_from_slice(half);
         des.encrypt_block(&mut block);
@@ -233,7 +233,9 @@ fn prove_password(password: &str, mut question: [u8; 16]) -> [u8; 16] {
 fn prove_account(sign_in: &SignIn, generator: u16, prime: &[u8], theirs: &[u8]) -> Result<Vec<u8>> {
     let mut account: [u8; 128] = rand::random();
     for (place, text) in account
-        .chunks_exact_mut(64)
+        .as_chunks_mut::<64>()
+        .0
+        .iter_mut()
         .zip([&sign_in.username, &sign_in.password])
     {
         let bytes = text.as_bytes();
@@ -265,7 +267,7 @@ fn prove_account(sign_in: &SignIn, generator: u16, prime: &[u8], theirs: &[u8]) 
     let public = filled(BigUint::from(generator).modpow(&own, &modulus));
 
     let aes = Aes128::new(&md5::compute(secret).0.into());
-    for part in account.chunks_exact_mut(16) {
+    for part in account.as_chunks_mut::<16>().0 {
         let mut block = Block::<Aes128>::default();
         block.copy_from_slice(part);
         aes.encrypt_block(&mut block);
@@ -381,7 +383,7 @@ impl<R: AsyncRead + Unpin> Screen<R> {
                     let mut pixels = self.bytes(stride * area.height).await?;
                     let row = area.width.div_ceil(8);
                     let seen = self.bytes(row * area.height).await?;
-                    for (at, pixel) in pixels.chunks_exact_mut(4).enumerate() {
+                    for (at, pixel) in pixels.as_chunks_mut::<4>().0.iter_mut().enumerate() {
                         let (x, y) = (at % area.width, at / area.width);
                         let bit = seen[y * row + x / 8] >> (7 - x % 8) & 1;
                         pixel[3] = bit * 255;
@@ -675,7 +677,7 @@ mod tests {
         padded.extend(shared);
         let aes = Aes128::new(&md5::compute(padded).0.into());
         let mut plain = Vec::new();
-        for part in answer[..128].chunks_exact(16) {
+        for part in answer[..128].as_chunks::<16>().0 {
             let mut block = Block::<Aes128>::default();
             block.copy_from_slice(part);
             aes.decrypt_block(&mut block);

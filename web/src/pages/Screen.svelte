@@ -7,7 +7,7 @@
   import { api, message, type Device } from "../lib/api";
   import { followFingers } from "../lib/fingers";
   import { changesField, followField } from "../lib/keyboard";
-  import { endsUnheard, RemoteScreen, shortcut, translate, type Pointer, type Way, type Ways } from "../lib/screen";
+  import { endsUnheard, isSymbol, RemoteScreen, shortcut, translate, type Pointer, type Way, type Ways } from "../lib/screen";
 
   let { id }: { id: number } = $props();
   let device = $state<Device>();
@@ -133,6 +133,10 @@
       clearTimeout(pasting);
       pasting = setTimeout(() => screen?.press(["KeyV", "v"]), 200);
       return;
+    }
+    if (isSymbol(event)) {
+      screen?.letGo();
+      return screen?.type(letter);
     }
     screen?.key(code, letter, true);
     if (endsUnheard(event)) screen?.key(code, letter, false);

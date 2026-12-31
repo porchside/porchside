@@ -2,6 +2,7 @@
 //! hard part.
 
 use std::{
+    collections::HashMap,
     net::{Ipv4Addr, SocketAddr},
     sync::Once,
 };
@@ -17,7 +18,7 @@ use ironrdp::{
     core::WriteBuf,
     dvc::DrdynvcClient,
     graphics::image_processing::PixelFormat,
-    input::{Database, MouseButton, MousePosition, Operation, WheelRotations},
+    input::{Database, MouseButton, MousePosition, Operation, Scancode, WheelRotations},
     pdu::{
         PduResult,
         gcc::{ConnectionType, KeyboardType, RdpVersion},
@@ -58,6 +59,8 @@ const STEP: i16 = 120;
 /// Some programs lose letters that arrive faster than anyone can type.
 const LETTERS_AT_ONCE: usize = 20;
 const PAUSE: Duration = Duration::from_millis(15);
+/// Nobody holds more keys than this.
+const MOST_KEYS: usize = 32;
 
 type Result<T> = std::result::Result<T, ScreenError>;
 type Framed<S> = MovableTokioFramed<S>;
@@ -193,6 +196,7 @@ pub async fn run(
         size: (0, 0),
         input: Database::new(),
         buttons: 0,
+        down: HashMap::new(),
         events,
         copied: String::new(),
     };
@@ -263,6 +267,8 @@ struct Screen<'a> {
     /// Which keys and buttons the device believes to be held.
     input: Database,
     buttons: u8,
+    /// The keys that are held, and what they were sent as.
+    down: HashMap<String, Pressed>,
     events: mpsc::UnboundedReceiver<Event>,
     /// What someone copied last, for when it is pasted on the device.
     copied: String,
@@ -480,7 +486,7 @@ impl Screen<'_> {
                     vec![step; steps.unsigned_abs().min(10).into()]
                 })
                 .collect(),
-            Said::Key { code, key, down } => self.key(&code, &key, down),
+            Said::Key { code, key, down } => self.key(code, &key, down).into_iter().collect(),
             Said::Text { text } => {
                 let letters: Vec<Operation> = text
                     .chars()
@@ -506,32 +512,56 @@ impl Screen<'_> {
 
     /// Letters are sent as what they are, because the keyboard that the device
     /// knows may have them in other places. Shortcuts need the place itself.
-    fn key(&self, code: &str, key: &str, down: bool) -> Vec<Operation> {
-        let held = |code| scancode(code).is_some_and(|key| self.input.is_key_pressed(key));
-        let shortcut = [
-            "ControlLeft",
-            "ControlRight",
-            "AltLeft",
-            "MetaLeft",
-            "MetaRight",
-        ]
-        .into_iter()
-        .any(held);
-        let place = scancode(code);
-        let letter = character(key).filter(|letter| *letter != ' ');
+    fn key(&mut self, code: String, key: &str, down: bool) -> Option<Operation> {
+        let known = self.down.get(&code).copied();
         if !down {
-            // It may have begun as either of the two.
-            let letter = letter.map(Operation::UnicodeKeyReleased);
-            let place = place.map(Operation::KeyReleased);
-            return letter.into_iter().chain(place).collect();
+            self.down.remove(&code);
+            return Some(match known? {
+                Pressed::Letter(letter) => Operation::UnicodeKeyReleased(letter),
+                Pressed::Place(place) => Operation::KeyReleased(place),
+            });
         }
-        match (letter, place) {
-            (Some(letter), _) if !shortcut => vec![Operation::UnicodeKeyPressed(letter)],
-            (_, Some(place)) => vec![Operation::KeyPressed(place)],
-            (Some(letter), None) => vec![Operation::UnicodeKeyPressed(letter)],
-            (None, None) => Vec::new(),
+        // While a key is held it stays what it was, even if Control follows.
+        let pressed = known.or_else(|| {
+            let shortcut = self.down.keys().any(|code| {
+                let begins = |name| code.starts_with(name);
+                begins("Control") || begins("Meta") || code == "AltLeft"
+            });
+            what_to_press(&code, key, shortcut)
+        })?;
+        if self.down.len() < MOST_KEYS {
+            self.down.insert(code, pressed);
         }
+        Some(match pressed {
+            Pressed::Letter(letter) => Operation::UnicodeKeyPressed(letter),
+            Pressed::Place(place) => Operation::KeyPressed(place),
+        })
     }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Pressed {
+    Letter(char),
+    Place(Scancode),
+}
+
+fn what_to_press(code: &str, key: &str, shortcut: bool) -> Option<Pressed> {
+    let place = scancode(code).map(Pressed::Place);
+    let Some(letter) = character(key).filter(|letter| *letter != ' ') else {
+        return place;
+    };
+    if !shortcut {
+        return Some(Pressed::Letter(letter));
+    }
+    // The device thinks that this is an American keyboard, but "a" may be
+    // somewhere else on the real one.
+    let there = match letter.to_ascii_uppercase() {
+        letter @ 'A'..='Z' => scancode(&format!("Key{letter}")),
+        digit @ '0'..='9' => scancode(&format!("Digit{digit}")),
+        _ => None,
+    };
+    let there = there.map(Pressed::Place);
+    there.or(place).or(Some(Pressed::Letter(letter)))
 }
 
 fn press(code: &str) -> Vec<Operation> {
@@ -569,4 +599,21 @@ fn finish(
     } else {
         Err(strange("how it starts again"))
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn shortcuts_are_what_is_written_on_the_key() {
+        let place = |code| scancode(code).map(Pressed::Place);
+        assert_eq!(what_to_press("KeyQ", "a", false), Some(Pressed::Letter('a')));
+        assert_eq!(what_to_press("KeyQ", "a", true), place("KeyA"));
+        assert_eq!(what_to_press("Digit1", "&", true), place("Digit1"));
+        assert_eq!(what_to_press("KeyA", "\u{e5}", true), place("KeyA"));
+        assert_eq!(what_to_press("Enter", "Enter", false), place("Enter"));
+        assert_eq!(what_to_press("Space", " ", false), place("Space"));
+        assert_eq!(what_to_press("", "Unidentified", false), None);
+    }
 }

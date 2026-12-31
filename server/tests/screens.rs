@@ -211,7 +211,8 @@ async fn a_real_screen() {
     assert!(connect(22, &here, right).await.is_none());
 
     // Some only ask once the picture is there, inside of it.
-    if way["needs"] != "nothing" && std::env::var("PORCHSIDE_ASKS_LATER").is_err() {
+    let later = std::env::var("PORCHSIDE_ASKS_LATER").is_ok();
+    if way["needs"] != "nothing" && !later {
         let mut viewer = connect(port, &here, "wrong").await.unwrap();
         viewer.watch(Duration::from_secs(40)).await;
         let ended = viewer.ended.expect("a wrong password should be refused");
@@ -250,7 +251,17 @@ async fn a_real_screen() {
             .await;
         viewer.watch(Duration::from_secs(4)).await;
     }
-    let name = "typed-été-1.txt";
+    // The Mac shows the screen of another account, which shares this folder.
+    let folder = std::env::var("PORCHSIDE_TYPES_IN").unwrap_or_default();
+    if !folder.is_empty() {
+        viewer.write(&format!("cd {folder}")).await;
+    }
+    // Older versions of xrdp only know the letters of an American keyboard.
+    let name = if later {
+        "typed-1.txt"
+    } else {
+        "typed-été-1.txt"
+    };
     // One part as keys, with one that needs Shift, and one as text.
     for letter in "echo hello >".chars() {
         let code = match letter {
@@ -274,7 +285,8 @@ async fn a_real_screen() {
     viewer.watch(Duration::from_secs(5)).await;
     viewer.save("3-typed");
 
-    let files = ask("GET", &format!("/api/devices/{device}/files"), Value::Null).await;
+    let path = format!("/api/devices/{device}/files?path={folder}");
+    let files = ask("GET", &path, Value::Null).await;
     let names: Vec<_> = files["entries"].as_array().unwrap().iter().collect();
     let typed = names.iter().any(|entry| entry["name"] == name);
     assert!(typed, "{name} should be there: {files}");

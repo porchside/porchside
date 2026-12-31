@@ -129,6 +129,9 @@ export class RemoteScreen {
   }
 
   key(code: string, key: string, down: boolean) {
+    // Windows presses Control as well when someone holds AltGr, and what is
+    // typed with it is already the right symbol.
+    if (key === "AltGraph") return this.letGo();
     // A letter that began with Shift may end without it.
     if (down) this.held.set(code, key);
     else {
@@ -172,6 +175,10 @@ export function translate(event: KeyboardEvent, os: string): [code: string, key:
   if (key === "Control" && toMac) return [code.replace("Control", "Meta"), "Meta"];
   return [code, key];
 }
+
+/** Whether Option is only held to get a symbol, such as @ on a German Mac. */
+export const isSymbol = (event: KeyboardEvent) =>
+  ownMac && event.altKey && !event.metaKey && !event.ctrlKey && /^[@#[\]{}|\\~€]$/.test(event.key);
 
 /** The key for shortcuts on this keyboard. */
 export const shortcut = (event: KeyboardEvent) => (ownMac ? event.metaKey && !event.ctrlKey : event.ctrlKey && !event.metaKey) && !event.altKey;

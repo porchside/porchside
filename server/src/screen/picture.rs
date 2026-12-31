@@ -155,10 +155,8 @@ impl Canvas {
             for y in area.y..area.y + area.height {
                 let start = (y * self.width + area.x) * 4;
                 let row = &self.pixels[start..start + area.width * 4];
-                rgb.extend(
-                    row.chunks_exact(4)
-                        .flat_map(|pixel| [pixel[0], pixel[1], pixel[2]]),
-                );
+                let (pixels, _) = row.as_chunks::<4>();
+                rgb.extend(pixels.iter().flat_map(|[r, g, b, _]| [*r, *g, *b]));
             }
             return Part { area: sent, rgb };
         }
@@ -330,8 +328,7 @@ impl Part {
         let mut palette = Vec::new();
         let mut places = Vec::with_capacity(self.rgb.len() / 3);
         let mut last = ([0; 3], None);
-        for pixel in self.rgb.chunks_exact(3) {
-            let colour = [pixel[0], pixel[1], pixel[2]];
+        for &colour in self.rgb.as_chunks::<3>().0 {
             // Most pixels look like the one before.
             let place = match last {
                 (before, Some(place)) if before == colour => place,

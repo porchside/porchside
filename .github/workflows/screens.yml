@@ -121,15 +121,23 @@ jobs:
       - name: Turn on SSH and the screen (macOS)
         if: runner.os == 'macOS'
         run: |
-          # The account that is signed in, so that there is something to see.
-          echo "PORCHSIDE_TEST_USER=$USER" >> "$GITHUB_ENV"
-          sudo dscl . -passwd "/Users/$USER" "$PORCHSIDE_TEST_PASSWORD"
-          sudo dseditgroup -o edit -a "$USER" -t user com.apple.access_ssh || true
+          sudo sysadminctl -addUser "$PORCHSIDE_TEST_USER" -password "$PORCHSIDE_TEST_PASSWORD" 2>&1 | grep -v -i password || true
+          sudo createhomedir -c -u "$PORCHSIDE_TEST_USER"
+          sudo dseditgroup -o edit -a "$PORCHSIDE_TEST_USER" -t user com.apple.access_ssh || true
           sudo launchctl enable system/com.openssh.sshd
           sudo launchctl bootstrap system /System/Library/LaunchDaemons/ssh.plist || true
-          sudo defaults write /var/db/launchd.db/com.apple.launchd/overrides.plist com.apple.screensharing -dict Disabled -bool false || true
-          sudo launchctl enable system/com.apple.screensharing
-          sudo launchctl bootstrap system /System/Library/LaunchDaemons/com.apple.screensharing.plist || true
+          # Nobody is there to say yes to these two in System Settings.
+          for right in kTCCServicePostEvent kTCCServiceScreenCapture; do
+            sudo sqlite3 "/Library/Application Support/com.apple.TCC/TCC.db" "INSERT OR REPLACE INTO access
+              (service, client, client_type, auth_value, auth_reason, auth_version, indirect_object_identifier, flags)
+              VALUES ('$right', 'com.apple.screensharing.agent', 0, 2, 3, 1, 'UNUSED', 0)" || true
+          done
+          # What someone sees is the screen of the account that is signed in,
+          # which is another one, so both can use this folder.
+          sudo /System/Library/CoreServices/RemoteManagement/ARDAgent.app/Contents/Resources/kickstart \
+            -activate -configure -allowAccessFor -allUsers -privs -all -restart -agent
+          mkdir -m 777 /Users/Shared/typed
+          echo "PORCHSIDE_TYPES_IN=/Users/Shared/typed" >> "$GITHUB_ENV"
           open -a Terminal
           sleep 5
           nc -z 127.0.0.1 5900 && echo "Screen sharing is on"

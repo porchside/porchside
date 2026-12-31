@@ -162,6 +162,7 @@ class PhoneTests : AppTests() {
         type("Sam", "person name")
         type("a long enough password", "first password")
         tap(By.text("Add"))
+        gone(tag("first password"))
         see(By.text("Sam"))
         picture("people")
         back()

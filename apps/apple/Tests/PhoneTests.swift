@@ -136,6 +136,7 @@ final class PhoneTests: AppTests {
         try type("Sam", into: "person name")
         try type("a long enough password", into: "first password")
         app.buttons["Add"].firstMatch.tap()
+        try gone(find("first password"))
         try see(app.staticTexts["Sam"])
         picture("people")
         app.navigationBars.buttons.firstMatch.tap()

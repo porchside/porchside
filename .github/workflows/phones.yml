@@ -15,7 +15,7 @@ on:
       - e2e/phone-server.sh
       - .github/workflows/phones.yml
   push:
-    branches: [main, first-version]
+    branches: [main]
     paths: *paths
 
 concurrency:
@@ -96,6 +96,13 @@ jobs:
           adb shell 'echo "_ --disable-fre --no-default-browser-check --no-first-run" > /data/local/tmp/chrome-command-line'
           adb shell am set-debug-app --persistent com.android.chrome
           adb shell dumpsys package com.android.chrome | grep versionName | head -1
+      - name: Open Safari once, because the first time takes long
+        if: matrix.phone == 'iphone'
+        run: |
+          xcrun simctl bootstatus "$PHONE_NAME"
+          xcrun simctl launch booted com.apple.mobilesafari
+          sleep 20
+          xcrun simctl terminate booted com.apple.mobilesafari
       - run: npx playwright test phones --project phones
         working-directory: e2e
       - name: What Porchside and the phone said

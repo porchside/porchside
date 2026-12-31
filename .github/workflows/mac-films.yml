@@ -16,7 +16,7 @@ on:
       - e2e/make-videos.sh
       - .github/workflows/mac-films.yml
   push:
-    branches: [main, first-version]
+    branches: [main]
     paths: *paths
 
 concurrency:

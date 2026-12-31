@@ -5,7 +5,7 @@ on:
   pull_request:
     paths: ["server/**", Cargo.lock, .github/workflows/devices.yml]
   push:
-    branches: [main, first-version]
+    branches: [main]
     paths: ["server/**", Cargo.lock, .github/workflows/devices.yml]
 
 permissions:

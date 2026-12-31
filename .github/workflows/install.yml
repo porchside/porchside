@@ -5,7 +5,7 @@ on:
   pull_request:
     paths-ignore: ["**.md"]
   push:
-    branches: [main, first-version]
+    branches: [main]
     paths-ignore: ["**.md"]
 
 concurrency:

@@ -17,7 +17,7 @@ export class Safari {
     for (let tries = 1; ; tries++) {
       try {
         // It ends right away while the one from before still uses the port.
-        if (!driver || driver.exitCode !== null) driver = spawn("safaridriver", ["--port", String(port)], { stdio: "inherit" });
+        if (!driver || driver.killed || driver.exitCode !== null) driver = spawn("safaridriver", ["--port", String(port)], { stdio: "inherit" });
         await pause(2000);
         const { sessionId } = await ask<{ sessionId: string }>("POST", "/session", { capabilities: { alwaysMatch: wanted } });
         const page = new Safari(sessionId);
@@ -26,6 +26,13 @@ export class Safari {
       } catch (error) {
         console.log(`      no Safari yet: ${error}`);
         if (tries === 8) throw error;
+        // A start that took too long still holds on to Safari, so both begin again.
+        driver?.kill();
+        try {
+          execFileSync("xcrun", ["simctl", "terminate", "booted", "com.apple.mobilesafari"], { stdio: "ignore" });
+        } catch {
+          // It wasn't running.
+        }
         await pause(5000);
       }
     }

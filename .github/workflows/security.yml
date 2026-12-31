@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
   pull_request:
   push:
-    branches: [main, first-version]
+    branches: [main]
     paths-ignore: ["**.md"]
   schedule:
     - cron: "20 5 * * 1"

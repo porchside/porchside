@@ -4,10 +4,10 @@ Your files, movies and terminals from all your devices, in one place.
 Self-hosted, and works with [Headscale](https://github.com/juanfont/headscale).
 
 > [!WARNING]
-> Porchside is new. It is tested automatically on Linux, macOS and Windows, but
-> nobody has used it at home for long yet, and no outside expert has checked its
-> security. It holds SSH access to your devices, so keep backups of files you
-> can't afford to lose.
+> Porchside is new. It is tested automatically on Linux, macOS and Windows, and
+> with a simulated iPhone and Android phone, but nobody has used it at home for
+> long yet, and no outside expert has checked its security. It holds SSH access
+> to your devices, so keep backups of files you can't afford to lose.
 
 ## What it does
 

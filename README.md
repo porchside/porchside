@@ -3,6 +3,12 @@
 Your files, movies and terminals from all your devices, in one place.
 Self-hosted, and works with [Headscale](https://github.com/juanfont/headscale).
 
+<p align="center">
+  <a href="docs/pictures/demo.mp4"><img src="docs/pictures/demo.webp" width="900" alt="Opening photos on a server, playing a movie with subtitles, and running a command in the terminal"></a>
+  <br>
+  <sub>Porchside with made-up devices. <a href="docs/pictures/demo.mp4">Watch it as a video</a></sub>
+</p>
+
 > [!WARNING]
 > Porchside is new. It is tested automatically on Linux, macOS and Windows, and
 > with a simulated iPhone and Android phone, but nobody has used it at home for
@@ -19,6 +25,16 @@ Self-hosted, and works with [Headscale](https://github.com/juanfont/headscale).
   files or from inside the videos
 - Gives each person their own access, down to a single folder
 - Lets AI assistants read the same information over MCP
+
+| | |
+| --- | --- |
+| **Devices**<br><picture><source media="(prefers-color-scheme: dark)" srcset="docs/pictures/devices-dark.webp"><img src="docs/pictures/devices-light.webp" alt="Every device as a card, in groups, with buttons for files, terminal and movies"></picture> | **Files**<br><picture><source media="(prefers-color-scheme: dark)" srcset="docs/pictures/files-dark.webp"><img src="docs/pictures/files-light.webp" alt="A folder of photos on a server, shown as a grid"></picture> |
+| **Movies**<br><picture><source media="(prefers-color-scheme: dark)" srcset="docs/pictures/movies-dark.webp"><img src="docs/pictures/movies-light.webp" alt="Movies and shows from all devices, with the ones to carry on watching first"></picture> | **Player**<br><img src="docs/pictures/player.webp" alt="A movie playing in the browser with subtitles"> |
+| **Terminal**<br><img src="docs/pictures/terminal.webp" alt="A terminal on a server, running htop"> | **People**<br><picture><source media="(prefers-color-scheme: dark)" srcset="docs/pictures/people-dark.webp"><img src="docs/pictures/people-light.webp" alt="Choosing what each person may do on a device"></picture> |
+
+**On a phone**, in the browser, with nothing to install:
+
+<p align="center"><img src="docs/pictures/phones.webp" width="900" alt="Devices, files, movies and the terminal on a phone"></p>
 
 Porchside is installed once, on one computer. The other devices only need an
 SSH server, which macOS, Windows and Linux already include. Movies pass through
@@ -158,5 +174,9 @@ We are not accepting contributions yet, while the foundations are still changing
 ## Licence
 
 Porchside is licensed under the [GNU AGPL v3.0](LICENSE). The licences of what it
-is built with are in the image, in `/usr/share/doc`.
+is built with are in the image, in `/usr/share/doc`. The pictures above show
+scenes from [Sintel](https://durian.blender.org) and
+[Big Buck Bunny](https://peach.blender.org), © Blender Foundation,
+[CC BY 3.0](https://creativecommons.org/licenses/by/3.0/).
+
 Porchside is an independent project and is not affiliated with Headscale or Tailscale.

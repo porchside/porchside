@@ -4,8 +4,6 @@ name: Pictures
 
 on:
   workflow_dispatch:
-  push:
-    branches: [pictures]
 
 permissions:
   contents: read

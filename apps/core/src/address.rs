@@ -114,9 +114,16 @@ fn is_at_home(host: &str) -> bool {
         }
         Err(_) => {
             !name.contains('.')
-                || [".local", ".lan", ".home", ".internal", ".home.arpa", ".test"]
-                    .iter()
-                    .any(|end| name.ends_with(end))
+                || [
+                    ".local",
+                    ".lan",
+                    ".home",
+                    ".internal",
+                    ".home.arpa",
+                    ".test",
+                ]
+                .iter()
+                .any(|end| name.ends_with(end))
         }
     }
 }
@@ -137,7 +144,7 @@ pub struct Invitation {
     pub secret: String,
 }
 
-/// Reads "porchside://pair?server=…&secret=…", and the address of the page that
+/// Reads `porchside://pair?server=…&secret=…`, and the address of the page that
 /// has such a link.
 #[uniffi::export]
 pub fn read_invitation(link: String) -> Option<Invitation> {
@@ -205,9 +212,8 @@ fn decode(text: &str) -> String {
             .flatten()
             .and_then(|code| u8::from_str_radix(code, 16).ok());
         done.push(match (code, bytes[at]) {
-            (Some(byte), _) => byte,
             (None, b'+') => b' ',
-            (None, byte) => byte,
+            (Some(byte), _) | (None, byte) => byte,
         });
         at += if code.is_some() { 3 } else { 1 };
     }

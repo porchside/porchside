@@ -259,7 +259,11 @@ mod tests {
         let mut done = started(3, "Done", 9);
         done.position = Some(98.0);
         let shelf = shelve(vec![started(1, "A", 1), started(2, "B", 2), done]);
-        let ids: Vec<_> = shelf.carry_on.iter().map(|title| title.copies[0].id).collect();
+        let ids: Vec<_> = shelf
+            .carry_on
+            .iter()
+            .map(|title| title.copies[0].id)
+            .collect();
         assert_eq!(ids, [2, 1]);
     }
 

@@ -317,14 +317,11 @@ impl Terminal {
         let times = rows.unsigned_abs() as usize;
         if screen.mouse_protocol_mode() != MouseProtocolMode::None {
             let button = if rows > 0 { 64 } else { 65 };
-            let one = match screen.mouse_protocol_encoding() {
-                MouseProtocolEncoding::Sgr => {
-                    format!("\x1b[<{button};{};{}M", column + 1, row + 1).into_bytes()
-                }
-                _ => {
-                    let place = |number: u16| 33 + number.min(222) as u8;
-                    vec![0x1b, b'[', b'M', 32 + button, place(column), place(row)]
-                }
+            let one = if screen.mouse_protocol_encoding() == MouseProtocolEncoding::Sgr {
+                format!("\x1b[<{button};{};{}M", column + 1, row + 1).into_bytes()
+            } else {
+                let place = |number: u16| 33 + number.min(222) as u8;
+                vec![0x1b, b'[', b'M', 32 + button, place(column), place(row)]
             };
             return one.repeat(times.min(20));
         }
@@ -407,10 +404,12 @@ impl Terminal {
         } else {
             (to, from)
         };
-        let text =
-            inner
-                .screen()
-                .contents_between(from.row, from.column, to.row, to.column.saturating_add(1));
+        let text = inner.screen().contents_between(
+            from.row,
+            from.column,
+            to.row,
+            to.column.saturating_add(1),
+        );
         text.trim_end().to_owned()
     }
 
@@ -419,9 +418,9 @@ impl Terminal {
         let inner = self.inner();
         let screen = inner.screen();
         let has_letter = |column: u16| {
-            screen
-                .cell(place.row, column)
-                .is_some_and(|cell| !cell.contents().trim().is_empty() || cell.is_wide_continuation())
+            screen.cell(place.row, column).is_some_and(|cell| {
+                !cell.contents().trim().is_empty() || cell.is_wide_continuation()
+            })
         };
         if !has_letter(place.column) {
             return Vec::new();
@@ -444,8 +443,7 @@ impl Terminal {
 
 fn press(key: TerminalKey, held: Held, application: bool) -> Vec<u8> {
     use TerminalKey as Key;
-    let modifier =
-        1 + u8::from(held.shift) + 2 * u8::from(held.alt) + 4 * u8::from(held.control);
+    let modifier = 1 + u8::from(held.shift) + 2 * u8::from(held.alt) + 4 * u8::from(held.control);
     let letter = |letter: char| {
         if modifier > 1 {
             format!("\x1b[1;{modifier}{letter}")
@@ -528,7 +526,10 @@ mod tests {
     #[test]
     fn shows_colours_and_places() {
         let terminal = Terminal::new(20, 4);
-        feed(&terminal, "ab\x1b[1;31mred\x1b[0m \x1b[7mx\x1b[0m\r\n日本é!");
+        feed(
+            &terminal,
+            "ab\x1b[1;31mred\x1b[0m \x1b[7mx\x1b[0m\r\n日本é!",
+        );
         let sheet = terminal.sheet();
         assert_eq!(text(&sheet.rows[0]), "abred x");
         let runs = &sheet.rows[0].runs;
@@ -549,7 +550,10 @@ mod tests {
         let terminal = Terminal::new(20, 4);
         assert_eq!(feed(&terminal, "abc\x1b[6n"), "\x1b[1;4R");
         assert_eq!(feed(&terminal, "\x1b[c"), "\x1b[?62;22c");
-        assert_eq!(feed(&terminal, "\x1b]11;?\x07"), "\x1b]11;rgb:0f0f/1717/1515\x1b\\");
+        assert_eq!(
+            feed(&terminal, "\x1b]11;?\x07"),
+            "\x1b]11;rgb:0f0f/1717/1515\x1b\\"
+        );
         feed(&terminal, "\x1b]0;maya@attic\x07");
         assert_eq!(terminal.sheet().title, "maya@attic");
         assert_eq!(terminal.resize(40, 10), "{\"cols\":40,\"rows\":10}");
@@ -607,9 +611,13 @@ mod tests {
         feed(&terminal, "one two-three four\r\nfive");
         let word = terminal.word_at(Cursor { row: 0, column: 6 });
         assert_eq!(word[0].column, 4);
-        assert_eq!(terminal.text_between(word[0].clone(), word[1].clone()), "two-three");
+        assert_eq!(
+            terminal.text_between(word[0].clone(), word[1].clone()),
+            "two-three"
+        );
         assert!(terminal.word_at(Cursor { row: 0, column: 3 }).is_empty());
-        let all = terminal.text_between(Cursor { row: 1, column: 3 }, Cursor { row: 0, column: 14 });
+        let all =
+            terminal.text_between(Cursor { row: 1, column: 3 }, Cursor { row: 0, column: 14 });
         assert_eq!(all, "four\nfive");
     }
 }

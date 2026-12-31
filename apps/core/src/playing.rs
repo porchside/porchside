@@ -42,9 +42,10 @@ pub fn apple_way(info: Info, track: u32) -> Way {
         return Way::Convert;
     }
     let format = info.format.as_deref().unwrap_or("");
-    let heard = info.audio.get(track as usize).is_none_or(|sound| {
-        ["aac", "mp3", "ac3", "eac3", "alac"].contains(&sound.codec.as_str())
-    });
+    let heard = info
+        .audio
+        .get(track as usize)
+        .is_none_or(|sound| ["aac", "mp3", "ac3", "eac3", "alac"].contains(&sound.codec.as_str()));
     if format.contains("mp4") && heard && track == 0 {
         Way::Direct
     } else {
@@ -200,7 +201,7 @@ pub fn text_choices(
             label: file.label.clone(),
         })
         .collect();
-    let texts = info.map(|info| info.texts).unwrap_or_default();
+    let texts = info.map_or_default(|info| info.texts);
     for (place, text) in texts.iter().enumerate() {
         let other = if text.forced {
             "Foreign parts only".to_owned()
@@ -240,7 +241,7 @@ pub fn usual_text(files: Vec<TextFile>, info: Option<Info>, languages: Vec<Strin
     if let Some(file) = files.first() {
         return file.id;
     }
-    let texts = info.map(|info| info.texts).unwrap_or_default();
+    let texts = info.map_or_default(|info| info.texts);
     let full: Vec<&InsideText> = texts.iter().filter(|text| !text.forced).collect();
     let own = languages.iter().find_map(|own| {
         let is_own = |code: &String| short(code) == short(own);

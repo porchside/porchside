@@ -9,7 +9,7 @@ use std::{
 
 use serde::Deserialize;
 
-use crate::Porchside;
+use crate::Server;
 
 /// How many seconds to ask for when nothing is there yet, so that something shows soon.
 const FIRST: f64 = 30.0;
@@ -47,7 +47,11 @@ impl State {
     /// How far everything is there from a moment on.
     fn ready_until(&self, at: f64) -> f64 {
         self.ready.iter().fold(at, |end, &(from, until)| {
-            if from <= end && until > end { until } else { end }
+            if from <= end && until > end {
+                until
+            } else {
+                end
+            }
         })
     }
 
@@ -67,7 +71,7 @@ impl State {
 /// One of the subtitles of a film.
 #[derive(uniffi::Object)]
 pub struct Texts {
-    server: Arc<Porchside>,
+    server: Arc<Server>,
     media: i64,
     choice: i64,
     /// How long the film is, or 0 if nobody knows.
@@ -79,7 +83,7 @@ pub struct Texts {
 impl Texts {
     /// The choice is the number from `text_choices`.
     #[uniffi::constructor]
-    pub fn new(server: Arc<Porchside>, media: i64, choice: i64, length: f64) -> Arc<Self> {
+    pub fn new(server: Arc<Server>, media: i64, choice: i64, length: f64) -> Arc<Self> {
         Arc::new(Self {
             server,
             media,
@@ -98,7 +102,7 @@ impl Texts {
         };
         let found = self.load(from, seconds).await;
         let mut state = self.state();
-        if state.loading.is_some_and(|loading| loading.0 == from) {
+        if state.loading.is_some_and(|loading| loading.0.total_cmp(&from).is_eq()) {
             state.loading = None;
         }
         if let Some((until, lines)) = found {
@@ -146,7 +150,10 @@ impl Texts {
         {
             return None;
         }
-        if state.paused_until.is_some_and(|until| Instant::now() < until) {
+        if state
+            .paused_until
+            .is_some_and(|until| Instant::now() < until)
+        {
             return None;
         }
         let seconds = if end > at { MORE } else { FIRST };
@@ -183,7 +190,7 @@ fn milliseconds(text: &str) -> Option<i64> {
     Some(seconds * 1000 + fraction.parse::<i64>().ok()?)
 }
 
-/// Reads the WebVTT that the server makes of every file.
+/// Reads the `WebVTT` that the server makes of every file.
 fn read(text: &str) -> Vec<Line> {
     text.replace("\r\n", "\n")
         .split("\n\n")
@@ -274,7 +281,7 @@ mod tests {
 
     fn texts(choice: i64) -> (Arc<Film>, Arc<Texts>) {
         let film = Arc::new(Film(Mutex::default()));
-        let server = Porchside::new("http://nas".into(), None, film.clone());
+        let server = Server::new("http://nas".into(), None, film.clone());
         (film, Texts::new(server, 1, choice, 600.0))
     }
 
@@ -327,7 +334,10 @@ mod tests {
     #[test]
     fn takes_marks_out() {
         let text = |marked: &str| plain(marked).text;
-        assert_eq!(text("<b>Hi</b> <font color=\"red\">there</font>"), "Hi there");
+        assert_eq!(
+            text("<b>Hi</b> <font color=\"red\">there</font>"),
+            "Hi there"
+        );
         assert_eq!(text("1 < 2"), "1 < 2");
         assert_eq!(text("a &lt;b&gt; c"), "a <b> c");
         assert!(!plain("<i>One</i> two").italic);

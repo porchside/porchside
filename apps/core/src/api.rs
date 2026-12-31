@@ -323,13 +323,13 @@ pub struct ScreenWays {
 
 /// One server, and who is signed in there.
 #[derive(uniffi::Object)]
-pub struct Porchside {
+pub struct Server {
     address: String,
     http: Arc<dyn Http>,
     session: RwLock<Option<String>>,
 }
 
-impl Porchside {
+impl Server {
     async fn send(&self, method: &str, path: &str, body: Option<Value>) -> Result<HttpResponse> {
         let mut headers = self.headers();
         if body.is_some() {
@@ -368,17 +368,17 @@ impl Porchside {
 
     /// Signs in with one of the ways to do that.
     async fn enter(&self, path: &str, form: Value) -> Result<Option<User>> {
-        let answer = self
-            .send("POST", path, Some(form))
-            .await
-            .map_err(|problem| match problem {
-                // Nobody was signed in, so this is about what they typed.
-                Problem::SignedOut { reason } => Problem::Refused {
-                    status: 401,
-                    reason,
-                },
-                other => other,
-            })?;
+        let answer =
+            self.send("POST", path, Some(form))
+                .await
+                .map_err(|problem| match problem {
+                    // Nobody was signed in, so this is about what they typed.
+                    Problem::SignedOut { reason } => Problem::Refused {
+                        status: 401,
+                        reason,
+                    },
+                    other => other,
+                })?;
         if answer.status == 202 {
             return Ok(None);
         }
@@ -408,7 +408,8 @@ fn header(name: &str, value: &str) -> Header {
 fn strange() -> Problem {
     Problem::Refused {
         status: 0,
-        reason: "This Porchside answers in a way that the app doesn't know. Update both.".to_owned(),
+        reason: "This Porchside answers in a way that the app doesn't know. Update both."
+            .to_owned(),
     }
 }
 
@@ -422,7 +423,7 @@ fn someone(user: Option<User>) -> Result<User> {
 }
 
 #[uniffi::export]
-impl Porchside {
+impl Server {
     /// The session is what `session` returned earlier, if someone has signed in.
     #[uniffi::constructor]
     pub fn new(address: String, session: Option<String>, http: Arc<dyn Http>) -> Arc<Self> {
@@ -630,9 +631,7 @@ impl Porchside {
 
     /// Where to connect for a terminal. What goes there is described at `Terminal`.
     pub fn terminal_address(&self, id: i64, columns: u16, rows: u16) -> String {
-        self.live(&format!(
-            "devices/{id}/terminal?cols={columns}&rows={rows}"
-        ))
+        self.live(&format!("devices/{id}/terminal?cols={columns}&rows={rows}"))
     }
 
     /// Where to connect for a screen. What goes there is described at `Screen`.
@@ -909,7 +908,7 @@ impl Porchside {
     }
 }
 
-impl Porchside {
+impl Server {
     /// "http" becomes "ws", and "https" becomes "wss".
     fn live(&self, path: &str) -> String {
         format!("{}/api/{path}", self.address.replacen("http", "ws", 1))
@@ -934,7 +933,11 @@ mod tests {
     impl Http for Fake {
         async fn send(&self, request: HttpRequest) -> std::result::Result<HttpResponse, HttpError> {
             self.asked.lock().unwrap().push(request);
-            self.answers.lock().unwrap().pop().ok_or(HttpError::NoAnswer)
+            self.answers
+                .lock()
+                .unwrap()
+                .pop()
+                .ok_or(HttpError::NoAnswer)
         }
     }
 
@@ -949,7 +952,7 @@ mod tests {
     #[tokio::test]
     async fn signs_in_and_stays_signed_in() {
         let http = Arc::new(Fake::default());
-        let server = Porchside::new("https://home.example.com/".into(), None, http.clone());
+        let server = Server::new("https://home.example.com/".into(), None, http.clone());
         let maya = json!({ "id": 1, "name": "Maya", "is_admin": true });
         *http.answers.lock().unwrap() = vec![
             answer(200, &json!([]), Vec::new()),
@@ -983,12 +986,15 @@ mod tests {
         server.devices().await.unwrap();
         let asked = http.asked.lock().unwrap();
         assert_eq!(asked[2].address, "https://home.example.com/api/devices");
-        assert_eq!(asked[2].headers, [header("Cookie", "porchside_session=abc")]);
+        assert_eq!(
+            asked[2].headers,
+            [header("Cookie", "porchside_session=abc")]
+        );
     }
 
     #[test]
     fn makes_addresses() {
-        let server = Porchside::new(
+        let server = Server::new(
             "http://nas:8080".into(),
             Some("porchside_session=x".into()),
             Arc::new(Fake::default()),
@@ -1001,12 +1007,15 @@ mod tests {
             server.download_address(3, "/a b&c".into(), true),
             "http://nas:8080/api/devices/3/download?path=%2Fa%20b%26c&show=true"
         );
-        assert_eq!(server.live_headers()[0], header("Origin", "http://nas:8080"));
+        assert_eq!(
+            server.live_headers()[0],
+            header("Origin", "http://nas:8080")
+        );
     }
 
     #[test]
     fn says_what_the_server_says() {
-        let server = Porchside::new("http://nas".into(), None, Arc::new(Fake::default()));
+        let server = Server::new("http://nas".into(), None, Arc::new(Fake::default()));
         assert!(server.check(201, Vec::new()).is_ok());
         let problem = server
             .check(409, br#"{"error":"Something is there."}"#.to_vec())

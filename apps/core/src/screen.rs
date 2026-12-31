@@ -56,7 +56,7 @@ pub struct Frame {
     pub scale: f64,
 }
 
-/// A key, named as browsers do: "KeyA" for the place on the keyboard, and "a"
+/// A key, named as browsers do: `KeyA` for the place on the keyboard, and "a"
 /// or "A" for what it means there.
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
 pub struct Key {
@@ -122,9 +122,8 @@ impl State {
         self.pointer = to;
         self.buttons = buttons;
         let (x, y) = place(to);
-        (!is_same).then(|| {
-            json!({ "type": "pointer", "x": x, "y": y, "buttons": buttons }).to_string()
-        })
+        (!is_same)
+            .then(|| json!({ "type": "pointer", "x": x, "y": y, "buttons": buttons }).to_string())
     }
 
     fn key(&mut self, mut key: Key, down: bool) -> String {
@@ -339,9 +338,7 @@ impl Screen {
         if steps == Point::default() {
             return Vec::new();
         }
-        vec![
-            json!({ "type": "wheel", "x": steps.x as i32, "y": steps.y as i32 }).to_string(),
-        ]
+        vec![json!({ "type": "wheel", "x": steps.x as i32, "y": steps.y as i32 }).to_string()]
     }
 
     /// Zooms around a place in the window, which may have moved as well.
@@ -396,10 +393,7 @@ impl Screen {
     pub fn let_go(&self) -> Vec<String> {
         let mut state = self.state();
         let held = state.held.clone();
-        let mut messages: Vec<String> = held
-            .into_iter()
-            .map(|key| state.key(key, false))
-            .collect();
+        let mut messages: Vec<String> = held.into_iter().map(|key| state.key(key, false)).collect();
         if state.buttons != 0 {
             let place = state.pointer;
             messages.extend(state.point(place, 0));
@@ -552,7 +546,10 @@ mod tests {
     fn points_and_clicks() {
         let screen = screen();
         let told = read(&screen.point_at(200.0, 300.0, 1));
-        assert_eq!(told[0], json!({ "type": "pointer", "x": 800, "y": 50, "buttons": 1 }));
+        assert_eq!(
+            told[0],
+            json!({ "type": "pointer", "x": 800, "y": 50, "buttons": 1 })
+        );
         assert!(screen.point_at(200.0, 300.0, 1).is_empty());
         // Outside of the screen is its edge.
         let told = read(&screen.point_at(0.0, 0.0, 0));
@@ -571,7 +568,10 @@ mod tests {
         }
         assert_eq!(screen.pointer().x, 1599.0);
         let frame = screen.frame();
-        assert!((frame.x + 1600.0 * frame.scale - 400.0).abs() < 1.0, "{frame:?}");
+        assert!(
+            (frame.x + 1600.0 * frame.scale - 400.0).abs() < 1.0,
+            "{frame:?}"
+        );
     }
 
     #[test]
@@ -595,13 +595,22 @@ mod tests {
         assert_eq!(told[0]["key"], "A");
         screen.press(1);
         let told = read(&screen.let_go());
-        assert_eq!(told[0], json!({ "type": "key", "code": "ShiftLeft", "key": "Shift", "down": false }));
+        assert_eq!(
+            told[0],
+            json!({ "type": "key", "code": "ShiftLeft", "key": "Shift", "down": false })
+        );
         assert_eq!(told[1]["buttons"], 0);
         assert!(screen.let_go().is_empty());
-        let copy = vec![key("ControlLeft", "Control"), key_for_letter("C".into()).unwrap()];
+        let copy = vec![
+            key("ControlLeft", "Control"),
+            key_for_letter("C".into()).unwrap(),
+        ];
         let told = read(&screen.shortcut(copy));
         assert_eq!(told.len(), 4);
-        assert_eq!(told[2], json!({ "type": "key", "code": "KeyC", "key": "c", "down": false }));
+        assert_eq!(
+            told[2],
+            json!({ "type": "key", "code": "KeyC", "key": "c", "down": false })
+        );
     }
 
     #[test]
@@ -617,7 +626,10 @@ mod tests {
         assert_eq!(translate_key(meta.clone(), true, "windows".into()), control);
         assert_eq!(translate_key(meta.clone(), true, "macos".into()), meta);
         assert_eq!(translate_key(control.clone(), false, "macos".into()), meta);
-        assert_eq!(translate_key(control.clone(), true, "linux".into()), control);
+        assert_eq!(
+            translate_key(control.clone(), true, "linux".into()),
+            control
+        );
     }
 
     #[test]

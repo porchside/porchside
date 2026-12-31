@@ -105,10 +105,10 @@ async fn found(running: &Running) -> Found {
 }
 
 /// Signs up, and adds this computer.
-async fn set_up(running: &Running) -> (Arc<Porchside>, Device) {
+async fn set_up(running: &Running) -> (Arc<Server>, Device) {
     let found = found(running).await;
     assert!(found.status.setup_needed);
-    let server = Porchside::new(found.address, None, Client::new());
+    let server = Server::new(found.address, None, Client::new());
     let maya = server
         .set_up(CODE.into(), "Maya".into(), PASSWORD.into(), "Test".into())
         .await
@@ -158,7 +158,7 @@ async fn accounts_and_devices() {
         .set_device_access(device.id, robin.id, access.access.clone())
         .await
         .unwrap();
-    let theirs = Porchside::new(server.address(), None, Client::new());
+    let theirs = Server::new(server.address(), None, Client::new());
     let wrong = theirs
         .sign_in("Robin".into(), "wrong".into(), String::new())
         .await;
@@ -171,7 +171,7 @@ async fn accounts_and_devices() {
     assert!(theirs.people().await.is_err());
 
     // The app starts again, with what it kept.
-    let again = Porchside::new(server.address(), theirs.session(), Client::new());
+    let again = Server::new(server.address(), theirs.session(), Client::new());
     assert_eq!(again.status().await.unwrap().user, Some(robin.clone()));
     server.remove_person(robin.id).await.unwrap();
     assert!(matches!(
@@ -180,7 +180,7 @@ async fn accounts_and_devices() {
     ));
 
     // A TV asks with a code, and a phone reads a picture.
-    let tv = Porchside::new(server.address(), None, Client::new());
+    let tv = Server::new(server.address(), None, Client::new());
     let code = tv.ask_for_code("Living room TV".into()).await.unwrap();
     assert!(code.page.ends_with(&format!("/link#{}", code.code)));
     assert_eq!(tv.finish_code(code.secret.clone()).await.unwrap(), None);
@@ -284,7 +284,11 @@ async fn files() {
         .await
         .unwrap();
     let names = |listing: Listing| -> Vec<String> {
-        listing.entries.into_iter().map(|entry| entry.name).collect()
+        listing
+            .entries
+            .into_iter()
+            .map(|entry| entry.name)
+            .collect()
     };
     let listing = names(server.files(device.id, home.path.clone()).await.unwrap());
     assert!(listing.contains(&"moved.txt".to_owned()));
@@ -302,7 +306,7 @@ async fn files() {
 type Socket =
     tokio_tungstenite::WebSocketStream<tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>>;
 
-async fn connect(server: &Porchside, address: String) -> Socket {
+async fn connect(server: &Server, address: String) -> Socket {
     let mut request = address.into_client_request().unwrap();
     for header in server.live_headers() {
         let name: reqwest::header::HeaderName = header.name.parse().unwrap();

@@ -13,7 +13,7 @@ final class Pictures: AppTests {
     /// Opens something on a page.
     private func open(_ name: String) {
         #if os(tvOS)
-        choose(find(name), .down, .right, .left, .up)
+        choose(find(name))
         #else
         see(find(name)).tap()
         #endif
@@ -37,7 +37,7 @@ final class Pictures: AppTests {
         #if os(tvOS)
         try await World.signIn(as: "Maya")
         app.launch()
-        choose(app.buttons["Find it"], .down)
+        choose(app.buttons["Find it"])
         let code = see(find("code")).label
         see(find("squares"))
         try await still("code")
@@ -116,7 +116,7 @@ final class Tour: AppTests {
         go(to: "Movies")
         see(find("film Sintel"))
         try await press(.left)
-        reach(app.buttons["device Attic server"], [.down, .left])
+        reach(app.buttons["device Attic server"])
         try await Task.sleep(for: .seconds(3))
         print("The tour begins at \(Date.now.timeIntervalSince1970)")
         try await press(.right, 3)

@@ -62,7 +62,7 @@ class AppTests: XCTestCase {
         app.open(link.url!)
         let yes = see(app.alerts.buttons["Sign in"])
         #if os(tvOS)
-        choose(yes, .left, .up, .right)
+        choose(yes)
         #else
         yes.tap()
         #endif
@@ -110,30 +110,43 @@ class AppTests: XCTestCase {
 
     let remote = XCUIRemote.shared
 
-    /// Moves until something is chosen. The ways are tried one after the other.
-    func reach(_ thing: XCUIElement, _ ways: [XCUIRemote.Button], file: StaticString = #filePath, line: UInt = #line) {
-        // What is further down isn't there until someone gets near it.
-        _ = thing.waitForExistence(timeout: 20)
-        for _ in 0 ..< 4 {
-            for way in ways {
-                for _ in 0 ..< 6 {
-                    if thing.exists, thing.hasFocus { return }
-                    remote.press(way)
-                }
+    /// Moves towards something, like someone who looks at the TV.
+    func reach(_ thing: XCUIElement, file: StaticString = #filePath, line: UInt = #line) {
+        _ = thing.waitForExistence(timeout: 10)
+        let chosen = app.descendants(matching: .any).matching(NSPredicate(format: "hasFocus == true"))
+        var before = CGRect.null
+        var isAcross = false
+        for _ in 0 ..< 40 {
+            // What is further down isn't there until someone gets near it.
+            guard thing.exists else {
+                remote.press(.down)
+                continue
             }
+            if thing.hasFocus { return }
+            let here = chosen.allElementsBoundByIndex.last?.frame ?? .null
+            // There is nothing in that direction, so the other one comes first.
+            if here == before { isAcross.toggle() }
+            before = here
+            remote.press(here.isNull ? .down : way(from: here, to: thing.frame, isAcross: isAcross))
         }
-        see(thing, seconds: 5, file: file, line: line)
-        XCTAssertTrue(thing.hasFocus, "The remote can't get to \(thing)", file: file, line: line)
+        XCTFail("The remote can't get to \(thing)", file: file, line: line)
     }
 
-    func choose(_ thing: XCUIElement, _ ways: XCUIRemote.Button..., file: StaticString = #filePath, line: UInt = #line) {
-        reach(thing, ways, file: file, line: line)
+    private func way(from: CGRect, to: CGRect, isAcross: Bool) -> XCUIRemote.Button {
+        let (right, down) = (to.midX - from.midX, to.midY - from.midY)
+        let across: XCUIRemote.Button? = abs(right) * 4 < from.width + to.width ? nil : right > 0 ? .right : .left
+        let along: XCUIRemote.Button? = abs(down) * 4 < from.height + to.height ? nil : down > 0 ? .down : .up
+        return (isAcross ? across ?? along : along ?? across) ?? (abs(down) > abs(right) ? (down > 0 ? .down : .up) : right > 0 ? .right : .left)
+    }
+
+    func choose(_ thing: XCUIElement, file: StaticString = #filePath, line: UInt = #line) {
+        reach(thing, file: file, line: line)
         remote.press(.select)
     }
 
     func go(to room: String) {
         for _ in 0 ..< 6 where !app.tabBars.buttons.allElementsBoundByIndex.contains(where: \.hasFocus) { remote.press(.up) }
-        reach(app.tabBars.buttons[room], [.right, .left])
+        reach(app.tabBars.buttons[room])
     }
     #else
     // With fingers

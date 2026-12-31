@@ -101,7 +101,7 @@ private fun DeviceCard(home: Home, device: Device) {
     }
     if (isTv) {
         Box {
-            Tile({ home.open(Route.DevicePage(device.id)) }, Modifier.fillMaxWidth().testTag("device ${device.name}"), { isOpen = true }) { picture() }
+            Tile({ home.open(Route.DevicePage(device.id)) }, Modifier.fillMaxWidth().testTag("device ${device.name}"), { isOpen = true }, spot = "device ${device.id}") { picture() }
             Menu(uses.map { use -> Action(use.title, use.sign) { use.open(home, device) } }, isOpen) { isOpen = false }
         }
         return

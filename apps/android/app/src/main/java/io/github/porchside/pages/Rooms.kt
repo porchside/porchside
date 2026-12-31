@@ -8,6 +8,8 @@ import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -35,6 +37,7 @@ import androidx.compose.material3.NavigationRailItem
 import androidx.compose.material3.Text
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -70,12 +73,15 @@ import io.github.porchside.films.MoviesPage
 import io.github.porchside.films.PlayerPage
 import io.github.porchside.films.ShowPage
 import io.github.porchside.look.Dark
+import io.github.porchside.look.LocalSpot
 import io.github.porchside.look.Sign
 import io.github.porchside.look.SignButton
 import io.github.porchside.look.Space
 import io.github.porchside.look.Words
 import io.github.porchside.look.colours
 import io.github.porchside.look.isTv
+import io.github.porchside.look.rememberSpot
+import io.github.porchside.look.ring
 import io.github.porchside.screen.ScreenPage
 import io.github.porchside.settings.SettingsPage
 import io.github.porchside.settings.Licences
@@ -112,22 +118,7 @@ fun Rooms(door: Door, home: Home) {
     val kept = rememberSaveableStateHolder()
     val page: @Composable () -> Unit = {
         kept.SaveableStateProvider("${home.room} ${home.path.size} $route") {
-            when (route) {
-                null -> when (home.room) {
-                    Room.DEVICES -> DevicesPage(home)
-                    Room.MOVIES -> MoviesPage(home)
-                    Room.SETTINGS -> SettingsPage(home)
-                }
-                is Route.DevicePage -> DevicePage(home, route.id)
-                is Route.Files -> FilesPage(home, route.device, route.path)
-                is Route.Show -> ShowPage(home, route.title)
-                is Route.Settings -> PartPage(door, home, route.part)
-                Route.Licences -> Licences(home)
-                is Route.File -> Viewer(home, route.name, route.address, route.kind)
-                is Route.Film -> Dark { PlayerPage(home, route.id) }
-                is Route.Screen -> Dark { ScreenPage(home, route.device) }
-                is Route.Terminal -> Dark { TerminalPage(home, route.device) }
-            }
+            CompositionLocalProvider(LocalSpot provides rememberSpot()) { Page(door, home, route) }
         }
     }
     val isWide = with(LocalWindowInfo.current.containerDpSize) { width >= 600.dp && height >= 360.dp }
@@ -136,15 +127,19 @@ fun Rooms(door: Door, home: Home) {
             route?.isWhole == true -> page()
             isWide || isTv -> Row {
                 NavigationRail(containerColor = colours.surface) {
-                    Column(Modifier.padding(top = 16.dp), Arrangement.spacedBy(8.dp)) {
+                    Column(if (isTv) Modifier.padding(start = 14.dp, top = 28.dp, end = 4.dp) else Modifier.padding(top = 16.dp), Arrangement.spacedBy(8.dp)) {
                         for ((room, name, sign) in rooms) {
+                            val source = remember { MutableInteractionSource() }
+                            val isFocused by source.collectIsFocusedAsState()
                             NavigationRailItem(
-                                home.room == room, { home.go(room) }, { Sign(sign) }, label = { Text(name) }, modifier = Modifier.testTag("room $name"),
+                                home.room == room, { home.go(room) }, { Sign(sign) }, label = { Text(name) }, interactionSource = source,
+                                modifier = Modifier.testTag("room $name").ring(isFocused, Space.small, colours.lamp),
                             )
                         }
                     }
                 }
-                Box(Modifier.weight(1f)) { page() }
+                // Some TVs cut off a little at the edges.
+                Box(Modifier.weight(1f).then(if (isTv) Modifier.padding(top = 18.dp, end = 26.dp) else Modifier)) { page() }
             }
             else -> Column {
                 Box(Modifier.weight(1f)) { page() }
@@ -160,6 +155,24 @@ fun Rooms(door: Door, home: Home) {
         if (route?.isWhole != true) TransferPill(home, Modifier.align(Alignment.BottomCenter).padding(bottom = if (isWide) 20.dp else 110.dp))
         Notes(home)
     }
+}
+
+@Composable
+private fun Page(door: Door, home: Home, route: Route?) = when (route) {
+    null -> when (home.room) {
+        Room.DEVICES -> DevicesPage(home)
+        Room.MOVIES -> MoviesPage(home)
+        Room.SETTINGS -> SettingsPage(home)
+    }
+    is Route.DevicePage -> DevicePage(home, route.id)
+    is Route.Files -> FilesPage(home, route.device, route.path)
+    is Route.Show -> ShowPage(home, route.title)
+    is Route.Settings -> PartPage(door, home, route.part)
+    Route.Licences -> Licences(home)
+    is Route.File -> Viewer(home, route.name, route.address, route.kind)
+    is Route.Film -> Dark { PlayerPage(home, route.id) }
+    is Route.Screen -> Dark { ScreenPage(home, route.device) }
+    is Route.Terminal -> Dark { TerminalPage(home, route.device) }
 }
 
 /** Something that happened, for a few seconds. */

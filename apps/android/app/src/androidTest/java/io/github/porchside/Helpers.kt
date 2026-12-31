@@ -2,6 +2,7 @@ package io.github.porchside
 
 import android.content.Intent
 import android.graphics.Bitmap
+import android.graphics.Rect
 import android.net.Uri
 import android.os.SystemClock
 import android.view.KeyEvent
@@ -104,13 +105,17 @@ abstract class AppTests {
 
     fun hold(what: BySelector) = again { see(what).longClick() }
 
+    private val doneKey = By.res("com.google.android.inputmethod.latin:id/key_pos_ime_action")
+
     fun type(text: String, into: String) {
         tap(tag(into))
+        // The very first time, the keyboard takes a while, and needs a second tap.
+        if (!phone.wait(Until.hasObject(doneKey), 8_000)) tap(tag(into))
         again { see(tag(into)).text = text }
     }
 
     /** The key at the lower right of the keyboard on the screen. */
-    fun done() = tap(By.res("com.google.android.inputmethod.latin:id/key_pos_ime_action"))
+    fun done() = tap(doneKey)
 
     /** Things move while pages open. */
     private fun again(work: () -> Unit) {
@@ -191,19 +196,28 @@ abstract class AppTests {
         SystemClock.sleep(150)
     }
 
-    /** Moves until something is chosen, and presses it. */
-    fun choose(what: BySelector, vararg ways: Int) {
-        see(what)
-        repeat(4) {
-            for (way in ways) {
-                repeat(6) {
-                    if (isChosen(what)) return press(KeyEvent.KEYCODE_DPAD_CENTER)
-                    press(way)
-                }
-            }
+    /** Moves towards something, like someone who looks at the TV, and presses it. */
+    fun choose(what: BySelector) {
+        phone.wait(Until.hasObject(what), 10_000)
+        var before: String? = null
+        var isAcross = false
+        repeat(50) {
+            if (isChosen(what)) return press(KeyEvent.KEYCODE_DPAD_CENTER)
+            val goal = runCatching { phone.findObject(what)?.visibleBounds }.getOrNull()
+            val chosen = runCatching { phone.findObject(By.focused(true))?.let { "${it.resourceName} ${it.visibleBounds}" to it.visibleBounds } }.getOrNull()
+            // There is nothing in that direction, so the other one comes first.
+            if (chosen != null && chosen.first == before) isAcross = !isAcross
+            before = chosen?.first
+            press(if (goal == null || chosen == null) DOWN else way(chosen.second, goal, isAcross))
         }
-        if (!isChosen(what)) throw AssertionError("The remote can't get to $what")
-        press(KeyEvent.KEYCODE_DPAD_CENTER)
+        throw AssertionError("The remote can't get to $what")
+    }
+
+    private fun way(from: Rect, to: Rect, isAcross: Boolean): Int {
+        val (right, down) = to.centerX() - from.centerX() to to.centerY() - from.centerY()
+        val across = if (abs(right) * 4 < from.width() + to.width()) null else if (right > 0) RIGHT else LEFT
+        val along = if (abs(down) * 4 < from.height() + to.height()) null else if (down > 0) DOWN else UP
+        return (if (isAcross) across ?: along else along ?: across) ?: if (abs(down) > abs(right)) (if (down > 0) DOWN else UP) else if (right > 0) RIGHT else LEFT
     }
 
     private fun isChosen(what: BySelector) = runCatching {

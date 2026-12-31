@@ -69,7 +69,7 @@ fun MoviesPage(home: Home) {
             wide("carry on") { Heading("Carry on watching") }
             wide("started") {
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(Space.gap)) {
-                    items(shelf.carryOn.take(12), { it.key }) { FilmCard(home, it, it.title, Modifier.width(126.dp)) }
+                    items(shelf.carryOn.take(12), { it.key }) { FilmCard(home, it, it.title, Modifier.width(126.dp), onShelf = true) }
                 }
             }
             wide("everything") { Heading("Everything") }

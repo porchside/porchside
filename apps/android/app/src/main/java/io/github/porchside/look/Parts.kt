@@ -65,6 +65,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
@@ -107,6 +108,7 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import io.github.porchside.R
 import io.github.porchside.base.Home
+import io.github.porchside.base.quietly
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
@@ -118,8 +120,7 @@ fun Sign(@DrawableRes id: Int, name: String? = null, size: Dp = 24.dp, tint: Col
 fun SignButton(@DrawableRes id: Int, name: String, tint: Color = colours.ink, onClick: () -> Unit) {
     val source = remember { MutableInteractionSource() }
     val isFocused by source.collectIsFocusedAsState()
-    val ring = if (isFocused) Modifier.border(3.dp, colours.lamp, CircleShape) else Modifier
-    IconButton(onClick, Modifier.size(48.dp).then(ring), interactionSource = source) { Sign(id, name, 22.dp, tint) }
+    IconButton(onClick, Modifier.size(48.dp).ring(isFocused, CircleShape, colours.lamp), interactionSource = source) { Sign(id, name, 22.dp, tint) }
 }
 
 @Composable
@@ -133,9 +134,22 @@ fun Heading(text: String, modifier: Modifier = Modifier) = Text(text, modifier.s
 @Composable
 fun Tile(
     onClick: () -> Unit, modifier: Modifier = Modifier, onHold: (() -> Unit)? = null, enabled: Boolean = true, chosen: Boolean = false,
-    plain: Boolean = false, shape: Shape = Space.card, content: @Composable ColumnScope.() -> Unit,
+    plain: Boolean = false, shape: Shape = Space.card, spot: String? = null, content: @Composable ColumnScope.() -> Unit,
 ) {
     val source = remember { MutableInteractionSource() }
+    val focus = remember { FocusRequester() }
+    val page = LocalSpot.current.takeIf { spot != null && enabled }
+    LaunchedEffect(page, spot) {
+        if (page == null || page.isTaken || (page.last != null && page.last != spot)) return@LaunchedEffect
+        page.isTaken = true
+        withFrameNanos {}
+        quietly { focus.requestFocus() }
+    }
+    val watched = if (page == null) Modifier else Modifier.focusRequester(focus).onFocusChanged {
+        if (!it.isFocused) return@onFocusChanged
+        page.last = spot
+        page.isTaken = true
+    }
     val isFocused by source.collectIsFocusedAsState()
     val size by animateFloatAsState(if (isFocused && isTv) 1.05f else 1f, label = "focus")
     val line = when {
@@ -146,6 +160,7 @@ fun Tile(
     }
     Column(
         modifier
+            .then(watched)
             .scale(size)
             .clip(shape)
             .background(if (chosen) colours.softLeaf else if (plain) Color.Transparent else colours.surface)
@@ -302,22 +317,32 @@ fun MomentSlider(share: Float, modifier: Modifier = Modifier, enabled: Boolean =
 }
 
 @Composable
-fun Toggle(text: String, on: Boolean, onChange: (Boolean) -> Unit) = Row(
-    Modifier.fillMaxWidth().clip(Space.small)
-        .combinedClickable(onClick = { onChange(!on) }, role = Role.Switch)
-        .padding(vertical = 6.dp, horizontal = 4.dp),
-    Arrangement.spacedBy(12.dp), Alignment.CenterVertically,
-) {
-    Text(text, Modifier.weight(1f))
-    Switch(on, null)
+fun Toggle(text: String, on: Boolean, onChange: (Boolean) -> Unit) {
+    val source = remember { MutableInteractionSource() }
+    val isFocused by source.collectIsFocusedAsState()
+    Row(
+        Modifier.fillMaxWidth().ring(isFocused, Space.small, colours.lamp).clip(Space.small)
+            .combinedClickable(source, ripple(), role = Role.Switch, onClick = { onChange(!on) })
+            .padding(vertical = 6.dp, horizontal = 4.dp),
+        Arrangement.spacedBy(12.dp), Alignment.CenterVertically,
+    ) {
+        Text(text, Modifier.weight(1f))
+        Switch(on, null)
+    }
 }
+
+/** Shows what a remote or a keyboard has chosen. */
+fun Modifier.ring(isFocused: Boolean, shape: Shape, colour: Color) = if (isFocused) border(3.dp, colour, shape) else this
 
 /** One of a few. */
 @Composable
 fun <T> Choose(all: List<Pair<T, String>>, chosen: T, modifier: Modifier = Modifier, onChoose: (T) -> Unit) =
     SingleChoiceSegmentedButtonRow(modifier.fillMaxWidth()) {
         all.forEachIndexed { place, (value, name) ->
-            SegmentedButton(value == chosen, { onChoose(value) }, SegmentedButtonDefaults.itemShape(place, all.size)) { Text(name, maxLines = 1) }
+            val source = remember { MutableInteractionSource() }
+            val isFocused by source.collectIsFocusedAsState()
+            val shape = SegmentedButtonDefaults.itemShape(place, all.size)
+            SegmentedButton(value == chosen, { onChoose(value) }, shape, Modifier.ring(isFocused, shape, colours.lamp), interactionSource = source) { Text(name, maxLines = 1) }
         }
     }
 

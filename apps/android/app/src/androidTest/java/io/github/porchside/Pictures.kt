@@ -37,10 +37,10 @@ class Pictures : AppTests() {
 
     private fun openHome() = openHome("Maya", "Attic server")
 
-    private fun open(what: BySelector) = if (isTv) choose(what, RIGHT, DOWN, LEFT, UP) else tap(what)
+    private fun open(what: BySelector) = if (isTv) choose(what) else tap(what)
 
     private fun openMovies() {
-        if (isTv) choose(tag("room Movies"), LEFT, DOWN, UP) else tap(tag("room Movies"))
+        if (isTv) choose(tag("room Movies")) else tap(tag("room Movies"))
         see(tag("film Sintel"))
     }
 
@@ -55,7 +55,7 @@ class Pictures : AppTests() {
         if (isTv) {
             ask("login", mapOf("name" to "Maya", "password" to password))
             openApp()
-            choose(By.text("Find it"), DOWN, UP)
+            choose(By.text("Find it"))
             val code = see(tag("code")).text
             see(tag("squares"))
             still("code")
@@ -107,7 +107,7 @@ class Pictures : AppTests() {
         open(server)
         open(tag("use Screen"))
         if (isTv) {
-            choose(tag("screen password"), DOWN, UP)
+            choose(tag("screen password"))
             keys(screenPassword)
         } else {
             phone.setOrientationLeft()
@@ -133,7 +133,7 @@ class Pictures : AppTests() {
         // Its posters are there from now on.
         openMovies()
         SystemClock.sleep(3_000)
-        choose(tag("room Devices"), LEFT, UP)
+        choose(tag("room Devices"))
         slowly(RIGHT, 1)
         val film = File(pictures, "tour.mp4")
         val recording = thread { shell("screenrecord --size 1280x720 --bit-rate 12000000 --time-limit 90 ${film.path}") }
@@ -141,9 +141,9 @@ class Pictures : AppTests() {
         slowly(RIGHT, 2)
         slowly(DOWN, 1)
         slowly(LEFT, 3)
-        choose(tag("room Movies"), DOWN)
+        choose(tag("room Movies"))
         SystemClock.sleep(1_000)
-        slowly(RIGHT, 3)
+        slowly(RIGHT, 2)
         slowly(LEFT, 2)
         press(KeyEvent.KEYCODE_DPAD_CENTER)
         see(By.textStartsWith("Subtitles come from"), 60)

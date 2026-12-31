@@ -17,7 +17,7 @@ class TvTests : AppTests() {
         openApp()
         see(tag("address"))
         picture("welcome")
-        choose(By.text("Find it"), DOWN, UP)
+        choose(By.text("Find it"))
         val code = see(tag("code")).text
         see(tag("squares"))
         picture("code")
@@ -31,11 +31,11 @@ class TvTests : AppTests() {
     @Test
     fun test2Films() {
         openHome()
-        choose(tag("room Movies"), LEFT, DOWN, UP)
+        choose(tag("room Movies"))
         see(tag("film Paper Lanterns"))
         picture("movies")
         for (title in listOf("Paper Lanterns", "Night Garden", "Old Reel")) {
-            choose(tag("film $title"), RIGHT, DOWN, LEFT, UP)
+            choose(tag("film $title"))
             watch(from = 3.0)
             picture("film $title")
             press(KeyEvent.KEYCODE_MEDIA_FAST_FORWARD)
@@ -49,19 +49,19 @@ class TvTests : AppTests() {
     @Test
     fun test3FilesAndTerminal() {
         openHome()
-        choose(tag("device Attic"), RIGHT, DOWN, LEFT, UP)
+        choose(tag("device Attic"))
         see(tag("use Files"))
         picture("device")
-        choose(tag("use Files"), RIGHT, DOWN, LEFT, UP)
-        choose(tag("file Notes"), RIGHT, DOWN, LEFT, UP)
-        choose(tag("file garden.txt"), RIGHT, DOWN, LEFT, UP)
+        choose(tag("use Files"))
+        choose(tag("file Notes"))
+        choose(tag("file garden.txt"))
         see(By.textContains("Water the tomatoes"))
         picture("text")
         press(BACK, 3)
-        choose(tag("use Terminal"), RIGHT, DOWN, LEFT, UP)
+        choose(tag("use Terminal"))
         val shown = { phone.findObject(tag("terminal"))?.text ?: "" }
         until("there is a prompt") { "$" in shown() }
-        choose(tag("command"), DOWN, LEFT, UP)
+        choose(tag("command"))
         keys("echo sum-\$((40 + 2))")
         done()
         until("the sum is there") { "sum-42" in shown() }
@@ -71,9 +71,9 @@ class TvTests : AppTests() {
     @Test
     fun test4Screen() {
         openHome()
-        choose(tag("device Attic"), RIGHT, DOWN, LEFT, UP)
-        choose(tag("use Screen"), RIGHT, DOWN, LEFT, UP)
-        choose(tag("screen password"), DOWN, UP)
+        choose(tag("device Attic"))
+        choose(tag("use Screen"))
+        choose(tag("screen password"))
         keys(screenPassword)
         done()
         until("the screen is open", 60) { !phone.hasObject(tag("screen password")) && phone.hasObject(tag("screen")) }
@@ -84,14 +84,14 @@ class TvTests : AppTests() {
         press(BACK)
         see(By.text("Back to the screen"))
         picture("screen, tools")
-        choose(By.text("Close the screen"), DOWN, UP)
+        choose(By.text("Close the screen"))
         see(tag("use Screen"))
     }
 
     @Test
     fun test5Settings() {
         openHome()
-        choose(tag("room Settings"), LEFT, DOWN, UP)
+        choose(tag("room Settings"))
         see(tag("settings Phones and TVs"))
         picture("settings")
     }

@@ -321,7 +321,7 @@ private fun FileTile(home: Home, entry: Entry, isList: Boolean, picture: String?
     val date = remember(entry) { date(entry.modified) }
     Tile(
         onClick, Modifier.fillMaxWidth().alpha(if (entry.name.startsWith(".")) 0.6f else 1f).testTag("file ${entry.name}"), onHold,
-        chosen = isChosen == true, plain = true, shape = Space.small,
+        chosen = isChosen == true, plain = true, shape = Space.small, spot = entry.name,
     ) {
         if (isList) {
             Row(Modifier.fillMaxWidth().padding(8.dp), Arrangement.spacedBy(14.dp), Alignment.CenterVertically) {

@@ -101,7 +101,7 @@ private fun Keys(line: TerminalLine) = Row(
 ) {
     if (isTv) {
         var command by remember { mutableStateOf("") }
-        Field("Type a command", command, Modifier.width(360.dp), tag = "command", onDone = {
+        Field("Type a command", command, Modifier.width(360.dp), tag = "command", first = true, onDone = {
             line.type(command, TerminalLine.NOTHING)
             line.press(TerminalKey.ENTER)
             command = ""

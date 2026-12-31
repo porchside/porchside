@@ -85,7 +85,14 @@ fun ScreenPage(home: Home, device: Device) {
     Column(Modifier.fillMaxSize().background(Color.Black).then(if (isTv) Modifier else Modifier.safeDrawingPadding().imePadding())) {
         if (!isTv) Bar(home, line)
         Box(Modifier.weight(1f).fillMaxWidth(), Alignment.Center) {
-            AndroidView({ ScreenView(it, line) { hasTools = true }.also { made -> line.surface = made } }, Modifier.fillMaxSize())
+            AndroidView(
+                { ScreenView(it, line) { hasTools = true }.also { made -> line.surface = made } }, Modifier.fillMaxSize(),
+                // It would keep a remote from getting to what is in front of it.
+                update = {
+                    it.isFocusableInTouchMode = isOpen
+                    it.isFocusable = isOpen
+                },
+            )
             when (line.stage) {
                 ScreenLine.Stage.OPEN -> {}
                 ScreenLine.Stage.LOOKING, ScreenLine.Stage.OPENING -> Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(14.dp)) {
@@ -151,12 +158,12 @@ private fun ColumnScope.SignIn(line: ScreenLine) {
     }
     if (way.needs == ScreenNeeds.ACCOUNT) {
         Muted("With the name and password that you use on $name itself.")
-        Field("Name on $name", line.username, tag = "screen name") { line.username = it }
+        Field("Name on $name", line.username, tag = "screen name", first = isTv) { line.username = it }
     } else if (way.needs == ScreenNeeds.PASSWORD) {
         Muted("With the password that was chosen for sharing the screen of $name.")
     }
     if (way.needs != ScreenNeeds.NOTHING) {
-        Field("Password", line.password, secret = true, tag = "screen password", onDone = { if (canOpen) line.open() }) { line.password = it }
+        Field("Password", line.password, secret = true, tag = "screen password", first = isTv && way.needs == ScreenNeeds.PASSWORD, onDone = { if (canOpen) line.open() }) { line.password = it }
         Muted("Porchside passes it on and doesn't keep it.", small = true)
     }
     MainButton("Show the screen", enabled = canOpen) { line.open() }

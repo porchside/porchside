@@ -47,8 +47,6 @@ class ScreenView(context: Context, private val line: ScreenLine, private val onT
     private val hold = Runnable { if (line.fingers.hold()) performHapticFeedback(HapticFeedbackConstants.LONG_PRESS) }
 
     init {
-        isFocusable = true
-        isFocusableInTouchMode = true
         defaultFocusHighlightEnabled = false
         contentDescription = "The screen of ${line.device.name}"
     }

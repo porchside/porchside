@@ -80,7 +80,7 @@ fun SettingsPage(home: Home) {
     }
     GridPage("Settings") {
         items(parts, { it.name }) { part ->
-            Tile({ home.open(Route.Settings(part)) }, Modifier.fillMaxWidth().testTag("settings ${part.title}")) {
+            Tile({ home.open(Route.Settings(part)) }, Modifier.fillMaxWidth().testTag("settings ${part.title}"), spot = part.name) {
                 Column(Modifier.padding(20.dp), Arrangement.spacedBy(16.dp)) {
                     Sign(part.sign, size = 30.dp, tint = colours.leaf)
                     Text(part.title, style = Words.card)
@@ -257,8 +257,9 @@ private fun People(home: Home) {
             Toggle("Admin: can use every device and change everything", isAdmin) { isAdmin = it }
             WorkButton(home, "Add", enabled = name.isNotEmpty() && password.isNotEmpty()) {
                 home.server.addPerson(name, password, isAdmin)
-                isAdding = false
                 load()
+                // Last, because this stops what the form is doing.
+                isAdding = false
             }
         }
     }

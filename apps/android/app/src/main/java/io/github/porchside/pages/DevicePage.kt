@@ -97,7 +97,7 @@ fun DevicePage(home: Home, id: Long) {
             }
         }
         items(device.uses(home), { it.name }) { use ->
-            Tile({ use.open(home, device) }, Modifier.fillMaxWidth().heightIn(min = 128.dp).testTag("use ${use.title}")) {
+            Tile({ use.open(home, device) }, Modifier.fillMaxWidth().heightIn(min = 128.dp).testTag("use ${use.title}"), spot = use.name) {
                 Column(Modifier.padding(16.dp)) {
                     Sign(use.sign, size = 28.dp, tint = colours.leaf)
                     Text(use.title, Modifier.padding(top = 12.dp), style = Words.card)

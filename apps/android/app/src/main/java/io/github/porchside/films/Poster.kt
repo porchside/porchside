@@ -78,7 +78,7 @@ private fun Made(title: String, note: String) = BoxWithConstraints(Modifier.fill
 
 /** One film or episode, with how far someone has come. */
 @Composable
-fun FilmCard(home: Home, title: Title, name: String, modifier: Modifier = Modifier, onShow: Boolean = false) {
+fun FilmCard(home: Home, title: Title, name: String, modifier: Modifier = Modifier, onShow: Boolean = false, onShelf: Boolean = false) {
     val item = title.copies.first()
     var isOpen by remember { mutableStateOf(false) }
     val about = when {
@@ -88,8 +88,14 @@ fun FilmCard(home: Home, title: Title, name: String, modifier: Modifier = Modifi
         else -> item.year?.toString() ?: ""
     }
     Box(modifier) {
-        CoverCard(name, about, { home.open(Route.Film(item.id)) }, { isOpen = true }, item.online, "film $name") {
-            Poster(home, item, title.title, if (item.episode == null) item.year?.toString() ?: "" else "S${item.season ?: 1} E${item.episode}")
+        CoverCard(name, about, { home.open(Route.Film(item.id)) }, { isOpen = true }, item.online, "film $name", "${if (onShelf) "shelf" else "film"} ${title.key}") {
+            val note = when {
+                // There is something else in its place.
+                finished(item) || watched(item) > 0.01 -> ""
+                item.episode == null -> item.year?.toString() ?: ""
+                else -> "S${item.season ?: 1} E${item.episode}"
+            }
+            Poster(home, item, title.title, note)
             Progress(item, Modifier.align(Alignment.BottomCenter))
         }
         val copies = title.copies.filter { it.online }
@@ -113,9 +119,9 @@ private fun Progress(item: Media, modifier: Modifier) {
 /** A picture with words below it. */
 @Composable
 fun CoverCard(
-    name: String, about: String, onClick: () -> Unit, onHold: (() -> Unit)? = null, enabled: Boolean = true, tag: String,
+    name: String, about: String, onClick: () -> Unit, onHold: (() -> Unit)? = null, enabled: Boolean = true, tag: String, spot: String = tag,
     cover: @Composable BoxScope.() -> Unit,
-) = Tile(onClick, Modifier.fillMaxWidth().testTag(tag), onHold, enabled, plain = true, shape = Space.small) {
+) = Tile(onClick, Modifier.fillMaxWidth().testTag(tag), onHold, enabled, plain = true, shape = Space.small, spot = spot) {
     Box(content = cover)
     Column(Modifier.padding(4.dp, 7.dp)) {
         Text(name, style = Words.card, maxLines = 2, overflow = TextOverflow.Ellipsis)

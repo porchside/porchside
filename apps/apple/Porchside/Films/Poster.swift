@@ -66,7 +66,7 @@ struct FilmCard: View {
         if let item = title.copies.first {
             Button { home.showing = .film(item.id) } label: {
                 CoverCard(name: name, about: about(item)) {
-                    Poster(item: item, title: title.title, note: item.episode == nil ? item.year.map(String.init) ?? "" : "S\(item.season ?? 1) E\(item.episode ?? 0)")
+                    Poster(item: item, title: title.title, note: note(item))
                         .overlay(alignment: .bottom) { progress(item) }
                 }
             }
@@ -86,6 +86,12 @@ struct FilmCard: View {
         if !item.online { return "\(item.device) is off" }
         if item.episode != nil { return isOnShow ? "" : mediaLabel(item: item) }
         return item.year.map(String.init) ?? ""
+    }
+
+    private func note(_ item: Media) -> String {
+        // There is something else in its place.
+        if finished(item: item) || watched(item: item) > 0.01 { return "" }
+        return item.episode.map { "S\(item.season ?? 1) E\($0)" } ?? item.year.map(String.init) ?? ""
     }
 
     @ViewBuilder

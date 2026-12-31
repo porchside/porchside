@@ -7,7 +7,7 @@ struct DevicesPage: View {
     @State private var isAdding = false
 
     #if os(tvOS)
-    private let columns = [GridItem(.adaptive(minimum: 400), spacing: Space.gap)]
+    private let columns: [GridItem] = []
     #else
     @Environment(\.horizontalSizeClass) private var width
     private var columns: [GridItem] {
@@ -68,9 +68,7 @@ struct DevicesPage: View {
                 if groups.count > 1 || !group.id.isEmpty {
                     Text(group.id.isEmpty ? "Other devices" : group.id).font(.sectionTitle).accessibilityAddTraits(.isHeader)
                 }
-                LazyVGrid(columns: columns, spacing: Space.gap) {
-                    ForEach(group.devices, id: \.id) { DeviceCard(device: $0) }
-                }
+                Tiles(items: group.devices, id: \.id, columns: columns, onTV: 3) { DeviceCard(device: $0) }
             }
         }
         if groups.isEmpty { Text("Nothing matches “\(words)”.").foregroundStyle(.muted) }

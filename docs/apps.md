@@ -17,6 +17,18 @@ They aren't in the app stores yet. Until then, you can build them yourself.
 
 Under Phones and TVs you also see what is signed in, and can sign it out.
 
+## What works where
+
+All of them do the same things. Only how they are used is different:
+
+| | Phones and tablets | TVs |
+| --- | --- | --- |
+| Movies with subtitles | Upright or sideways | With the remote's play and skip buttons |
+| Files | Look at them, move and rename them, send them to a device, or from and to the phone | The same, but only between devices |
+| Terminal | With extra keys, such as Ctrl, Esc and arrows | With a line to type commands into, or a real keyboard |
+| Screens | A tap clicks, one finger scrolls and two zoom. Or use it like a touchpad | The remote moves the pointer. Keyboards work too, and on Android TV also a mouse |
+| Devices, people and settings | Everything | Everything |
+
 ## Build them
 
 Everything that isn't about how things look is in `apps/core`, which is written
@@ -45,4 +57,6 @@ Run `build-core.sh` again after changing something in `apps/core`.
 
 `apple.yml` and `android.yml` in `.github/workflows` build them, and use them
 like a person does: on a simulated iPhone, Apple TV, Android phone and Android
-TV, with a real server and real computers. They keep pictures of what was shown.
+TV, with a real server and real computers. The Android phone also turns into a
+tablet for a while, and the small app that people would get is started as well.
+Pictures of what was shown are kept for a week.

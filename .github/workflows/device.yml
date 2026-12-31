@@ -103,10 +103,11 @@ jobs:
             which=(-skip-testing:Tests/Pictures -skip-testing:Tests/Tour)
           fi
           cd apps/apple
+          # Whatever hangs is stopped, so that the others still run.
           xcodebuild test-without-building -project Porchside.xcodeproj -scheme Porchside -destination "$DESTINATION" "${which[@]}" \
-            -derivedDataPath "$RUNNER_TEMP/build" -resultBundlePath "$RUNNER_TEMP/result.xcresult" > "$RUNNER_TEMP/test.log" 2>&1 || failed=1
-          grep -E "^Test Case|error:|isn't there|Executed" "$RUNNER_TEMP/test.log" | cut -c1-400
-          [ -z "${failed:-}" ]
+            -test-timeouts-enabled YES -default-test-execution-time-allowance 300 -maximum-test-execution-time-allowance 480 \
+            -derivedDataPath "$RUNNER_TEMP/build" -resultBundlePath "$RUNNER_TEMP/result.xcresult" 2>&1 | tee "$RUNNER_TEMP/test.log" |
+            grep --line-buffered -E "^Test Case|: error:|isn't there|Executed" | sed -l -E 's/^(.{600}).*/\1/'
       - name: Record the app
         if: ${{ inputs.device == 'Apple TV' && inputs.pictures }}
         run: |

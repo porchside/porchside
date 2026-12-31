@@ -90,8 +90,8 @@ fun FilmCard(home: Home, title: Title, name: String, modifier: Modifier = Modifi
     Box(modifier) {
         CoverCard(name, about, { home.open(Route.Film(item.id)) }, { isOpen = true }, item.online, "film $name", "${if (onShelf) "shelf" else "film"} ${title.key}") {
             val note = when {
-                // There is something else in its place.
-                finished(item) || watched(item) > 0.01 -> ""
+                // The line stays free for how far someone has come.
+                finished(item) || watched(item) > 0.01 -> "\u00a0"
                 item.episode == null -> item.year?.toString() ?: ""
                 else -> "S${item.season ?: 1} E${item.episode}"
             }

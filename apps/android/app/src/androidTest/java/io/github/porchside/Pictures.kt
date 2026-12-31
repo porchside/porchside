@@ -1,10 +1,8 @@
 package io.github.porchside
 
-import android.content.pm.PackageManager
 import android.os.SystemClock
 import android.view.KeyEvent
 import androidx.test.ext.junit.runners.AndroidJUnit4
-import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.uiautomator.By
 import androidx.test.uiautomator.BySelector
 import java.io.File
@@ -19,8 +17,6 @@ import org.junit.runners.MethodSorters
 @RunWith(AndroidJUnit4::class)
 @FixMethodOrder(MethodSorters.NAME_ASCENDING)
 class Pictures : AppTests() {
-    private val context = InstrumentationRegistry.getInstrumentation().targetContext
-    private val isTv = context.packageManager.hasSystemFeature(PackageManager.FEATURE_LEANBACK)
     private val server = tag("device Attic server")
 
     private fun shell(command: String) = phone.executeShellCommand(command)

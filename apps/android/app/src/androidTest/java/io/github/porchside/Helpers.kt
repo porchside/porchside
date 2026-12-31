@@ -1,6 +1,7 @@
 package io.github.porchside
 
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.Rect
 import android.net.Uri
@@ -37,6 +38,7 @@ abstract class AppTests {
     protected val address = values.getString("address")!!
     protected val password = values.getString("password")!!
     protected val screenPassword = values.getString("screenPassword")!!
+    protected val isTv = InstrumentationRegistry.getInstrumentation().targetContext.packageManager.hasSystemFeature(PackageManager.FEATURE_LEANBACK)
     protected val phone: UiDevice = UiDevice.getInstance(InstrumentationRegistry.getInstrumentation())
 
     // Pictures
@@ -115,7 +117,14 @@ abstract class AppTests {
     }
 
     /** The key at the lower right of the keyboard on the screen. */
-    fun done() = tap(doneKey)
+    fun done() {
+        if (!isTv) return tap(doneKey)
+        // A TV's keyboard only listens to the remote. It begins at the letter q.
+        see(doneKey)
+        press(DOWN, 3)
+        press(RIGHT, 6)
+        press(KeyEvent.KEYCODE_DPAD_CENTER)
+    }
 
     /** Things move while pages open. */
     private fun again(work: () -> Unit) {
@@ -210,7 +219,7 @@ abstract class AppTests {
             before = chosen?.first
             press(if (goal == null || chosen == null) DOWN else way(chosen.second, goal, isAcross))
         }
-        throw AssertionError("The remote can't get to $what")
+        throw AssertionError("The remote can't get to $what, and is at $before")
     }
 
     private fun way(from: Rect, to: Rect, isAcross: Boolean): Int {

@@ -89,8 +89,8 @@ struct FilmCard: View {
     }
 
     private func note(_ item: Media) -> String {
-        // There is something else in its place.
-        if finished(item: item) || watched(item: item) > 0.01 { return "" }
+        // The line stays free for how far someone has come.
+        if finished(item: item) || watched(item: item) > 0.01 { return "\u{a0}" }
         return item.episode.map { "S\(item.season ?? 1) E\($0)" } ?? item.year.map(String.init) ?? ""
     }
 

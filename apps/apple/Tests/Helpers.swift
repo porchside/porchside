@@ -129,7 +129,8 @@ class AppTests: XCTestCase {
             before = here
             remote.press(here.isNull ? .down : way(from: here, to: thing.frame, isAcross: isAcross))
         }
-        XCTFail("The remote can't get to \(thing)", file: file, line: line)
+        let here = chosen.allElementsBoundByIndex.map { "\($0.identifier) \($0.label) \($0.frame)" }
+        XCTFail("The remote can't get to \(thing), and is at \(here)", file: file, line: line)
     }
 
     private func way(from: CGRect, to: CGRect, isAcross: Bool) -> XCUIRemote.Button {

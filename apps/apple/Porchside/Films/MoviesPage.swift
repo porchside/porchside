@@ -2,12 +2,11 @@ import PorchsideCore
 import SwiftUI
 
 #if os(tvOS)
-private let columns = [GridItem(.adaptive(minimum: 260), spacing: Space.gap, alignment: .top)]
 private let shelfWidth: CGFloat = 260
 #else
 private let shelfWidth: CGFloat = 126
-private let columns = [GridItem(.adaptive(minimum: 104, maximum: 190), spacing: Space.gap, alignment: .top)]
 #endif
+private let columns = [GridItem(.adaptive(minimum: 104, maximum: 190), spacing: Space.gap, alignment: .top)]
 
 struct MoviesPage: View {
     @Environment(Home.self) private var home
@@ -82,12 +81,10 @@ struct MoviesPage: View {
                         }
                         .pickerStyle(.segmented)
                     }
-                    LazyVGrid(columns: columns, spacing: Space.gap * 1.3) {
-                        ForEach(shown) { item in
-                            switch item {
-                            case let .film(film): FilmCard(title: film, name: film.title)
-                            case let .show(show): ShowCard(show: show)
-                            }
+                    Tiles(items: shown, id: \.id, columns: columns, onTV: 5, spacing: Space.gap * 1.3) { item in
+                        switch item {
+                        case let .film(film): FilmCard(title: film, name: film.title)
+                        case let .show(show): ShowCard(show: show)
                         }
                     }
                     if shown.isEmpty { Text("Nothing matches “\(words)”.").foregroundStyle(.muted) }
@@ -139,10 +136,8 @@ struct ShowPage: View {
                 if let show = home.shelf?.shows.first(where: { $0.title == title }) {
                     ForEach(show.seasons, id: \.number) { season in
                         Text("Season \(season.number)").font(.sectionTitle).accessibilityAddTraits(.isHeader)
-                        LazyVGrid(columns: columns, spacing: Space.gap * 1.3) {
-                            ForEach(season.episodes, id: \.key) { episode in
-                                FilmCard(title: episode, name: "Episode \(episode.copies[0].episode ?? 0)", isOnShow: true)
-                            }
+                        Tiles(items: season.episodes, id: \.key, columns: columns, onTV: 5, spacing: Space.gap * 1.3) { episode in
+                            FilmCard(title: episode, name: "Episode \(episode.copies[0].episode ?? 0)", isOnShow: true)
                         }
                     }
                 } else {

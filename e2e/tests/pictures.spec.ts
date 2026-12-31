@@ -4,7 +4,7 @@
  */
 import { type ChildProcess, spawn } from "node:child_process";
 import { mkdirSync, readFileSync } from "node:fs";
-import { chromium, expect, test, type Browser, type BrowserContextOptions, type Locator, type Page } from "@playwright/test";
+import { chromium, expect, test, type Browser, type BrowserContext, type BrowserContextOptions, type Locator, type Page } from "@playwright/test";
 import * as film from "./film";
 import { env } from "./helpers";
 
@@ -13,11 +13,21 @@ const size = { width: 1280, height: 800 };
 mkdirSync("pictures", { recursive: true });
 test.setTimeout(180_000);
 
+const opened: BrowserContext[] = [];
 async function visit(browser: Browser, options: BrowserContextOptions) {
   const context = await browser.newContext(options);
+  opened.push(context);
   await context.request.post(`${home}/api/login`, { data: { name: "Maya", password: env("OWNER_PASSWORD") } });
+  // The film has been watched since the last time.
+  const all: { id: number; title: string }[] = await (await context.request.get(`${home}/api/media`)).json();
+  const { id } = all.find((media) => media.title === "Sintel")!;
+  await context.request.put(`${home}/api/media/${id}/progress`, { data: { position: Number(env("SINTEL_START")), duration: 52 } });
   return await context.newPage();
 }
+// A film would go on playing in a page that stays open.
+test.afterEach(async () => {
+  for (const context of opened.splice(0)) await context.close().catch(() => {});
+});
 
 const card = (page: Page, name: string) => page.getByRole("listitem").filter({ hasText: name });
 const entry = (page: Page, name: string) => page.getByRole("button", { name: new RegExp(`^${name}`) });
@@ -124,6 +134,8 @@ function arrow() {
       pointer.showPopover();
     };
     top();
+    // The browser's own little labels would show in the wrong place.
+    addEventListener("mouseover", ({ target }) => (target as Element).closest?.("[title]")?.removeAttribute("title"), true);
     addEventListener("mousemove", ({ clientX, clientY }) => (pointer.style.translate = `${clientX - 3}px ${clientY - 2}px`), true);
     addEventListener("mousedown", () => {
       pointer.animate([{ scale: "1" }, { scale: "0.75" }, { scale: "1" }], 220);
@@ -135,7 +147,7 @@ function arrow() {
 test("the demo", async () => {
   const browser = await chromium.launch({
     channel: "chrome", headless: false, ignoreDefaultArgs: ["--enable-automation"],
-    args: ["--window-position=0,0", "--window-size=1280,920", "--hide-scrollbars", "--autoplay-policy=no-user-gesture-required", "--mute-audio"],
+    args: ["--window-position=0,0", "--window-size=1280,887", "--hide-scrollbars", "--autoplay-policy=no-user-gesture-required", "--mute-audio"],
   });
   const page = await visit(browser, { viewport: null, colorScheme: "light" });
   await page.addInitScript(arrow);

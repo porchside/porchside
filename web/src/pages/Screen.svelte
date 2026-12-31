@@ -364,7 +364,7 @@
   .screen:fullscreen .bar { display: none; }
   .bar { display: flex; align-items: center; gap: 0.35rem; padding: 0.35rem 0.7rem; background: #17211e; }
   .bar .icon-button:hover, .word:hover { background: #2b3934; }
-  .bar .on { background: #ffc04d; color: #0f1715; }
+  .bar .on, .bar .on:hover { background: #ffc04d; color: #0f1715; }
   .bar h1 { flex: 1; min-width: 0; font-size: 1.05rem; letter-spacing: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .word { min-height: 2.4rem; padding: 0 0.8rem; border-radius: 999px; font-size: 0.88rem; font-weight: 560; white-space: nowrap; }
   .area { position: relative; display: grid; place-items: center; overflow: hidden; touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }

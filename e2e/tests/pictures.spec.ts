@@ -21,7 +21,7 @@ async function visit(browser: Browser, options: BrowserContextOptions) {
   // The film has been watched since the last time.
   const all: { id: number; title: string }[] = await (await context.request.get(`${home}/api/media`)).json();
   const { id } = all.find((media) => media.title === "Sintel")!;
-  await context.request.put(`${home}/api/media/${id}/progress`, { data: { position: Number(env("SINTEL_START")), duration: 52 } });
+  await context.request.put(`${home}/api/media/${id}/progress`, { data: { position: 23.5, duration: 52 } });
   return await context.newPage();
 }
 // A film would go on playing in a page that stays open.

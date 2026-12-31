@@ -5,6 +5,13 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
+# The film and the second. All of both films is in the folder demo/frames.
+SINTEL_POSTER=sintel:27.5
+SINTEL_START=23.5
+BUNNY_POSTER=bunny:10
+SUMMER="bunny:5 bunny:9.7 sintel:37 bunny:13.7 bunny:22.4 sintel:24.6 bunny:25 sintel:29.5 bunny:16 sintel:39 bunny:20.4 sintel:26.4 bunny:26 bunny:21.5"
+WINTER="sintel:4.4 sintel:6.5 sintel:7.5 sintel:17.5"
+
 # The apps bring their own pages.
 FOR_APPS=${FOR_APPS:-}
 if [ "$(uname)" = Darwin ]; then

@@ -4,22 +4,21 @@ name: Pictures
 
 on:
   workflow_dispatch:
+    inputs:
+      apps:
+        description: Take the pictures of the apps as well
+        type: boolean
+        default: true
 
 permissions:
   contents: read
 
 jobs:
-  pictures:
+  website:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     env:
       PORCHSIDE_ADDRESS: http://localhost:8080
-      # The film and the second. All of both films is in the folder "frames" of the result.
-      SINTEL_POSTER: sintel:27.5
-      SINTEL_START: 23.5
-      BUNNY_POSTER: bunny:10
-      SUMMER: bunny:5 bunny:9.7 sintel:37 bunny:13.7 bunny:22.4 sintel:24.6 bunny:25 sintel:29.5 bunny:16 sintel:39 bunny:20.4 sintel:26.4 bunny:26 bunny:21.5
-      WINTER: sintel:4.4 sintel:6.5 sintel:7.5 sintel:17.5
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -53,6 +52,17 @@ jobs:
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
-          name: pictures
+          name: for the README, website
           path: e2e/pictures
           retention-days: 7
+
+  apps:
+    if: inputs.apps
+    strategy:
+      fail-fast: false
+      matrix:
+        device: [iPhone, iPad, Apple TV, Android phone, Android TV]
+    uses: ./.github/workflows/device.yml
+    with:
+      device: ${{ matrix.device }}
+      pictures: true

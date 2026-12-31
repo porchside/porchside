@@ -78,7 +78,7 @@ struct PlayerPage: View {
                 await home.loadFilms()
             }
         }
-        .sheet(isPresented: $isChoosing, onDismiss: wake) { if let playing { Choices(playing: playing) } }
+        .paper(isPresented: $isChoosing, onDismiss: wake) { if let playing { Choices(playing: playing) } }
     }
 
     private func wake() {

@@ -19,8 +19,8 @@ struct Libraries: View {
         } content: {
             ForEach(libraries, id: \.id, content: card)
         }
-        .sheet(isPresented: $isAdding) { AddLibrary { try await load() } }
-        .sheet(item: $sharing) { ShareLibrary(library: $0) }
+        .paper(isPresented: $isAdding) { AddLibrary { try await load() } }
+        .paper(item: $sharing) { ShareLibrary(library: $0) }
     }
 
     private func card(_ library: MediaLibrary) -> some View {

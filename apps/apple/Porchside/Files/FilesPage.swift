@@ -88,7 +88,7 @@ struct FilesPage: View {
         }
         .background(.ground)
         .task(id: path) { await load() }
-        .sheet(item: $sheet, content: form)
+        .paper(item: $sheet, content: form)
         .confirmationDialog(question, isPresented: $isDeleting, titleVisibility: .visible) {
             Button("Delete", role: .destructive) { delete(deleting) }
         } message: {

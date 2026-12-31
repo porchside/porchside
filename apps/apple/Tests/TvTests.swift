@@ -92,6 +92,13 @@ final class TvTests: AppTests {
         try go(to: "Settings")
         try see(find("settings Phones and TVs"))
         picture("settings")
+        try choose(find("settings People"))
+        try choose(app.buttons["Add someone"])
+        try see(find("person name"))
+        picture("add someone")
+        remote.press(.menu)
+        try gone(find("person name"))
+        try see(app.buttons["Add someone"])
     }
 }
 #endif

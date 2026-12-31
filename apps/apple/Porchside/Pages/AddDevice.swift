@@ -30,7 +30,7 @@ struct AddDevice: View {
             }
         }
         .task { network = try? await home.server.network() }
-        .sheet(isPresented: $isJoining) { JoinNetwork() }
+        .paper(isPresented: $isJoining) { JoinNetwork() }
         .interactiveDismissDisabled(step != .find)
     }
 

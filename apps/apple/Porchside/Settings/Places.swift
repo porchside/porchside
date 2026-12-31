@@ -32,7 +32,7 @@ struct Places: View {
                 }
             }
         }
-        .sheet(item: $sheet, onDismiss: { Task { await home.attempt(load) } }) { sheet in
+        .paper(item: $sheet, onDismiss: { Task { await home.attempt(load) } }) { sheet in
             switch sheet {
             case .phone: AddPhone()
             case .tv: LinkTv()

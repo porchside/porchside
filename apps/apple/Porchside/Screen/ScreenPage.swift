@@ -41,7 +41,7 @@ struct ScreenPage: View {
         .persistentSystemOverlays(.hidden)
         .defersSystemGestures(on: .vertical)
         #else
-        .sheet(isPresented: $hasTools) { if let line { tools(line) } }
+        .paper(isPresented: $hasTools) { if let line { tools(line) } }
         #endif
         .task {
             let line = ScreenLine(server: home.server, device: device)

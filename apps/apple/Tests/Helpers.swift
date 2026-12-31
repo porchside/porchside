@@ -46,7 +46,7 @@ class AppTests: XCTestCase {
     }
 
     override func tearDown() async throws {
-        if let run = testRun, !run.hasSucceeded {
+        if let run = testRun, run.totalFailureCount > 0 {
             picture("problem in \(name)")
             print(app.debugDescription)
         }

@@ -58,7 +58,7 @@ struct DevicesPage: View {
         }
         .searchable(if: (home.devices?.count ?? 0) > 8, text: $words, prompt: "Find a device")
         #endif
-        .sheet(isPresented: $isAdding) { AddDevice() }
+        .paper(isPresented: $isAdding) { AddDevice() }
     }
 
     @ViewBuilder

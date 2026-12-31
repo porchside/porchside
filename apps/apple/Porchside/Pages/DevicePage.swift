@@ -52,7 +52,7 @@ struct DevicePage: View {
             }
         }
         #endif
-        .sheet(item: $sheet) { sheet in
+        .paper(item: $sheet) { sheet in
             if let device = home.device(id) {
                 switch sheet {
                 case .edit: EditDevice(device: device)

@@ -267,7 +267,7 @@ private struct People: View {
                 }
             }
         }
-        .sheet(isPresented: $isAdding) {
+        .paper(isPresented: $isAdding) {
             Paper(title: "Add someone") {
                 Labelled("Name") { Field("Name", text: $name).accessibilityIdentifier("person name") }
                 Labelled("First password", hint: "At least 10 characters. Tell them, and they can change it in Settings.") {
@@ -304,7 +304,7 @@ private struct NetworkPart: View {
                 }
             }
         }
-        .sheet(isPresented: $isJoining, onDismiss: { Task { await home.attempt(load) } }) { JoinNetwork() }
+        .paper(isPresented: $isJoining, onDismiss: { Task { await home.attempt(load) } }) { JoinNetwork() }
     }
 
     private func load() async throws { network = try await home.server.network() }
@@ -340,7 +340,7 @@ private struct Assistant: View {
                 }
             }
         }
-        .sheet(isPresented: $isAdding, onDismiss: { token = "" }) {
+        .paper(isPresented: $isAdding, onDismiss: { token = "" }) {
             Paper(title: "Connect an assistant") {
                 if token.isEmpty {
                     Labelled("Name") { Field("Such as Claude on my laptop", text: $name) }

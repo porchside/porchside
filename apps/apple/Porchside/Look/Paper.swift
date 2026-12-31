@@ -35,6 +35,28 @@ struct Paper<Content: View>: View {
     }
 }
 
+extension View {
+    /// Shows a paper. On a TV the system's own sheets are too narrow for most of
+    /// them, so there it fills the screen.
+    func paper(isPresented: Binding<Bool>, onDismiss: (() -> Void)? = nil, @ViewBuilder content: @escaping () -> some View) -> some View {
+        #if os(tvOS)
+        fullScreenCover(isPresented: isPresented, onDismiss: onDismiss, content: content)
+        #else
+        sheet(isPresented: isPresented, onDismiss: onDismiss, content: content)
+        #endif
+    }
+
+    func paper<Item: Identifiable>(
+        item: Binding<Item?>, onDismiss: (() -> Void)? = nil, @ViewBuilder content: @escaping (Item) -> some View
+    ) -> some View {
+        #if os(tvOS)
+        fullScreenCover(item: item, onDismiss: onDismiss, content: content)
+        #else
+        sheet(item: item, onDismiss: onDismiss, content: content)
+        #endif
+    }
+}
+
 /// A button that does something, and says what went wrong.
 struct WorkButton: View {
     let title: String

@@ -265,7 +265,7 @@ struct TransferPill: View {
             }
         }
         .animation(.spring(duration: 0.35), value: transfers.active.isEmpty)
-        .sheet(isPresented: $transfers.isOpen) { TransferList() }
+        .paper(isPresented: $transfers.isOpen) { TransferList() }
         .task { transfers.watch() }
     }
 }

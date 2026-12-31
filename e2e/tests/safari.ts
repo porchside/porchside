@@ -72,7 +72,9 @@ export class Safari {
 
   /**
    * Taps, and says whether the page noticed. On a busy Mac that can take
-   * seconds, and tapping again too early would press a button twice.
+   * seconds, and tapping again too early would press a button twice. Safari
+   * waits a moment for a second tap before it clicks, and asking the page
+   * something in that moment makes it forget the tap.
    */
   private async tap(element: string) {
     for (let tries = 1; tries <= 2; tries++) {
@@ -86,7 +88,8 @@ export class Safari {
         { [webElement]: element },
       );
       await this.command("POST", `/element/${element}/click`);
-      for (const end = Date.now() + 5000; Date.now() < end; await pause(200)) {
+      for (const seconds of [1, 2, 3]) {
+        await pause(seconds * 1000);
         if (await this.run<boolean>("window.tapped")) return true;
       }
     }

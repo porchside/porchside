@@ -136,7 +136,7 @@ fun Rooms(door: Door, home: Home) {
             route?.isWhole == true -> page()
             isWide || isTv -> Row {
                 NavigationRail(containerColor = colours.surface) {
-                    Column(Modifier.fillMaxSize().padding(top = 16.dp).heightIn(min = 0.dp).weight(1f, fill = false), Arrangement.spacedBy(8.dp)) {
+                    Column(Modifier.padding(top = 16.dp), Arrangement.spacedBy(8.dp)) {
                         for ((room, name, sign) in rooms) {
                             NavigationRailItem(
                                 home.room == room, { home.go(room) }, { Sign(sign) }, label = { Text(name) }, modifier = Modifier.testTag("room $name"),

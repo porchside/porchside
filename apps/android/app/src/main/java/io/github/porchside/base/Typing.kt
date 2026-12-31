@@ -7,6 +7,9 @@ import android.view.KeyEvent
 import android.view.View
 import android.view.inputmethod.BaseInputConnection
 import android.view.inputmethod.EditorInfo
+import androidx.activity.compose.LocalActivity
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
@@ -48,6 +51,13 @@ fun View.showKeyboard(show: Boolean = true) {
     requestFocus()
     val bars = WindowCompat.getInsetsController((context as Activity).window, this)
     if (show) bars.show(WindowInsetsCompat.Type.ime()) else bars.hide(WindowInsetsCompat.Type.ime())
+}
+
+/** The keyboard goes away together with the page it was for. */
+@Composable
+fun KeyboardLeavesToo() {
+    val window = LocalActivity.current!!.window
+    DisposableEffect(window) { onDispose { WindowCompat.getInsetsController(window, window.decorView).hide(WindowInsetsCompat.Type.ime()) } }
 }
 
 val View.hasKeyboard get() = ViewCompat.getRootWindowInsets(this)?.isVisible(WindowInsetsCompat.Type.ime()) == true

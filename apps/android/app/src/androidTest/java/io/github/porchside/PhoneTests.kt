@@ -155,7 +155,7 @@ class PhoneTests : AppTests() {
         see(tag("settings You"))
         picture("settings")
         tap(tag("licences"))
-        see(By.textStartsWith("async-trait"))
+        see(By.textContains("async-trait"))
         back()
         tap(tag("settings People"))
         tap(By.text("Add someone"))
@@ -199,5 +199,29 @@ class PhoneTests : AppTests() {
     fun test7OpeningALink() {
         openLink("Alex")
         see(tag("device Attic"), 40)
+    }
+
+    /** Tablets have more room, with the parts of the app at the side. */
+    @Test
+    fun test8Tablet() {
+        phone.executeShellCommand("wm size 1600x2560")
+        phone.executeShellCommand("wm density 320")
+        try {
+            openHome()
+            picture("tablet")
+            tap(tag("room Movies"))
+            see(tag("film Old Reel"))
+            picture("tablet, movies")
+            tap(tag("room Settings"))
+            see(tag("settings People"))
+            tap(tag("room Devices"))
+            tap(tag("device Attic"))
+            tap(tag("use Files"))
+            see(tag("file Notes"))
+            picture("tablet, files")
+        } finally {
+            phone.executeShellCommand("wm size reset")
+            phone.executeShellCommand("wm density reset")
+        }
     }
 }

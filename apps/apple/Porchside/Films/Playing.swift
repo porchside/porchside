@@ -9,6 +9,8 @@ final class Playing {
     private(set) var film: Film?
     private(set) var time = 0.0
     private(set) var length = 0.0
+    /// How wide the picture is for its height.
+    private(set) var shape: CGFloat = 16 / 9
     private(set) var isPaused = false
     private(set) var isWaiting = true
     private(set) var problem = ""
@@ -178,6 +180,9 @@ final class Playing {
     private func tick(_ now: Double) {
         guard now.isFinite, !isSeeking, player.currentItem?.status == .readyToPlay else { return }
         time = begin + now
+        if let size = player.currentItem?.presentationSize, size.width > 0, size.height > 0, shape != size.width / size.height {
+            shape = size.width / size.height
+        }
         guard let texts else {
             if !said.isEmpty { said = [] }
             return

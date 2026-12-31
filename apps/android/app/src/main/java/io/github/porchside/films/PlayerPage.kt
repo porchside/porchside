@@ -16,6 +16,7 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -60,6 +61,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.max
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.view.WindowCompat
@@ -124,6 +126,7 @@ fun PlayerPage(home: Home, id: Long) {
     }
     val film = remember { FocusRequester() }
     val pause = remember { FocusRequester() }
+    var shape by remember { mutableFloatStateOf(16f / 9f) }
 
     FillScreen()
     LaunchedEffect(Unit) { playing.open(id) }
@@ -138,7 +141,7 @@ fun PlayerPage(home: Home, id: Long) {
     LaunchedEffect(isShown) { quietly { (if (isShown) pause else film).requestFocus() } }
     BackHandler(isShown && isTv && !playing.isPaused && !playing.isWaiting) { isShown = false }
 
-    Box(
+    BoxWithConstraints(
         Modifier.fillMaxSize().background(Color.Black).onPreviewKeyEvent { event ->
             if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
             when (event.key) {
@@ -152,7 +155,7 @@ fun PlayerPage(home: Home, id: Long) {
         },
         Alignment.Center,
     ) {
-        Picture(playing)
+        Picture(playing, shape) { shape = it }
         // What fingers and the remote do while nothing but the film is seen.
         Box(
             Modifier.fillMaxSize().focusRequester(film)
@@ -170,7 +173,9 @@ fun PlayerPage(home: Home, id: Long) {
                 .clickable(remember { MutableInteractionSource() }, null) { if (isShown) isShown = false else wake() }
                 .semantics { contentDescription = if (isShown) "Hide the buttons" else "Show the buttons" },
         )
-        Subtitles(playing, isShown, Modifier.align(Alignment.BottomCenter))
+        // On the film, even if a phone is held upright.
+        val below = (maxHeight - maxWidth / shape) / 2
+        Subtitles(playing, Modifier.align(Alignment.BottomCenter).padding(bottom = max(below + 12.dp, if (isShown) 116.dp else 24.dp)))
         if (playing.isWaiting && playing.problem.isEmpty()) CircularProgressIndicator(color = Color.White)
         AnimatedVisibility(isShown, enter = fadeIn(), exit = fadeOut()) {
             Controls(playing, pause, home::back, { isChoosing = true }, act)
@@ -195,12 +200,11 @@ fun PlayerPage(home: Home, id: Long) {
 
 /** The film itself. */
 @Composable
-private fun Picture(playing: Playing) {
-    var shape by remember { mutableFloatStateOf(16f / 9f) }
+private fun Picture(playing: Playing, shape: Float, onShape: (Float) -> Unit) {
     DisposableEffect(Unit) {
         val listener = object : Player.Listener {
             override fun onVideoSizeChanged(videoSize: VideoSize) {
-                if (videoSize.height > 0) shape = videoSize.width * videoSize.pixelWidthHeightRatio / videoSize.height
+                if (videoSize.height > 0) onShape(videoSize.width * videoSize.pixelWidthHeightRatio / videoSize.height)
             }
         }
         playing.player.addListener(listener)
@@ -210,8 +214,8 @@ private fun Picture(playing: Playing) {
 }
 
 @Composable
-private fun Subtitles(playing: Playing, isShown: Boolean, modifier: Modifier) = Column(
-    modifier.padding(horizontal = 28.dp).padding(bottom = if (isShown) 116.dp else 24.dp).testTag("subtitles"),
+private fun Subtitles(playing: Playing, modifier: Modifier) = Column(
+    modifier.padding(horizontal = 28.dp).testTag("subtitles"),
     Arrangement.spacedBy(4.dp), Alignment.CenterHorizontally,
 ) {
     val look = Modifier.background(Color.Black.copy(alpha = 0.6f), Space.small).padding(10.dp, 3.dp)

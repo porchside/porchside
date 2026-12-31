@@ -11,6 +11,11 @@ struct PlayerPage: View {
     @State private var isChoosing = false
     /// Counts what someone does, because the buttons go away some time after it.
     @State private var touched = 0
+    @State private var area = Area()
+
+    private nonisolated struct Area: Equatable {
+        var width: CGFloat = 0, height: CGFloat = 0, bottom: CGFloat = 0
+    }
 
     var body: some View {
         ZStack {
@@ -33,6 +38,12 @@ struct PlayerPage: View {
                 if isShown { controls(playing).transition(.opacity) }
             }
         }
+        .onGeometryChange(for: Area.self) {
+            let edges = $0.safeAreaInsets
+            return Area(
+                width: $0.size.width + edges.leading + edges.trailing, height: $0.size.height + edges.top + edges.bottom, bottom: edges.bottom
+            )
+        } action: { area = $0 }
         .animation(.easeOut(duration: 0.2), value: isShown)
         .environment(\.colorScheme, .dark)
         .foregroundStyle(.white)
@@ -75,8 +86,10 @@ struct PlayerPage: View {
         touched += 1
     }
 
+    /// They are on the film, even if a phone is held upright.
     private func subtitles(_ playing: Playing) -> some View {
-        VStack(spacing: 4) {
+        let below = (area.height - area.width / playing.shape) / 2 - area.bottom
+        return VStack(spacing: 4) {
             Spacer()
             ForEach(Array(playing.said.enumerated()), id: \.offset) { _, said in
                 Text(said.text)
@@ -92,7 +105,7 @@ struct PlayerPage: View {
         }
         .font(.system(size: Space.gap * 1.45, weight: .medium))
         .padding(.horizontal, Space.gap * 2)
-        .padding(.bottom, isShown ? Space.gap * 7.5 : Space.gap * 1.6)
+        .padding(.bottom, max(below + Space.gap * 0.8, isShown ? Space.gap * 7.5 : Space.gap * 1.6))
         .allowsHitTesting(false)
         .accessibilityElement(children: .combine)
         .accessibilityIdentifier("subtitles")

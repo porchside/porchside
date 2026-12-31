@@ -39,6 +39,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import io.github.porchside.R
 import io.github.porchside.base.Home
+import io.github.porchside.base.KeyboardLeavesToo
 import io.github.porchside.core.Device
 import io.github.porchside.core.Held
 import io.github.porchside.core.TerminalKey
@@ -57,6 +58,7 @@ fun TerminalPage(home: Home, device: Device) {
     val line = remember { TerminalLine(home.server, device, scope) }
     var view by remember { mutableStateOf<TerminalView?>(null) }
     DisposableEffect(line) { onDispose { line.close() } }
+    KeyboardLeavesToo()
     Column(Modifier.fillMaxSize().background(colours.surface).safeDrawingPadding().imePadding()) {
         Row(Modifier.fillMaxWidth().padding(4.dp), verticalAlignment = Alignment.CenterVertically) {
             if (!isTv) SignButton(R.drawable.sign_x, "Close", onClick = home::back)

@@ -36,6 +36,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import io.github.porchside.R
 import io.github.porchside.base.Home
+import io.github.porchside.base.KeyboardLeavesToo
 import io.github.porchside.base.hasKeyboard
 import io.github.porchside.base.showKeyboard
 import io.github.porchside.core.Device
@@ -77,6 +78,7 @@ fun ScreenPage(home: Home, device: Device) {
     LaunchedEffect(line) { line.look() }
     LaunchedEffect(isOpen, hasTools) { if (isOpen && !hasTools) line.surface?.requestFocus() }
     DisposableEffect(line) { onDispose { line.close() } }
+    KeyboardLeavesToo()
     // Few remotes have more buttons than this one.
     BackHandler(isTv && isOpen) { hasTools = true }
 

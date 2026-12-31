@@ -3,7 +3,7 @@
 # changing something:
 #
 #     sudo apt-get install librsvg2-bin
-#     cp apps/art/heading.ttf ~/.fonts/ && fc-cache
+#     cp apps/apple/Porchside/heading.ttf ~/.fonts/ && fc-cache
 #     apps/art/render.sh
 set -euo pipefail
 cd "$(dirname "$0")/.."

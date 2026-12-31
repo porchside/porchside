@@ -7,7 +7,7 @@
 
 use std::sync::{Arc, Mutex};
 
-use crate::{Spot, Screen};
+use crate::{Screen, Spot};
 
 /// Moving less than this is still a tap.
 const TAP: f64 = 10.0;

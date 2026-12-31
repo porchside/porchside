@@ -440,7 +440,10 @@ async fn films() {
     let shelf = shelve(server.media().await.unwrap());
     assert_eq!(shelf.carry_on[0].copies[0].position, Some(31.0));
     let film = server.film(garden.id).await.unwrap();
-    assert_eq!((film.start, film.length.round(), film.next), (31.0, 60.0, None));
+    assert_eq!(
+        (film.start, film.length.round(), film.next),
+        (31.0, 60.0, None)
+    );
     assert!(server.film(999).await.is_err());
     server.remove_library(library.id).await.unwrap();
 }

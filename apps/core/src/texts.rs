@@ -102,7 +102,10 @@ impl Texts {
         };
         let found = self.load(from, seconds).await;
         let mut state = self.state();
-        if state.loading.is_some_and(|loading| loading.0.total_cmp(&from).is_eq()) {
+        if state
+            .loading
+            .is_some_and(|loading| loading.0.total_cmp(&from).is_eq())
+        {
             state.loading = None;
         }
         if let Some((until, lines)) = found {

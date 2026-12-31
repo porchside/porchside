@@ -31,8 +31,13 @@ pub enum Outline {
         radius: f64,
     },
     /// Closed, and filled.
-    Corners { spots: Vec<Spot> },
-    Line { from: Spot, to: Spot },
+    Corners {
+        spots: Vec<Spot>,
+    },
+    Line {
+        from: Spot,
+        to: Spot,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq, uniffi::Record)]

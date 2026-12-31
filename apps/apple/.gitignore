@@ -1,0 +1,7 @@
+/Core/PorchsideCoreFFI.xcframework
+/Core/Sources/*.swift
+/Core/.swiftpm
+/Core/.build
+/build
+xcuserdata
+*.xcworkspace

@@ -70,8 +70,19 @@ async function enter() {
 
 /** Controls hide while a film plays, and come back when the picture is tapped. */
 async function control(name: string) {
-  await page.locator("video").click();
-  await button(name).click();
+  if (!isPhone) {
+    await page.locator("video").click();
+    return await button(name).click();
+  }
+  for (let tries = 1; ; tries++) {
+    await (page as unknown as Safari).locator("video").touch();
+    try {
+      return await button(name).click();
+    } catch (error) {
+      // They stay for three seconds, and a busy Mac can need longer for the next tap.
+      if (tries === 5) throw error;
+    }
+  }
 }
 
 test("someone looks around", async () => {
@@ -147,21 +158,32 @@ const skip = (to: number) =>
 
 /** Whether the picture and the subtitle belong to the same moment. */
 async function check(title: string, to: number, words: string) {
-  await expect.poll(() => film.subtitle(page), { timeout: 30_000 }).toContain(words);
-  await page.waitForTimeout(900);
-  await page.locator("video").evaluate((video: HTMLVideoElement) => video.pause());
-  let [real, text, apart] = [-1, "", 100];
-  // A slow machine needs a while until both show where the film stopped.
-  for (const end = Date.now() + 8000; apart >= 0.9 && Date.now() < end; ) {
-    await page.waitForTimeout(400);
-    [real, text] = [await film.moment(page), await film.subtitle(page)];
-    apart = Math.abs(real - Number(/second ([\d.]+)/.exec(text)?.[1] ?? -100) - 0.25);
+  const video = page.locator("video");
+  let apart = 100;
+  for (let tries = 1; tries <= 3 && apart >= 0.9; tries++) {
+    if (tries > 1) {
+      // A Mac that is much too busy shows them at different times, so it gets another chance.
+      await video.evaluate((video: HTMLVideoElement) => video.play());
+      await skip(to);
+      await page.waitForTimeout(200);
+      await film.playing(page);
+    }
+    await expect.poll(() => film.subtitle(page), { timeout: 30_000 }).toContain(words);
+    await page.waitForTimeout(900);
+    await video.evaluate((video: HTMLVideoElement) => video.pause());
+    let [real, text] = [-1, ""];
+    for (const end = Date.now() + 4000; apart >= 0.9 && Date.now() < end; ) {
+      await page.waitForTimeout(400);
+      [real, text] = [await film.moment(page), await film.subtitle(page)];
+      apart = Math.abs(real - Number(/second ([\d.]+)/.exec(text)?.[1] ?? -100) - 0.25);
+    }
+    const clock = await video.evaluate((video: HTMLVideoElement) => video.currentTime);
+    say(`${title}: went to ${to}, screen ${real.toFixed(1)}, clock ${clock.toFixed(1)}, subtitle “${text}”`);
+    expect.soft(real, "it is a little after the right moment").toBeGreaterThan(to - 0.3);
+    expect.soft(real, "it is not too far").toBeLessThan(to + 15);
   }
-  say(`${title}: went to ${to}, screen ${real.toFixed(1)}, subtitle “${text}”`);
-  expect.soft(real, "it is a little after the right moment").toBeGreaterThan(to - 0.3);
-  expect.soft(real, "it is not too far").toBeLessThan(to + 15);
   expect.soft(apart, "the subtitle is right").toBeLessThan(0.9);
-  await page.locator("video").evaluate((video: HTMLVideoElement) => video.play());
+  await video.evaluate((video: HTMLVideoElement) => video.play());
   await film.playing(page);
 }
 

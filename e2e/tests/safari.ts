@@ -71,10 +71,16 @@ export class Safari {
   }
 
   /**
-   * Taps, and says whether the page noticed. Safari's driver leaves the finger
-   * on the screen until the next command, and a long press is no tap any more,
-   * so the finger is lifted right away.
+   * Safari's driver leaves the finger on the screen until the next command, and
+   * a long press is no tap any more, so the finger is lifted right away.
    */
+  private async press(element: string) {
+    await this.command("POST", `/element/${element}/click`);
+    await pause(60);
+    await this.command("DELETE", "/actions");
+  }
+
+  /** Taps, and says whether the page noticed. */
   private async tap(element: string) {
     for (let tries = 1; tries <= 3; tries++) {
       await this.run(
@@ -86,9 +92,7 @@ export class Safari {
         }`,
         { [webElement]: element },
       );
-      await this.command("POST", `/element/${element}/click`);
-      await pause(60);
-      await this.command("DELETE", "/actions");
+      await this.press(element);
       // A busy Mac can need seconds, and tapping again too early would press a button twice.
       for (const end = Date.now() + 8000; Date.now() < end; ) {
         await pause(500);
@@ -103,6 +107,8 @@ export class Safari {
     return {
       evaluate: <T, A>(inside: (element: never, argument: A) => T, argument?: A) =>
         this.run<Awaited<T>>(`(${inside})(document.querySelector(arguments[0]), arguments[1])`, path, argument),
+      /** A tap that doesn't have to become a click. */
+      touch: async () => this.press(await find()),
       click: async () => {
         const element = await find();
         if (await this.tap(element)) return;

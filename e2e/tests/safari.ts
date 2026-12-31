@@ -1,5 +1,6 @@
 /** Drives Safari in the iPhone simulator, with the few functions of Playwright's Page that the tests need. */
 import { type ChildProcess, execFileSync, spawn } from "node:child_process";
+import { once } from "node:events";
 import { setTimeout as pause } from "node:timers/promises";
 
 const port = 4444;
@@ -15,25 +16,26 @@ export class Safari {
       browserName: "Safari", platformName: "iOS", "safari:useSimulator": true, "safari:deviceType": "iPhone", "safari:deviceName": phone,
     };
     for (let tries = 1; ; tries++) {
+      driver = spawn("safaridriver", ["--port", String(port)], { stdio: "inherit" });
       try {
-        // It ends right away while the one from before still uses the port.
-        if (!driver || driver.killed || driver.exitCode !== null) driver = spawn("safaridriver", ["--port", String(port)], { stdio: "inherit" });
-        await pause(2000);
+        await listening();
         const { sessionId } = await ask<{ sessionId: string }>("POST", "/session", { capabilities: { alwaysMatch: wanted } });
         const page = new Safari(sessionId);
         await page.command("POST", "/timeouts", { script: 60_000, pageLoad: 60_000 });
         return page;
       } catch (error) {
         console.log(`      no Safari yet: ${error}`);
-        if (tries === 8) throw error;
+        if (tries === 5) throw error;
         // A start that took too long still holds on to Safari, so both begin again.
-        driver?.kill();
+        const ended = driver.exitCode !== null || once(driver, "exit");
+        driver.kill("SIGKILL");
+        await ended;
         try {
           execFileSync("xcrun", ["simctl", "terminate", "booted", "com.apple.mobilesafari"], { stdio: "ignore" });
         } catch {
           // It wasn't running.
         }
-        await pause(5000);
+        await pause(3000);
       }
     }
   }
@@ -121,6 +123,17 @@ export class Safari {
 /** How a page's element is written down, says the WebDriver standard. */
 const webElement = "element-6066-11e4-a52e-4f735466cecf";
 const using = (path: string) => (path.startsWith("xpath=") ? { using: "xpath", value: path.slice(6) } : { using: "css selector", value: path });
+
+/** Waits until the driver answers. On a busy Mac that can take a while. */
+async function listening() {
+  for (const end = Date.now() + 60_000; ; await pause(500)) {
+    try {
+      return await ask("GET", "/status");
+    } catch (error) {
+      if (Date.now() > end) throw error;
+    }
+  }
+}
 
 async function ask<T>(method: string, path: string, body?: object): Promise<T> {
   const response = await fetch(`http://127.0.0.1:${port}${path}`, { method, body: method === "POST" ? JSON.stringify(body) : undefined });

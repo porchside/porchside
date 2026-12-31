@@ -114,24 +114,12 @@ class AppTests: XCTestCase {
     }
 
     #if os(tvOS)
+    // With the remote
+
     /// Opens something on a page.
     func open(_ name: String, file: StaticString = #filePath, line: UInt = #line) throws {
-        #if os(tvOS)
         try choose(find(name), file: file, line: line)
-        #else
-        let thing = try see(find(name), file: file, line: line)
-        // While the page before is still on its way out, nothing hears a tap.
-        for _ in 0 ..< 3 {
-            thing.tap()
-            for _ in 0 ..< 12 {
-                Thread.sleep(forTimeInterval: 0.3)
-                if !thing.exists || !thing.isHittable { return }
-            }
-        }
-        #endif
     }
-
-    // With the remote
 
     let remote = XCUIRemote.shared
 
@@ -186,6 +174,22 @@ class AppTests: XCTestCase {
     #else
     // With fingers
 
+    /// Opens something on a page.
+    func open(_ name: String, file: StaticString = #filePath, line: UInt = #line) throws {
+        tapUntilGone(try see(find(name), file: file, line: line))
+    }
+
+    /// While a page is still on its way in or out, nothing hears a tap.
+    func tapUntilGone(_ thing: XCUIElement) {
+        for _ in 0 ..< 3 {
+            thing.tap()
+            for _ in 0 ..< 12 {
+                Thread.sleep(forTimeInterval: 0.3)
+                if !thing.exists || !thing.isHittable { return }
+            }
+        }
+    }
+
     func go(to room: String) throws {
         // Below the page on an iPhone, and beside it on an iPad.
         let places = [app.tabBars.buttons[room], app.cells[room].firstMatch, app.buttons[room].firstMatch]
@@ -231,8 +235,10 @@ class AppTests: XCTestCase {
         if app.menuItems["Select All"].waitForExistence(timeout: 3) { app.menuItems["Select All"].tap() }
         name.typeText(XCUIKeyboardKey.delete.rawValue + World.screenName)
         try type(World.screenPassword + "\n", into: "screen password")
-        try see(app.buttons["Keyboard"], seconds: 60)
+        // Asking for anything while iOS begins to offer this can hang.
+        Thread.sleep(forTimeInterval: 6)
         noThanks()
+        try see(app.buttons["Keyboard"], seconds: 60)
     }
     #endif
 

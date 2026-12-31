@@ -57,9 +57,9 @@ final class PhoneTests: AppTests {
         let close = app.buttons.matching(NSPredicate(format: "label MATCHES[c] 'done|close|xmark'")).firstMatch
         try see(close)
         picture("text")
-        close.tap()
+        tapUntilGone(close)
 
-        app.navigationBars.buttons.firstMatch.tap()
+        app.navigationBars.buttons["BackButton"].firstMatch.tap()
         try open("file Pictures")
         try see(find("file garden.txt"))
     }

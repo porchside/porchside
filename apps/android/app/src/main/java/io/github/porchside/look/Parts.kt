@@ -6,6 +6,7 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
@@ -41,6 +42,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.OutlinedSecureTextField
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
@@ -50,6 +52,7 @@ import androidx.compose.material3.SliderState
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.TextFieldColors
 import androidx.compose.material3.TextFieldLabelScope
 import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
@@ -68,6 +71,10 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.focus.FocusDirection
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.input.key.Key
@@ -193,13 +200,19 @@ fun Problem(text: String) {
     }
 }
 
-/** Something to type into. */
+/**
+ * Something to type into. With a remote, the keyboard only opens when someone
+ * presses OK, because it keeps all other buttons for itself.
+ */
 @Composable
 fun Field(
     label: String, value: String, modifier: Modifier = Modifier, hint: String = "", secret: Boolean = false, tag: String = label,
     type: KeyboardType = KeyboardType.Text, last: Boolean = false, onDone: (() -> Unit)? = null, onChange: (String) -> Unit,
 ) {
     val focus = LocalFocusManager.current
+    val around = remember { FocusRequester() }
+    val inside = remember { FocusRequester() }
+    var isTyping by remember { mutableStateOf(!isTv) }
     // Not kept when Android ends the app, because it may be a password.
     val typed = remember { TextFieldState(value) }
     var told by remember { mutableStateOf(value) }
@@ -219,8 +232,22 @@ fun Field(
             typed.setTextAndPlaceCursorAtEnd(value)
         }
     }
+    val isLast = last || onDone != null
+    val keyboard = KeyboardOptions(
+        KeyboardCapitalization.None, autoCorrectEnabled = false, if (secret) KeyboardType.Password else type, if (isLast) ImeAction.Done else ImeAction.Next,
+    )
+    val enter = KeyboardActionHandler { goOn ->
+        tell()
+        if (isTv) {
+            around.requestFocus()
+            if (onDone == null) focus.moveFocus(FocusDirection.Down)
+        } else {
+            goOn()
+        }
+        onDone?.invoke()
+    }
     val whole = modifier.fillMaxWidth().testTag(tag).onPreviewKeyEvent { event ->
-        // The arrows of a remote would never leave otherwise.
+        // The arrows would never leave otherwise.
         val way = when (event.key) {
             Key.DirectionDown -> FocusDirection.Down
             Key.DirectionUp -> FocusDirection.Up
@@ -229,27 +256,33 @@ fun Field(
         if (event.type == KeyEventType.KeyDown) focus.moveFocus(way)
         true
     }
-    val name: @Composable TextFieldLabelScope.() -> Unit = { Text(label) }
-    val help: (@Composable () -> Unit)? = if (hint.isEmpty()) null else ({ Text(hint) })
-    val isLast = last || onDone != null
-    val keyboard = KeyboardOptions(
-        KeyboardCapitalization.None, autoCorrectEnabled = false, if (secret) KeyboardType.Password else type, if (isLast) ImeAction.Done else ImeAction.Next,
-    )
-    val enter = KeyboardActionHandler { goOn ->
-        if (isLast) {
-            tell()
-            focus.clearFocus()
-            onDone?.invoke()
+    val field = @Composable { place: Modifier, look: TextFieldColors ->
+        val name: @Composable TextFieldLabelScope.() -> Unit = { Text(label) }
+        val help: (@Composable () -> Unit)? = if (hint.isEmpty()) null else ({ Text(hint) })
+        if (secret) {
+            OutlinedSecureTextField(
+                typed, place, label = name, supportingText = help, keyboardOptions = keyboard, onKeyboardAction = enter, shape = Space.small, colors = look,
+            )
         } else {
-            goOn()
+            OutlinedTextField(
+                typed, place, label = name, supportingText = help, keyboardOptions = keyboard, onKeyboardAction = enter,
+                lineLimits = TextFieldLineLimits.SingleLine, shape = Space.small, colors = look,
+            )
         }
     }
-    if (secret) {
-        OutlinedSecureTextField(typed, whole, label = name, supportingText = help, keyboardOptions = keyboard, onKeyboardAction = enter, shape = Space.small)
-    } else {
-        OutlinedTextField(
-            typed, whole, label = name, supportingText = help, keyboardOptions = keyboard, onKeyboardAction = enter,
-            lineLimits = TextFieldLineLimits.SingleLine, shape = Space.small,
+    if (!isTv) return field(whole, OutlinedTextFieldDefaults.colors())
+
+    val source = remember { MutableInteractionSource() }
+    val isFocused by source.collectIsFocusedAsState()
+    LaunchedEffect(isTyping) { if (isTyping) inside.requestFocus() }
+    Box(whole.focusRequester(around).clickable(source, null) { isTyping = true }) {
+        field(
+            Modifier.fillMaxWidth().focusRequester(inside).onFocusChanged { if (!it.isFocused) isTyping = false }.focusProperties { canFocus = isTyping },
+            if (isFocused) {
+                OutlinedTextFieldDefaults.colors(unfocusedBorderColor = colours.lamp, unfocusedContainerColor = colours.softLeaf)
+            } else {
+                OutlinedTextFieldDefaults.colors()
+            },
         )
     }
 }

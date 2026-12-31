@@ -1,10 +1,7 @@
 package io.github.porchside
 
-import android.content.Intent
-import android.net.Uri
 import android.os.SystemClock
 import androidx.test.ext.junit.runners.AndroidJUnit4
-import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.uiautomator.By
 import androidx.test.uiautomator.Direction
 import java.util.regex.Pattern
@@ -19,11 +16,6 @@ import org.junit.runners.MethodSorters
 @RunWith(AndroidJUnit4::class)
 @FixMethodOrder(MethodSorters.NAME_ASCENDING)
 class PhoneTests : AppTests() {
-    private fun openHome() {
-        openApp()
-        see(tag("device Attic"), 40)
-    }
-
     private fun back() {
         phone.pressBack()
         SystemClock.sleep(500)
@@ -34,10 +26,11 @@ class PhoneTests : AppTests() {
         openApp("")
         type(address, "address")
         picture("welcome")
-        phone.pressEnter()
+        done()
         type("Alex", "name")
-        type("wrong password", "password")
-        phone.pressEnter()
+        done()
+        see(tag("password")).text = "wrong password"
+        done()
         see(tag("problem"))
         type(password, "password")
         phone.pressEnter()
@@ -204,13 +197,7 @@ class PhoneTests : AppTests() {
 
     @Test
     fun test7OpeningALink() {
-        // As if the phone's camera had read the picture on another screen.
-        ask("login", mapOf("name" to "Alex", "password" to password))
-        val offer = ask("pair/offer", mapOf("address" to address))
-        val link = Uri.Builder().scheme("porchside").authority("pair").appendQueryParameter("server", address)
-            .appendQueryParameter("secret", offer.getString("secret")).build()
-        InstrumentationRegistry.getInstrumentation().targetContext.startActivity(Intent(Intent.ACTION_VIEW, link).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-        tap(By.text("Sign in"))
+        openLink("Alex")
         see(tag("device Attic"), 40)
     }
 }

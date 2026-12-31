@@ -96,13 +96,37 @@ jobs:
           defaults write com.apple.iphonesimulator ConnectHardwareKeyboard -bool false
           export TEST_RUNNER_PORCHSIDE_ADDRESS=$PORCHSIDE_ADDRESS TEST_RUNNER_OWNER_PASSWORD=$OWNER_PASSWORD
           export TEST_RUNNER_SCREEN_NAME=$SCREEN_NAME TEST_RUNNER_SCREEN_PASSWORD=$DEVICE_PASSWORD
-          which=-skip-testing:Tests/Pictures
-          [ "$PICTURES" = false ] || which=-only-testing:Tests/Pictures
+          if [ "$PICTURES" = true ]; then
+            which=(-only-testing:Tests/Pictures)
+            xcrun simctl status_bar "$SIMULATOR" override --time 9:41 --batteryState charged --batteryLevel 100 --wifiBars 3 || true
+          else
+            which=(-skip-testing:Tests/Pictures -skip-testing:Tests/Tour)
+          fi
           cd apps/apple
-          xcodebuild test-without-building -project Porchside.xcodeproj -scheme Porchside -destination "$DESTINATION" "$which" \
+          xcodebuild test-without-building -project Porchside.xcodeproj -scheme Porchside -destination "$DESTINATION" "${which[@]}" \
             -derivedDataPath "$RUNNER_TEMP/build" -resultBundlePath "$RUNNER_TEMP/result.xcresult" > "$RUNNER_TEMP/test.log" 2>&1 || failed=1
           grep -E "^Test Case|error:|isn't there|Executed" "$RUNNER_TEMP/test.log" | cut -c1-400
           [ -z "${failed:-}" ]
+      - name: Record the app
+        if: ${{ inputs.device == 'Apple TV' && inputs.pictures }}
+        run: |
+          export TEST_RUNNER_PORCHSIDE_ADDRESS=$PORCHSIDE_ADDRESS TEST_RUNNER_OWNER_PASSWORD=$OWNER_PASSWORD
+          now() { perl -MTime::HiRes=time -e 'print time'; }
+          xcrun simctl io "$SIMULATOR" recordVideo --codec h264 tour.mov 2> recording.log &
+          recording=$!
+          for _ in $(seq 50); do grep -q started recording.log && break; sleep 0.2; done
+          begun=$(now)
+          cd apps/apple
+          xcodebuild test-without-building -project Porchside.xcodeproj -scheme Porchside -destination "$DESTINATION" -only-testing:Tests/Tour \
+            -derivedDataPath "$RUNNER_TEMP/build" > "$RUNNER_TEMP/tour.log" 2>&1 || failed=1
+          cd ../..
+          kill -INT $recording && wait $recording || true
+          grep -E "^Test Case|error:|isn't there|The tour" "$RUNNER_TEMP/tour.log" | cut -c1-400
+          [ -z "${failed:-}" ]
+          at() { grep -o "The tour $1 at [0-9.]*" "$RUNNER_TEMP/tour.log" | head -1 | awk -v begun="$begun" '{print $5 - begun}'; }
+          mkdir -p pictures
+          ffmpeg -nostdin -loglevel error -y -i tour.mov -ss "$(at begins)" -to "$(at ends)" -an -vf fps=30,scale=1280:-2 -c:v libx264 -crf 20 -pix_fmt yuv420p pictures/tour.mp4
+          ls -l pictures
       - name: Take the pictures out
         if: runner.os == 'macOS' && !cancelled()
         run: |
@@ -135,6 +159,7 @@ jobs:
           export PATH="$ANDROID_HOME/platform-tools:$PATH"
           adb pull /sdcard/Android/data/io.github.porchside/files/pictures pictures | tail -1
           adb logcat -d -b crash | tail -60
+          adb logcat -d --pid="$(adb shell pidof io.github.porchside || echo 1)" | tail -3000 > pictures/log.txt
 
       # Anything that nobody seems to use is taken out of it, so it can break by itself.
       - name: The app as people get it works too

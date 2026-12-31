@@ -22,8 +22,8 @@ enum World {
         return (try? JSONSerialization.jsonObject(with: body)) as? [String: Any] ?? [:]
     }
 
-    static func signIn() async throws {
-        try await ask("login", ["name": "Alex", "password": password])
+    static func signIn(as name: String = "Alex") async throws {
+        try await ask("login", ["name": name, "password": password])
     }
 }
 
@@ -42,6 +42,30 @@ class AppTests: XCTestCase {
             picture("problem in \(name)")
             print(app.debugDescription)
         }
+    }
+
+    /// Opens the app where someone is signed in, no matter what the tests
+    /// before this one did.
+    func openHome(owner: String = "Alex", device: String = "Attic") async throws {
+        app.launch()
+        if app.buttons["device \(device)"].waitForExistence(timeout: 30) { return }
+        try await openLink(owner)
+        see(app.buttons["device \(device)"], seconds: 60)
+    }
+
+    /// As if the camera had read the picture on another screen.
+    func openLink(_ owner: String) async throws {
+        try await World.signIn(as: owner)
+        let offer = try await World.ask("pair/offer", ["address": World.address])
+        var link = URLComponents(string: "porchside://pair")!
+        link.queryItems = [URLQueryItem(name: "server", value: World.address), URLQueryItem(name: "secret", value: offer["secret"] as? String)]
+        app.open(link.url!)
+        let yes = see(app.alerts.buttons["Sign in"])
+        #if os(tvOS)
+        choose(yes, .left, .up, .right)
+        #else
+        yes.tap()
+        #endif
     }
 
     /// Whatever has this name, no matter what kind of thing it is.
@@ -80,6 +104,71 @@ class AppTests: XCTestCase {
         shot.lifetime = .keepAlways
         add(shot)
     }
+
+    #if os(tvOS)
+    // With the remote
+
+    let remote = XCUIRemote.shared
+
+    /// Moves until something is chosen. The ways are tried one after the other.
+    func reach(_ thing: XCUIElement, _ ways: [XCUIRemote.Button], file: StaticString = #filePath, line: UInt = #line) {
+        see(thing, file: file, line: line)
+        for _ in 0 ..< 4 {
+            for way in ways {
+                for _ in 0 ..< 6 {
+                    if thing.hasFocus { return }
+                    remote.press(way)
+                }
+            }
+        }
+        XCTAssertTrue(thing.hasFocus, "The remote can't get to \(thing)", file: file, line: line)
+    }
+
+    func choose(_ thing: XCUIElement, _ ways: XCUIRemote.Button..., file: StaticString = #filePath, line: UInt = #line) {
+        reach(thing, ways, file: file, line: line)
+        remote.press(.select)
+    }
+
+    func go(to room: String) {
+        for _ in 0 ..< 6 where !app.tabBars.buttons.allElementsBoundByIndex.contains(where: \.hasFocus) { remote.press(.up) }
+        reach(app.tabBars.buttons[room], [.right, .left])
+    }
+    #else
+    // With fingers
+
+    func go(to room: String) {
+        let button = app.tabBars.buttons[room].exists ? app.tabBars.buttons[room] : app.buttons[room].firstMatch
+        see(button).tap()
+    }
+
+    func type(_ text: String, into name: String) {
+        let field = see(find(name))
+        field.tap()
+        field.typeText(text)
+    }
+
+    /// Phones offer to keep the password.
+    func noThanks() {
+        for one in [app, XCUIApplication(bundleIdentifier: "com.apple.springboard")] {
+            let button = one.buttons["Not Now"]
+            if button.waitForExistence(timeout: 2) { button.tap() }
+        }
+    }
+
+    func openScreen() {
+        let name = find("screen name")
+        see(name)
+        picture("screen, sign in")
+        // It suggests the name that the server uses for SSH.
+        name.tap()
+        name.press(forDuration: 1)
+        if app.menuItems["Select All"].waitForExistence(timeout: 3) { app.menuItems["Select All"].tap() }
+        name.typeText(XCUIKeyboardKey.delete.rawValue + World.screenName)
+        type(World.screenPassword + "\n", into: "screen password")
+        see(app.buttons["Keyboard"], seconds: 60)
+        noThanks()
+    }
+    #endif
 
     // Films
 

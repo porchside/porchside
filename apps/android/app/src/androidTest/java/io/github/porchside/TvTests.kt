@@ -8,21 +8,10 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.junit.runners.MethodSorters
 
-private const val UP = KeyEvent.KEYCODE_DPAD_UP
-private const val DOWN = KeyEvent.KEYCODE_DPAD_DOWN
-private const val LEFT = KeyEvent.KEYCODE_DPAD_LEFT
-private const val RIGHT = KeyEvent.KEYCODE_DPAD_RIGHT
-private const val BACK = KeyEvent.KEYCODE_BACK
-
 /** Uses the app on a TV with only the remote. They run in this order. */
 @RunWith(AndroidJUnit4::class)
 @FixMethodOrder(MethodSorters.NAME_ASCENDING)
 class TvTests : AppTests() {
-    private fun openHome() {
-        openApp()
-        see(tag("device Attic"), 60)
-    }
-
     @Test
     fun test1SigningIn() {
         openApp()
@@ -73,7 +62,8 @@ class TvTests : AppTests() {
         val shown = { phone.findObject(tag("terminal"))?.text ?: "" }
         until("there is a prompt") { "$" in shown() }
         choose(tag("command"), DOWN, LEFT, UP)
-        keys("echo sum-\$((40 + 2))\n")
+        keys("echo sum-\$((40 + 2))")
+        done()
         until("the sum is there") { "sum-42" in shown() }
         picture("terminal")
     }
@@ -84,7 +74,8 @@ class TvTests : AppTests() {
         choose(tag("device Attic"), RIGHT, DOWN, LEFT, UP)
         choose(tag("use Screen"), RIGHT, DOWN, LEFT, UP)
         choose(tag("screen password"), DOWN, UP)
-        keys(screenPassword + "\n")
+        keys(screenPassword)
+        done()
         until("the screen is open", 60) { !phone.hasObject(tag("screen password")) && phone.hasObject(tag("screen")) }
         Thread.sleep(4_000)
         press(RIGHT, 4)

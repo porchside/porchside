@@ -5,37 +5,6 @@ import XCTest
 /// in this order.
 @MainActor
 final class TvTests: AppTests {
-    private let remote = XCUIRemote.shared
-
-    /// Moves until something is chosen. The ways are tried one after the other.
-    private func reach(_ thing: XCUIElement, _ ways: [XCUIRemote.Button], file: StaticString = #filePath, line: UInt = #line) {
-        see(thing, file: file, line: line)
-        for _ in 0 ..< 4 {
-            for way in ways {
-                for _ in 0 ..< 6 {
-                    if thing.hasFocus { return }
-                    remote.press(way)
-                }
-            }
-        }
-        XCTAssertTrue(thing.hasFocus, "The remote can't get to \(thing)", file: file, line: line)
-    }
-
-    private func choose(_ thing: XCUIElement, _ ways: XCUIRemote.Button..., file: StaticString = #filePath, line: UInt = #line) {
-        reach(thing, ways, file: file, line: line)
-        remote.press(.select)
-    }
-
-    private func openApp() {
-        app.launch()
-        see(app.buttons["device Attic"], seconds: 60)
-    }
-
-    private func go(to room: String) {
-        for _ in 0 ..< 6 where !app.tabBars.buttons.allElementsBoundByIndex.contains(where: \.hasFocus) { remote.press(.up) }
-        reach(app.tabBars.buttons[room], [.right, .left])
-    }
-
     func test1SigningIn() async throws {
         app.launch()
         picture("welcome")
@@ -51,7 +20,7 @@ final class TvTests: AppTests {
     }
 
     func test2Films() async throws {
-        openApp()
+        try await openHome()
         go(to: "Movies")
         see(find("film Paper Lanterns"))
         picture("movies")
@@ -70,7 +39,7 @@ final class TvTests: AppTests {
     }
 
     func test3FilesAndTerminal() async throws {
-        openApp()
+        try await openHome()
         choose(app.buttons["device Attic"], .down, .left)
         see(find("use Files"))
         picture("device")
@@ -90,7 +59,7 @@ final class TvTests: AppTests {
     }
 
     func test4Screen() async throws {
-        openApp()
+        try await openHome()
         choose(app.buttons["device Attic"], .down, .left)
         choose(find("use Screen"), .right, .down, .left)
         see(find("screen password"))
@@ -98,7 +67,7 @@ final class TvTests: AppTests {
     }
 
     func test5Settings() async throws {
-        openApp()
+        try await openHome()
         go(to: "Settings")
         see(find("settings Phones and TVs"))
         picture("settings")

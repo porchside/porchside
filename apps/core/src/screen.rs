@@ -519,7 +519,10 @@ mod tests {
         for size in [(0, 800), (32766, 32766), (u32::MAX, u32::MAX)] {
             let (width, height) = size;
             let told = format!(r#"{{"type":"size","width":{width},"height":{height}}}"#);
-            assert!(matches!(screen.hear(told), ScreenNews::Ended { .. }), "{size:?}");
+            assert!(
+                matches!(screen.hear(told), ScreenNews::Ended { .. }),
+                "{size:?}"
+            );
         }
     }
 

@@ -100,7 +100,7 @@ else
   # shellcheck disable=SC2016
   echo 'PS1="\[\e[32m\]\u@\h\[\e[0m\]:\[\e[34m\]\w\[\e[0m\]\$ "; alias ls="ls --color=auto"' | sudo tee /etc/profile.d/demo.sh > /dev/null
   # A small desktop, with one of the photos on it.
-  echo "$DEVICE_PASSWORD" | vncpasswd -f | sudo tee "$maya/.screen" > /dev/null
+  echo "$SCREEN_PASSWORD" | vncpasswd -f | sudo tee "$maya/.screen" > /dev/null
   sudo cp e2e/desktop.sh "$maya/.desktop.sh"
 fi
 sudo chown -R maya "$maya"

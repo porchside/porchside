@@ -53,7 +53,7 @@ async function terminal(page: Page, commands: string[]) {
 
 /** The desktop from desktop.sh. */
 async function openScreen(page: Page) {
-  await page.getByLabel("Password").fill(env("DEVICE_PASSWORD"));
+  await page.getByLabel("Password").fill(env("SCREEN_PASSWORD"));
   await page.getByRole("button", { name: "Show the screen" }).click();
   await expect(page.getByLabel("The screen of Attic server")).toBeVisible();
 }
@@ -243,7 +243,7 @@ test("the demo", async () => {
   await click(page.getByRole("link", { name: "Back to Attic server" }));
   await click(page.getByRole("link", { name: /^Screen/ }));
   await click(page.getByLabel("Password"));
-  await page.keyboard.type(env("DEVICE_PASSWORD"), { delay: 25 });
+  await page.keyboard.type(env("SCREEN_PASSWORD"), { delay: 25 });
   await page.waitForTimeout(200);
   await click(page.getByRole("button", { name: "Show the screen" }));
   const screen = page.getByLabel("The screen of Attic server");

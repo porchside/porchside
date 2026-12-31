@@ -4,30 +4,6 @@ import XCTest
 /// Uses the app on an iPhone or iPad with a real server. They run in this order.
 @MainActor
 final class PhoneTests: AppTests {
-    private func openApp() {
-        app.launch()
-        see(app.buttons["device Attic"], seconds: 40)
-    }
-
-    private func go(to room: String) {
-        let button = app.tabBars.buttons[room].exists ? app.tabBars.buttons[room] : app.buttons[room].firstMatch
-        see(button).tap()
-    }
-
-    private func type(_ text: String, into name: String) {
-        let field = see(find(name))
-        field.tap()
-        field.typeText(text)
-    }
-
-    /// Phones offer to keep the password.
-    private func noThanks() {
-        for one in [app, XCUIApplication(bundleIdentifier: "com.apple.springboard")] {
-            let button = one.buttons["Not Now"]
-            if button.waitForExistence(timeout: 2) { button.tap() }
-        }
-    }
-
     func test1SigningIn() async throws {
         app.launchArguments = ["-address", ""]
         app.launch()
@@ -48,7 +24,7 @@ final class PhoneTests: AppTests {
     }
 
     func test2Files() async throws {
-        openApp()
+        try await openHome()
         app.buttons["device Attic"].tap()
         see(find("use Files"))
         picture("device")
@@ -88,7 +64,7 @@ final class PhoneTests: AppTests {
     }
 
     func test3Films() async throws {
-        openApp()
+        try await openHome()
         go(to: "Movies")
         see(find("film Paper Lanterns"))
         see(find("show The Long Porch"))
@@ -114,7 +90,7 @@ final class PhoneTests: AppTests {
     }
 
     func test4Terminal() async throws {
-        openApp()
+        try await openHome()
         app.buttons["device Attic"].tap()
         see(find("use Terminal")).tap()
         let terminal = see(find("terminal"))
@@ -133,20 +109,10 @@ final class PhoneTests: AppTests {
     }
 
     func test5Screen() async throws {
-        openApp()
+        try await openHome()
         app.buttons["device Attic"].tap()
         see(find("use Screen")).tap()
-        let name = find("screen name")
-        see(name)
-        picture("screen, sign in")
-        // It suggests the name that the server uses for SSH.
-        name.tap()
-        name.press(forDuration: 1)
-        if app.menuItems["Select All"].waitForExistence(timeout: 3) { app.menuItems["Select All"].tap() }
-        name.typeText(XCUIKeyboardKey.delete.rawValue + World.screenName)
-        type(World.screenPassword + "\n", into: "screen password")
-        see(app.buttons["Keyboard"], seconds: 60)
-        noThanks()
+        openScreen()
         try await Task.sleep(for: .seconds(3))
         app.buttons["Keyboard"].tap()
         app.typeText("touch /tmp/typed-by-an-iphone\n")
@@ -157,7 +123,7 @@ final class PhoneTests: AppTests {
     }
 
     func test6Settings() async throws {
-        openApp()
+        try await openHome()
         go(to: "Settings")
         see(find("settings You"))
         picture("settings")
@@ -200,6 +166,11 @@ final class PhoneTests: AppTests {
         while !find("sign out").isHittable { app.swipeUp() }
         find("sign out").tap()
         see(find("address"))
+    }
+
+    func test7OpeningALink() async throws {
+        try await openLink("Alex")
+        see(app.buttons["device Attic"], seconds: 40)
     }
 }
 #endif

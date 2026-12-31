@@ -2,6 +2,7 @@ package io.github.porchside
 
 import android.content.Intent
 import android.graphics.Bitmap
+import android.net.Uri
 import android.os.SystemClock
 import android.view.KeyEvent
 import androidx.test.platform.app.InstrumentationRegistry
@@ -23,6 +24,12 @@ import org.junit.Rule
 import org.junit.rules.TestWatcher
 import org.junit.runner.Description
 
+const val UP = KeyEvent.KEYCODE_DPAD_UP
+const val DOWN = KeyEvent.KEYCODE_DPAD_DOWN
+const val LEFT = KeyEvent.KEYCODE_DPAD_LEFT
+const val RIGHT = KeyEvent.KEYCODE_DPAD_RIGHT
+const val BACK = KeyEvent.KEYCODE_BACK
+
 /** Uses the app with a real server, from e2e/phone-server.sh. */
 abstract class AppTests {
     private val values = InstrumentationRegistry.getArguments()
@@ -33,7 +40,7 @@ abstract class AppTests {
 
     // Pictures
 
-    private val pictures = InstrumentationRegistry.getInstrumentation().targetContext.getExternalFilesDir("pictures")!!
+    protected val pictures = InstrumentationRegistry.getInstrumentation().targetContext.getExternalFilesDir("pictures")!!
 
     fun picture(name: String) {
         phone.waitForIdle(1_000)
@@ -58,6 +65,24 @@ abstract class AppTests {
         see(By.pkg(context.packageName))
     }
 
+    /** Opens the app where someone is signed in, no matter what the tests before this one did. */
+    fun openHome(owner: String = "Alex", device: String = "Attic") {
+        openApp()
+        if (phone.wait(Until.hasObject(tag("device $device")), 15_000)) return
+        openLink(owner)
+        see(tag("device $device"), 60)
+    }
+
+    /** As if the phone's camera had read the picture on another screen. */
+    fun openLink(owner: String) {
+        ask("login", mapOf("name" to owner, "password" to password))
+        val offer = ask("pair/offer", mapOf("address" to address))
+        val link = Uri.Builder().scheme("porchside").authority("pair").appendQueryParameter("server", address)
+            .appendQueryParameter("secret", offer.getString("secret")).build()
+        InstrumentationRegistry.getInstrumentation().targetContext.startActivity(Intent(Intent.ACTION_VIEW, link).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        tap(By.text("Sign in"))
+    }
+
     fun tag(name: String): BySelector = By.res(name)
 
     fun see(what: BySelector, seconds: Long = 30): UiObject2 =
@@ -75,6 +100,9 @@ abstract class AppTests {
         tap(tag(into))
         again { see(tag(into)).text = text }
     }
+
+    /** The key at the lower right of the keyboard on the screen. */
+    fun done() = tap(By.res("com.google.android.inputmethod.latin:id/key_pos_ime_action"))
 
     /** Things move while pages open. */
     private fun again(work: () -> Unit) {

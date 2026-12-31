@@ -85,6 +85,9 @@ jobs:
           image="system-images;android-36;google_apis_playstore;x86_64"
           { yes || true; } | $tools/sdkmanager --install emulator platform-tools "$image" > sdk.log 2>&1 || { tail -c 2000 sdk.log; exit 1; }
           echo no | $tools/avdmanager create avd --name phone --package "$image" --device pixel_7
+          # The phone only trusts a key that is there before it starts.
+          [ -f "$HOME/.android/adbkey.pub" ] || adb keygen "$HOME/.android/adbkey"
+          adb start-server
           nohup "$ANDROID_HOME/emulator/emulator" -avd phone -no-window -no-audio -no-boot-anim -no-snapshot \
             -gpu swiftshader_indirect -memory 4096 -cores 4 > emulator.log 2>&1 &
           for _ in $(seq 200); do [ "$(adb shell getprop sys.boot_completed 2> /dev/null | tr -d '\r')" = 1 ] && break; sleep 2; done

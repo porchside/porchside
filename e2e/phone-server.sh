@@ -4,39 +4,74 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-(cd web && npm ci --no-audit --no-fund && npm run build) > web.log 2>&1 & web=$!
-(cd e2e && npm ci --no-audit --no-fund) > e2e.log 2>&1 & e2e=$!
-if [ "$(uname)" = Darwin ]; then
-  HOMEBREW_NO_AUTO_UPDATE=1 brew install --quiet ffmpeg > ffmpeg.log 2>&1 & ffmpeg=$!
-else
-  (sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg openssh-server) > ffmpeg.log 2>&1 & ffmpeg=$!
-fi
-wait $web || { tail -40 web.log; exit 1; }
-cargo build
-wait $e2e || { tail -40 e2e.log; exit 1; }
-wait $ffmpeg || { tail -40 ffmpeg.log; exit 1; }
+# The apps bring their own pages, and show more than the phones' browsers.
+FOR_APPS=${FOR_APPS:-}
 
+work=()
+begin() { # begin <name> <command…>
+  local name=$1
+  shift
+  "$@" > "$name.log" 2>&1 &
+  work+=("$!:$name")
+}
+npm_ci() (
+  cd "$1"
+  # GitHub's Macs sometimes lose the connection.
+  for _ in 1 2 3; do npm ci --no-audit --no-fund && exit; sleep 5; done
+  exit 1
+)
 if [ "$(uname)" = Darwin ]; then
-  home=/Users/$TEST_USER
-  sudo sysadminctl -addUser "$TEST_USER" -password "$DEVICE_PASSWORD" 2>&1 | grep -v -i password || true
-  sudo createhomedir -c -u "$TEST_USER"
-  sudo dseditgroup -o edit -a "$TEST_USER" -t user com.apple.access_ssh || true
-  sudo launchctl enable system/com.openssh.sshd
-  sudo launchctl bootstrap system /System/Library/LaunchDaemons/ssh.plist || true
+  export HOMEBREW_NO_AUTO_UPDATE=1
+  begin tools brew install --quiet ffmpeg
 else
-  home=/home/$TEST_USER
-  sudo useradd -m -s /bin/bash "$TEST_USER"
-  echo "$TEST_USER:$DEVICE_PASSWORD" | sudo chpasswd
-  echo "PasswordAuthentication yes" | sudo tee /etc/ssh/sshd_config.d/01-test.conf
-  sudo systemctl restart ssh
+  install() {
+    sudo apt-get update
+    sudo apt-get install -y --no-install-recommends ffmpeg openssh-server tigervnc-standalone-server tigervnc-tools xterm openbox xinput
+  }
+  begin tools install
 fi
+if [ -n "$FOR_APPS" ]; then
+  mkdir -p web/dist
+  echo '<!doctype html>' > web/dist/index.html
+else
+  begin e2e npm_ci e2e
+  (npm_ci web && cd web && npm run build) > web.log 2>&1 || { tail -40 web.log; exit 1; }
+fi
+cargo build
+for one in "${work[@]}"; do
+  wait "${one%%:*}" || { tail -40 "${one#*:}.log"; exit 1; }
+done
+
+home=$(bash e2e/add-account.sh "$TEST_USER")
+if [ "$(uname)" = Darwin ]; then
+  bash e2e/mac-screen.sh
+else
+  echo "$SCREEN_PASSWORD" | vncpasswd -f | sudo -u "$TEST_USER" tee "$home/.screen" > /dev/null
+  sudo -u "$TEST_USER" bash -c "cd $home && chmod 600 .screen && export HOME=$home DISPLAY=:7 &&
+    (setsid Xtigervnc :7 -localhost -rfbport 5900 -geometry 1280x800 -SecurityTypes VncAuth -PasswordFile .screen > /tmp/screen.log 2>&1 &) &&
+    sleep 3 && (setsid openbox > /dev/null 2>&1 &) && (setsid xinput test-xi2 --root > /tmp/arrived.log 2>&1 &) &&
+    sleep 2 && (setsid xterm -maximized -fa Monospace -fs 14 > /dev/null 2>&1 &) &&
+    sleep 2 && (setsid xterm -geometry 14x2-20-20 > /dev/null 2>&1 &)"
+  # The small window gets the keyboard, so what is typed only goes to the big
+  # one after a click on it.
+fi
+
 mkdir videos data
 sh e2e/make-videos.sh "$PWD/videos"
 sudo mkdir -p "$home/Movies" "$home/Pictures" "$home/Notes"
 sudo cp -R videos/Movies/. "$home/Movies/"
+sudo cp -R videos/Shows "$home/"
 echo "Water the tomatoes" | sudo tee "$home/Notes/garden.txt" > /dev/null
-sudo chown -R "$TEST_USER" "$home/Movies" "$home/Pictures" "$home/Notes"
+sudo chown -R "$TEST_USER" "$home/Movies" "$home/Pictures" "$home/Notes" "$home/Shows"
 
+if [ -n "$FOR_APPS" ] && [ "$(uname)" = Darwin ]; then
+  # Small servers need a while until a film that they convert can begin, and
+  # Apple's player doesn't like to wait.
+  mkdir slow
+  printf '#!/bin/sh\ncase "$*" in *libx264*) sleep 10 ;; esac\nexec "%s" "$@"\n' "$(command -v ffmpeg)" > slow/ffmpeg
+  chmod +x slow/ffmpeg
+  PATH="$PWD/slow:$PATH"
+fi
 PORCHSIDE_DATA="$PWD/data" PORCHSIDE_LISTEN=127.0.0.1:8080 nohup target/debug/porchside > porchside.log 2>&1 &
 for _ in $(seq 60); do curl -fsS "$PORCHSIDE_ADDRESS/api/status" 2> /dev/null && break; sleep 1; done
 ask() { # ask <path> <json>
@@ -49,4 +84,5 @@ for name in Attic Kitchen "Garden shed"; do
     '{$name, host: "127.0.0.1", port: 22, username: env.TEST_USER, password: env.DEVICE_PASSWORD, $fingerprint}')" | jq .id
 done
 ask libraries "$(jq -n --arg path "$home/Movies" '{device_id: 1, $path, name: "Films", kind: "movies"}')" | jq '{name, path}'
-curl -fsS -b cookies "$PORCHSIDE_ADDRESS/api/media" | jq -e 'map(.title) | length == 3'
+[ -z "$FOR_APPS" ] || ask libraries "$(jq -n --arg path "$home/Shows" '{device_id: 1, $path, name: "Shows", kind: "shows"}')" | jq '{name, path}'
+curl -fsS -b cookies "$PORCHSIDE_ADDRESS/api/media" | jq -e 'map(select(.episode == null)) | length == 3'

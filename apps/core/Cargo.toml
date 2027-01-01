@@ -1,0 +1,61 @@
+[package]
+name = "porchside-core"
+version = "0.1.0"
+edition = "2024"
+license = "Apache-2.0"
+repository = "https://github.com/porchside/porchside"
+description = "What the Porchside apps for Apple's and Android's devices have in common"
+publish = false
+
+# It has a licence of its own, and the server never needs it.
+[workspace]
+
+[lib]
+crate-type = ["lib", "cdylib", "staticlib"]
+
+[[bin]]
+name = "uniffi-bindgen"
+path = "bin/kotlin.rs"
+required-features = ["bindgen"]
+
+[[bin]]
+name = "uniffi-bindgen-swift"
+path = "bin/swift.rs"
+required-features = ["bindgen"]
+
+[features]
+bindgen = ["uniffi/cli"]
+
+[dependencies]
+async-trait = "0.1"
+base64 = "0.23"
+qrcode = { version = "0.14", default-features = false }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+thiserror = "2"
+uniffi = "0.33"
+vt100 = "0.18"
+
+[dev-dependencies]
+futures-util = "0.3"
+reqwest = { version = "0.13", default-features = false }
+tokio = { version = "1", features = ["macros", "rt-multi-thread", "time", "process", "fs"] }
+tokio-tungstenite = "0.29"
+
+[lints.clippy]
+pedantic = { level = "warn", priority = -1 }
+assert_is_empty = "allow"
+cast_possible_truncation = "allow"
+cast_possible_wrap = "allow"
+cast_precision_loss = "allow"
+cast_sign_loss = "allow"
+implicit_hasher = "allow"
+missing_errors_doc = "allow"
+missing_panics_doc = "allow"
+must_use_candidate = "allow"
+needless_pass_by_value = "allow"
+
+[profile.release]
+lto = true
+codegen-units = 1
+opt-level = "s"

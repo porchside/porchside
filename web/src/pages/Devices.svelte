@@ -2,6 +2,7 @@
   import { onMount } from "svelte";
   import Clapperboard from "@lucide/svelte/icons/clapperboard";
   import Folder from "@lucide/svelte/icons/folder";
+  import Monitor from "@lucide/svelte/icons/monitor";
   import Plus from "@lucide/svelte/icons/plus";
   import Search from "@lucide/svelte/icons/search";
   import Terminal from "@lucide/svelte/icons/square-terminal";
@@ -80,7 +81,7 @@
     <div class="art"><DeviceArt shape="laptop" on={false} /></div>
     {#if session.user?.is_admin}
       <h2>No devices yet</h2>
-      <p>Add a Mac, Windows or Linux computer to open its files and terminal, and watch its movies from here.</p>
+      <p>Add a Mac, Windows or Linux computer to open its files, use its screen and terminal, and watch its movies from here.</p>
       <button class="button main" onclick={() => (adding = true)}><Plus /> Add a device</button>
     {:else}
       <h2>Nothing is shared with you yet</h2>
@@ -107,6 +108,7 @@
           </a>
           <div class="actions">
             {#if device.access.files !== "none"}<a href="/device/{device.id}/files"><Folder /> Files</a>{/if}
+            {#if device.access.screen}<a href="/device/{device.id}/screen"><Monitor /> Screen</a>{/if}
             {#if device.access.terminal}<a href="/device/{device.id}/terminal"><Terminal /> Terminal</a>{/if}
             {#if movies(device)}<a href="/movies"><Clapperboard /> Movies</a>{/if}
           </div>
@@ -140,10 +142,10 @@
   strong { font: 620 1.16rem/1.25 var(--heading); letter-spacing: -0.015em; overflow-wrap: anywhere; }
   .off strong { color: var(--muted); }
   .actions { display: flex; border-top: 1px solid var(--line); }
-  .actions a { flex: 1; display: flex; align-items: center; justify-content: center; gap: 0.45rem; padding: 0.75rem 0.3rem; font-size: 0.92rem; font-weight: 560; min-height: 2.9rem; }
+  .actions a { flex: 1; display: grid; justify-items: center; align-content: center; gap: 0.3rem; padding: 0.65rem 0.2rem 0.6rem; font-size: 0.8rem; font-weight: 560; min-height: 2.9rem; }
   .actions a + a { border-left: 1px solid var(--line); }
   .actions a:hover { background: var(--accent-soft); }
-  .actions :global(svg) { width: 1.05rem; height: 1.05rem; color: var(--accent); }
+  .actions :global(svg) { width: 1.2rem; height: 1.2rem; color: var(--accent); }
   .hint { position: absolute; inset: 0; display: grid; place-items: center; text-align: center; padding: 1rem; background: color-mix(in srgb, var(--accent) 92%, transparent); color: var(--on-accent); font: 620 1.15rem var(--heading); pointer-events: none; }
   .art { width: 13rem; }
   .search { position: relative; }

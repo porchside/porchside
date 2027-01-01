@@ -33,7 +33,9 @@ use crate::{
 };
 
 const COOKIE: &str = "porchside_session";
-const SESSION_DAYS: i64 = 30;
+/// In seconds: how long a sign-in lasts, and how often that begins again.
+const SESSION: i64 = 60 * 24 * 60 * 60;
+const EXTEND_AFTER: i64 = 24 * 60 * 60;
 const MIN_PASSWORD: usize = 10;
 const MAX_PASSWORD_BYTES: usize = 1000;
 const MAX_NAME: usize = 40;
@@ -107,7 +109,7 @@ async fn password_matches(password: String, hash: String) -> ApiResult<bool> {
 /// Where a request comes from. Someone with IPv6 has a whole range of
 /// addresses, so those count as one.
 #[derive(Clone, Copy)]
-pub struct Client(IpAddr);
+pub struct Client(pub IpAddr);
 
 impl FromRequestParts<App> for Client {
     type Rejection = Infallible;
@@ -174,7 +176,7 @@ fn tidy<K: Clone + Eq + Hash>(attempts: &mut Attempts<K>, keep: Duration) {
 impl LoginGuard {
     /// Counts an attempt before it is checked, so that sending many at once
     /// doesn't help. The error says how long to wait after too many.
-    fn attempt(&self, client: Client, name: &str) -> ApiResult<()> {
+    pub fn attempt(&self, client: Client, name: &str) -> ApiResult<()> {
         let too_many = |wait: Duration| {
             ApiError::new(
                 StatusCode::TOO_MANY_REQUESTS,
@@ -210,7 +212,7 @@ impl LoginGuard {
     }
 
     /// The pause begins when the answer is known, not when it was asked.
-    fn failed(&self, client: Client, name: &str) {
+    pub fn failed(&self, client: Client, name: &str) {
         let mut names = self.names.lock().expect("login guard");
         if let Some((_, last)) = names.get_mut(&(client.0, name.to_owned())) {
             *last = Instant::now();
@@ -218,7 +220,7 @@ impl LoginGuard {
         tracing::warn!(address = %client.0, "someone sent a wrong password");
     }
 
-    fn succeeded(&self, client: Client, name: &str) {
+    pub fn succeeded(&self, client: Client, name: &str) {
         let mut names = self.names.lock().expect("login guard");
         names.remove(&(client.0, name.to_owned()));
         let mut addresses = self.addresses.lock().expect("login guard");
@@ -271,17 +273,28 @@ fn session_token(headers: &HeaderMap) -> Option<&str> {
         .find_map(|pair| pair.trim().strip_prefix(COOKIE)?.strip_prefix('='))
 }
 
+/// Which session these headers belong to, in the way that it is saved. There may
+/// be none like it.
+pub fn session_of(headers: &HeaderMap) -> String {
+    hash_token(session_token(headers).unwrap_or(""))
+}
+
 /// Who is signed in with the cookie in these headers.
 pub fn find_user(app: &App, headers: &HeaderMap) -> ApiResult<Option<User>> {
-    let Some(token) = session_token(headers) else {
+    if session_token(headers).is_none() {
         return Ok(None);
-    };
+    }
+    user_of(app, &session_of(headers))
+}
+
+/// Who a session belongs to, if it didn't end.
+pub fn user_of(app: &App, session: &str) -> ApiResult<Option<User>> {
     Ok(app.db.with(|db| {
         db.query_row(
             "SELECT users.id, users.name, users.is_admin FROM sessions
              JOIN users ON users.id = sessions.user_id
              WHERE token_hash = ?1 AND expires_at > unixepoch()",
-            [hash_token(token)],
+            [session],
             |row| {
                 Ok(User {
                     id: row.get(0)?,
@@ -311,22 +324,87 @@ fn cookie(app: &App, token: &str, max_age: i64) -> String {
     format!("{COOKIE}={token}; Path=/; HttpOnly; SameSite=Lax; Max-Age={max_age}{secure}")
 }
 
-fn start_session(app: &App, user: User) -> ApiResult<Response> {
+/// How someone finds the right one in a list. Whatever signs in chooses it.
+pub fn name_of_device(name: &str) -> String {
+    let name: String = name.trim().chars().take(MAX_NAME).collect();
+    if name.chars().all(char::is_whitespace) {
+        "Something without a name".to_owned()
+    } else {
+        name.replace(char::is_control, " ")
+    }
+}
+
+pub fn start_session(app: &App, user: User, name: &str) -> ApiResult<Response> {
     let token = new_token();
-    let seconds = SESSION_DAYS * 24 * 60 * 60;
     app.db.with(|db| {
         db.execute("DELETE FROM sessions WHERE expires_at <= unixepoch()", [])?;
         db.execute(
-            "INSERT INTO sessions (token_hash, user_id, expires_at)
-             VALUES (?1, ?2, unixepoch() + ?3)",
-            (hash_token(&token), user.id, seconds),
+            "INSERT INTO sessions (token_hash, user_id, expires_at, name, created_at, used_at)
+             VALUES (?1, ?2, unixepoch() + ?3, ?4, unixepoch(), unixepoch())",
+            (hash_token(&token), user.id, SESSION, name),
         )
     })?;
     Ok((
-        [(header::SET_COOKIE, cookie(app, &token, seconds))],
+        [(header::SET_COOKIE, cookie(app, &token, SESSION))],
         Json(user),
     )
         .into_response())
+}
+
+/// Whoever keeps using something stays signed in there.
+fn extend_session(app: &App, token: &str) -> ApiResult<bool> {
+    let extended = app.db.with(|db| {
+        db.execute(
+            "UPDATE sessions SET expires_at = unixepoch() + ?2, used_at = unixepoch()
+             WHERE token_hash = ?1 AND used_at < unixepoch() - ?3",
+            (hash_token(token), SESSION, EXTEND_AFTER),
+        )
+    })?;
+    Ok(extended > 0)
+}
+
+/// Where someone is signed in.
+pub async fn list_sessions(
+    State(app): State<App>,
+    user: User,
+    headers: HeaderMap,
+) -> ApiResult<Json<Vec<Value>>> {
+    let this = session_of(&headers);
+    let sessions = app.db.with(|db| {
+        db.prepare(
+            "SELECT rowid, name, created_at, used_at, token_hash = ?2 FROM sessions
+             WHERE user_id = ?1 AND expires_at > unixepoch()
+             ORDER BY token_hash = ?2 DESC, used_at DESC",
+        )?
+        .query_map((user.id, this), |row| {
+            Ok(json!({
+                "id": row.get::<_, i64>(0)?,
+                "name": row.get::<_, String>(1)?,
+                "created_at": row.get::<_, i64>(2)?,
+                "used_at": row.get::<_, i64>(3)?,
+                "this": row.get::<_, bool>(4)?,
+            }))
+        })?
+        .collect()
+    })?;
+    Ok(Json(sessions))
+}
+
+pub async fn end_session(
+    State(app): State<App>,
+    user: User,
+    Path(id): Path<i64>,
+) -> ApiResult<StatusCode> {
+    let ended = app.db.with(|db| {
+        db.execute(
+            "DELETE FROM sessions WHERE rowid = ?1 AND user_id = ?2",
+            (id, user.id),
+        )
+    })?;
+    if ended == 0 {
+        return Err(ApiError::not_found());
+    }
+    Ok(StatusCode::NO_CONTENT)
 }
 
 fn check_new_account(name: &str, password: &str) -> ApiResult<()> {
@@ -346,15 +424,26 @@ fn check_new_account(name: &str, password: &str) -> ApiResult<()> {
     Ok(())
 }
 
-pub async fn status(State(app): State<App>, headers: HeaderMap) -> ApiResult<Json<Value>> {
+pub async fn status(State(app): State<App>, headers: HeaderMap) -> ApiResult<Response> {
     let has_users: bool = app
         .db
         .with(|db| db.query_row("SELECT EXISTS (SELECT 1 FROM users)", [], |row| row.get(0)))?;
-    Ok(Json(json!({
+    let user = find_user(&app, &headers)?;
+    let mut response = Json(json!({
         "version": env!("CARGO_PKG_VERSION"),
         "setup_needed": !has_users,
-        "user": find_user(&app, &headers)?,
-    })))
+        "user": user,
+    }))
+    .into_response();
+    if user.is_some()
+        && let Some(token) = session_token(&headers)
+        && extend_session(&app, token)?
+    {
+        let cookie = cookie(&app, token, SESSION).parse();
+        let cookie = cookie.map_err(ApiError::internal)?;
+        response.headers_mut().insert(header::SET_COOKIE, cookie);
+    }
+    Ok(response)
 }
 
 #[derive(Deserialize)]
@@ -362,6 +451,8 @@ pub struct Setup {
     code: String,
     name: String,
     password: String,
+    #[serde(default)]
+    device: String,
 }
 
 pub async fn setup(
@@ -402,6 +493,7 @@ pub async fn setup(
             name,
             is_admin: true,
         },
+        &name_of_device(&form.device),
     )
 }
 
@@ -409,6 +501,9 @@ pub async fn setup(
 pub struct Login {
     name: String,
     password: String,
+    /// What to call this sign-in in the list of them.
+    #[serde(default)]
+    device: String,
 }
 
 pub async fn login(
@@ -455,7 +550,7 @@ pub async fn login(
         return Err(wrong());
     };
     app.logins.succeeded(client, &key);
-    start_session(&app, user)
+    start_session(&app, user, &name_of_device(&form.device))
 }
 
 pub async fn logout(State(app): State<App>, headers: HeaderMap) -> ApiResult<Response> {
@@ -504,7 +599,7 @@ pub async fn change_password(
     }
     app.logins.succeeded(client, &key);
     let hash = hash_password(form.next).await?;
-    let this = hash_token(session_token(&headers).unwrap_or(""));
+    let this = session_of(&headers);
     app.db.with(|db| {
         let step = db.transaction()?;
         step.execute(

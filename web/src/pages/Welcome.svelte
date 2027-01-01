@@ -1,5 +1,6 @@
 <script lang="ts">
   import { api, message, type User } from "../lib/api";
+  import { thisBrowser } from "../lib/format";
   import { go } from "../lib/router.svelte";
   import { session } from "../lib/session.svelte";
   import AddDevice from "../parts/AddDevice.svelte";
@@ -30,8 +31,8 @@
     busy = true;
     problem = "";
     try {
-      if (setup) owner = await api<User>("POST", "/setup", { code, name, password });
-      else session.user = await api<User>("POST", "/login", { name, password });
+      if (setup) owner = await api<User>("POST", "/setup", { code, name, password, device: thisBrowser() });
+      else session.user = await api<User>("POST", "/login", { name, password, device: thisBrowser() });
     } catch (error) {
       problem = message(error);
     }

@@ -1,0 +1,226 @@
+# Uses an app on one simulated phone, tablet or TV, with a real Porchside and
+# real computers. Pictures of what it showed are kept for a week.
+name: One device
+
+on:
+  workflow_call:
+    inputs:
+      device:
+        description: iPhone, iPad, Apple TV, Android phone or Android TV
+        type: string
+        required: true
+      pictures:
+        description: Take the pictures for the README instead of testing
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  use:
+    name: ${{ inputs.device }}
+    runs-on: ${{ startsWith(inputs.device, 'Android') && 'ubuntu-latest' || 'macos-26' }}
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: bash
+    env:
+      DEVICE: ${{ inputs.device }}
+      PICTURES: ${{ inputs.pictures }}
+      PORCHSIDE_ADDRESS: http://localhost:8080
+      TEST_USER: porchtest
+      # The apps bring their own pages.
+      FOR_APPS: "yes"
+      CARGO_TERM_COLOR: never
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install stable --profile minimal && rustup default stable
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: |
+            .
+            apps/core
+          cache-on-failure: true
+      - uses: taiki-e/install-action@fe39cc19c8f6b1bc171c48a13a5da942d7cdecbd # v2.91.13
+        if: runner.os == 'Linux'
+        with:
+          tool: cargo-ndk@4.1.2
+      - run: bash e2e/passwords.sh
+      # The places they come from only give them away so often.
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        if: inputs.pictures
+        id: films
+        with:
+          path: demo/films
+          key: films-1
+      - run: bash e2e/films.sh
+        if: inputs.pictures
+      - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        if: inputs.pictures && steps.films.outputs.cache-hit != 'true'
+        with:
+          path: demo/films
+          key: films-1
+
+      # Apple
+      - name: Build the app
+        if: runner.os == 'macOS'
+        run: |
+          case $DEVICE in
+            iPhone) name="iPhone 17" system=iOS core=ios-sim ;;
+            iPad) name="iPad Pro 13" system=iOS core=ios-sim ;;
+            "Apple TV") name="Apple TV" system=tvOS core=tvos-sim ;;
+          esac
+          id=$(xcrun simctl list devices available -j | jq -r --arg name "$name" '[.devices[][] | select(.name | startswith($name))] | sort_by(.name) | .[0].udid')
+          echo "SIMULATOR=$id" >> "$GITHUB_ENV"
+          echo "DESTINATION=platform=$system Simulator,id=$id" >> "$GITHUB_ENV"
+          xcrun simctl list devices | grep "$id"
+          xcrun simctl boot "$id" &
+          cd apps/apple
+          ./build-core.sh $core
+          xcodebuild build-for-testing -project Porchside.xcodeproj -scheme Porchside -destination "platform=$system Simulator,id=$id" \
+            -derivedDataPath "$RUNNER_TEMP/build" > "$RUNNER_TEMP/build.log" 2>&1 || failed=1
+          grep -E 'error:|warning:' "$RUNNER_TEMP/build.log" | sort -u | head -60 || true
+          [ -z "${failed:-}" ] || { tail -15 "$RUNNER_TEMP/build.log" | cut -c1-300; exit 1; }
+
+      # Android
+      - name: Build the app
+        if: runner.os == 'Linux'
+        run: |
+          export JAVA_HOME=$JAVA_HOME_21_X64
+          cd apps/android
+          ./build-core.sh x86_64
+          release=assembleRelease
+          [ "$DEVICE $PICTURES" = "Android phone false" ] || release=
+          ./gradlew --no-daemon --console=plain assembleDebug assembleDebugAndroidTest $release > "$RUNNER_TEMP/build.log" 2>&1 || failed=1
+          grep -E '^(e|w): ' "$RUNNER_TEMP/build.log" | sort -u | cut -c1-400 | head -100 || true
+          grep -A 25 'What went wrong' "$RUNNER_TEMP/build.log" | grep -v '^	at ' | cut -c1-600 || true
+          [ -z "${failed:-}" ]
+
+      - name: Build Porchside, start it and add films
+        run: |
+          if [ "$PICTURES" = true ]; then bash e2e/demo-server.sh; else bash e2e/phone-server.sh; fi
+
+      - name: Use the app
+        if: runner.os == 'macOS'
+        run: |
+          xcrun simctl bootstatus "$SIMULATOR"
+          # What someone types goes to the keyboard on the screen.
+          defaults write com.apple.iphonesimulator ConnectHardwareKeyboard -bool false
+          # A new iPhone explains its keyboard, on top of it.
+          xcrun simctl spawn "$SIMULATOR" defaults write com.apple.keyboard.preferences DidShowContinuousPathIntroduction -bool true || true
+          export TEST_RUNNER_PORCHSIDE_ADDRESS=$PORCHSIDE_ADDRESS TEST_RUNNER_OWNER_PASSWORD=$OWNER_PASSWORD
+          export TEST_RUNNER_SCREEN_NAME=$SCREEN_NAME TEST_RUNNER_SCREEN_PASSWORD=$DEVICE_PASSWORD
+          if [ "$PICTURES" = true ]; then
+            which=(-only-testing:Tests/Pictures)
+            xcrun simctl status_bar "$SIMULATOR" override --time 9:41 --batteryState charged --batteryLevel 100 --wifiBars 3 || true
+          else
+            which=(-skip-testing:Tests/Pictures -skip-testing:Tests/Tour)
+          fi
+          cd apps/apple
+          # Whatever hangs is stopped, so that the others still run.
+          xcodebuild test-without-building -project Porchside.xcodeproj -scheme Porchside -destination "$DESTINATION" "${which[@]}" \
+            -test-timeouts-enabled YES -default-test-execution-time-allowance 300 -maximum-test-execution-time-allowance 480 \
+            -derivedDataPath "$RUNNER_TEMP/build" -resultBundlePath "$RUNNER_TEMP/result.xcresult" 2>&1 | tee "$RUNNER_TEMP/test.log" |
+            grep --line-buffered -E "^Test Case|: error:|isn't there|Executed" | awk '{ print substr($0, 1, 600); fflush() }'
+      - name: Record the app
+        if: ${{ inputs.device == 'Apple TV' && inputs.pictures }}
+        run: |
+          export TEST_RUNNER_PORCHSIDE_ADDRESS=$PORCHSIDE_ADDRESS TEST_RUNNER_OWNER_PASSWORD=$OWNER_PASSWORD
+          now() { perl -MTime::HiRes=time -e 'print time'; }
+          xcrun simctl io "$SIMULATOR" recordVideo --codec h264 tour.mov 2> recording.log &
+          recording=$!
+          for _ in $(seq 50); do grep -q started recording.log && break; sleep 0.2; done
+          begun=$(now)
+          cd apps/apple
+          xcodebuild test-without-building -project Porchside.xcodeproj -scheme Porchside -destination "$DESTINATION" -only-testing:Tests/Tour \
+            -derivedDataPath "$RUNNER_TEMP/build" > "$RUNNER_TEMP/tour.log" 2>&1 || failed=1
+          cd ../..
+          kill -INT $recording && wait $recording || true
+          grep -E "^Test Case|error:|isn't there|The tour" "$RUNNER_TEMP/tour.log" | cut -c1-400
+          [ -z "${failed:-}" ]
+          at() { grep -o "The tour $1 at [0-9.]*" "$RUNNER_TEMP/tour.log" | head -1 | awk -v begun="$begun" '{print $5 - begun}'; }
+          mkdir -p pictures
+          ffmpeg -nostdin -loglevel error -y -i tour.mov -ss "$(at begins)" -to "$(at ends)" -an -vf fps=30,scale=1280:-2 -c:v libx264 -crf 20 -pix_fmt yuv420p pictures/tour.mp4
+          ls -l pictures
+      - name: Take the pictures out
+        if: runner.os == 'macOS' && !cancelled()
+        run: |
+          xcrun xcresulttool export attachments --path "$RUNNER_TEMP/result.xcresult" --output-path "$RUNNER_TEMP/attachments"
+          mkdir -p pictures
+          jq -r '.[].attachments[] | select(.exportedFileName | endswith(".png")) | [.exportedFileName, .suggestedHumanReadableName] | @tsv' "$RUNNER_TEMP/attachments/manifest.json" |
+            while IFS=$'\t' read -r file name; do cp "$RUNNER_TEMP/attachments/$file" "pictures/${name%%_*}.png"; done
+          xcrun simctl spawn "$SIMULATOR" log show --last 40m --style compact --predicate 'process == "Porchside" AND (messageType == error OR messageType == fault)' |
+            cut -c1-600 | tail -3000 > pictures/log.txt || true
+          ls pictures
+
+      - name: Use the app
+        if: runner.os == 'Linux'
+        run: |
+          case $DEVICE in
+            "Android phone") image="android-37.2;google_apis_ps16k" kind=pixel_7 tests=PhoneTests ;;
+            "Android TV") image="android-36;android-tv" kind=tv_1080p tests=TvTests ;;
+          esac
+          [ "$PICTURES" = false ] || tests=Pictures
+          bash e2e/start-emulator.sh "system-images;$image;x86_64" $kind
+          export PATH="$ANDROID_HOME/platform-tools:$PATH"
+          cd apps/android/app/build/outputs/apk
+          adb install -t debug/app-debug.apk
+          adb install -t androidTest/debug/app-debug-androidTest.apk
+          app=io.github.porchside
+          adb reverse tcp:8080 tcp:8080
+          adb shell am instrument -w -e class "$app.$tests" -e address "$PORCHSIDE_ADDRESS" -e password "$OWNER_PASSWORD" -e screenPassword "$SCREEN_PASSWORD" \
+            "$app.test/androidx.test.runner.AndroidJUnitRunner" | tee "$RUNNER_TEMP/test.log" | grep -vE '^\s+at (org.junit|java|android|androidx.test.internal)' | cut -c1-500
+          grep -q '^OK (' "$RUNNER_TEMP/test.log"
+      - name: Take the pictures out
+        if: runner.os == 'Linux' && !cancelled()
+        run: |
+          export PATH="$ANDROID_HOME/platform-tools:$PATH"
+          # The connection to the device sometimes hangs.
+          timeout 30 adb logcat -d -b crash | tail -60
+          for _ in 1 2 3; do
+            timeout 60 adb pull /sdcard/Android/data/io.github.porchside/files/pictures . > pull.log && break
+            timeout 10 adb reconnect || true
+            sleep 5
+          done
+          mkdir -p pictures
+          tail -1 pull.log
+          pid=$(timeout 10 adb shell pidof io.github.porchside || echo 1)
+          timeout 30 adb logcat -d --pid="$pid" | tail -3000 > pictures/log.txt
+          ls pictures
+
+      # Anything that nobody seems to use is taken out of it, so it can break by itself.
+      - name: The app as people get it works too
+        if: ${{ inputs.device == 'Android phone' && !inputs.pictures }}
+        run: bash e2e/release-app.sh
+
+      - name: What was typed on the other screen arrived there
+        if: ${{ !inputs.pictures }}
+        run: |
+          ls /tmp/typed-by-* && exit
+          # What came instead: buttons and keys, and where.
+          grep -E '^EVENT|detail|root:' /tmp/arrived.log | paste -sd ' ' - | sed 's/EVENT/\n/g' | grep -E '(Button|Key)(Press|Release)' | tail -60 || true
+          exit 1
+      - name: What Porchside said
+        if: failure()
+        run: |
+          sed 's/#setup=.*/#setup=(hidden)/' porchside.log | tail -60
+          tail -20 "$RUNNER_TEMP/test.log" | cut -c1-300 || true
+      - name: Keep passwords out of what others can read
+        if: ${{ !cancelled() }}
+        run: |
+          export SCREEN_PASSWORD DEVICE_PASSWORD OWNER_PASSWORD
+          for file in "$RUNNER_TEMP/test.log" pictures/log.txt; do
+            [ ! -f "$file" ] || perl -pi -e 'for my $one (@ENV{qw(OWNER_PASSWORD DEVICE_PASSWORD SCREEN_PASSWORD)}) { my $start = substr($one // "", 0, 8); s/\Q$start\E[^\x27"\s]*/***/g if $start }' "$file"
+          done
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !cancelled() }}
+        with:
+          name: ${{ inputs.pictures && 'for the README' || 'pictures' }}, ${{ inputs.device }}
+          path: |
+            pictures
+            ${{ runner.temp }}/test.log
+          if-no-files-found: ignore
+          retention-days: 7

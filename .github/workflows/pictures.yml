@@ -4,22 +4,21 @@ name: Pictures
 
 on:
   workflow_dispatch:
+    inputs:
+      apps:
+        description: Take the pictures of the apps as well
+        type: boolean
+        default: true
 
 permissions:
   contents: read
 
 jobs:
-  pictures:
+  website:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     env:
       PORCHSIDE_ADDRESS: http://localhost:8080
-      # The film and the second. All of both films is in the folder "frames" of the result.
-      SINTEL_POSTER: sintel:27.5
-      SINTEL_START: 23.5
-      BUNNY_POSTER: bunny:10
-      SUMMER: bunny:5 bunny:9.7 sintel:37 bunny:13.7 bunny:22.4 sintel:24.6 bunny:25 sintel:29.5 bunny:16 sintel:39 bunny:20.4 sintel:26.4 bunny:26 bunny:21.5
-      WINTER: sintel:4.4 sintel:6.5 sintel:7.5 sintel:17.5
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -29,13 +28,19 @@ jobs:
           node-version: 24
       - run: rustup toolchain install stable --profile minimal && rustup default stable
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-      - name: Make up passwords
-        run: |
-          for name in OWNER_PASSWORD DEVICE_PASSWORD PORCHSIDE_SETUP_CODE; do
-            value="Aa1-$(openssl rand -hex 12)"
-            echo "::add-mask::$value"
-            echo "$name=$value" >> "$GITHUB_ENV"
-          done
+      - run: bash e2e/passwords.sh
+      # The places they come from only give them away so often.
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: films
+        with:
+          path: demo/films
+          key: films-1
+      - run: bash e2e/films.sh
+      - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        if: steps.films.outputs.cache-hit != 'true'
+        with:
+          path: demo/films
+          key: films-1
       - run: bash e2e/demo-server.sh
       - run: xvfb-run -a -s "-screen 0 1280x960x24" npx playwright test pictures --project pictures
         working-directory: e2e
@@ -50,7 +55,7 @@ jobs:
           ffmpeg -nostdin -loglevel error -y -i raw.mkv -an -c:v libx264 -preset slow -crf 23 -pix_fmt yuv420p -movflags +faststart demo.mp4
           ffmpeg -nostdin -loglevel error -y -i raw.mkv -an -vf "fps=12,scale=960:-2:flags=lanczos" -c:v libwebp_anim -quality 68 -compression_level 6 -loop 0 demo.webp
           # All of the demo at a glance.
-          ffmpeg -nostdin -loglevel error -y -i demo.mp4 -vf "fps=1/1.6,scale=440:-2,tile=4x5" -frames:v 1 frames/demo.jpg
+          ffmpeg -nostdin -loglevel error -y -i demo.mp4 -vf "fps=1/1.6,scale=440:-2,tile=5x6" -frames:v 1 frames/demo.jpg
           rm raw.mkv
           ls -l
       - name: What Porchside said
@@ -59,6 +64,61 @@ jobs:
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
-          name: pictures
+          name: for the README, website
+          path: e2e/pictures
+          retention-days: 7
+
+  apps:
+    if: inputs.apps
+    strategy:
+      fail-fast: false
+      matrix:
+        device: [iPhone, iPad, Apple TV, Android phone, Android TV]
+    uses: $/.github/workflows/device.yml
+    with:
+      device: ${{ matrix.device }}
+      pictures: true
+
+  frames:
+    needs: apps
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      actions: read
+    defaults:
+      run:
+        working-directory: e2e
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+      - run: npm ci --no-audit --no-fund
+      - run: mkdir -p pictures/apps && cd pictures/apps && gh run download ${{ github.run_id }} --repo ${{ github.repository }} --pattern 'for the README, * *' --pattern 'for the README, i*'
+        env:
+          GH_TOKEN: ${{ github.token }}
+      - run: npx playwright test frames --project frames
+      - name: Make them small
+        run: |
+          sudo apt-get update > /dev/null && sudo apt-get install -y --no-install-recommends ffmpeg > /dev/null
+          cd pictures
+          for picture in done-*.png; do
+            ffmpeg -nostdin -loglevel error -y -i "$picture" -c:v libwebp -quality 86 -compression_level 6 "${picture%.png}.webp"
+          done
+          for tour in apps/*/porchside/porchside/pictures/tour.mp4; do
+            device=${tour#apps/for the README, } device=${device%%/*}
+            cp "$tour" "tour, $device.mp4"
+            ffmpeg -nostdin -loglevel error -y -i "$tour" -an -vf "fps=12,scale=960:-2:flags=lanczos" -c:v libwebp_anim -quality 68 -compression_level 6 -loop 0 "tour, $device.webp"
+            ffmpeg -nostdin -loglevel error -y -i "$tour" -vf "fps=1,scale=440:-2,tile=4x8" -frames:v 1 "tour, $device.jpg"
+          done
+          rm -r apps
+          ls -l
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: for the README, all apps
           path: e2e/pictures
           retention-days: 7

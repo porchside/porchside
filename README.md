@@ -4,15 +4,15 @@ Your files, movies and terminals from all your devices, in one place.
 Self-hosted, and works with [Headscale](https://github.com/juanfont/headscale).
 
 <p align="center">
-  <a href="docs/pictures/demo.mp4"><img src="docs/pictures/demo.webp" width="900" alt="Opening photos on a server, playing a movie with subtitles, and running a command in the terminal"></a>
+  <a href="docs/pictures/demo.mp4"><img src="docs/pictures/demo.webp" width="900" alt="Opening photos on a server, playing a movie with subtitles, running a command in the terminal, and typing on the server's own screen"></a>
   <br>
   <sub>Porchside with made-up devices. <a href="docs/pictures/demo.mp4">Watch it as a video</a></sub>
 </p>
 
 > [!WARNING]
 > Porchside is new. It is tested automatically on Linux, macOS and Windows, and
-> with a simulated iPhone and Android phone, but nobody has used it at home for
-> long yet, and no outside expert has checked its security. It holds SSH access
+> with simulated phones and TVs, but nobody has used it at home for long yet, and
+> no outside expert has checked its security. It holds SSH access
 > to your devices, so keep backups of files you can't afford to lose.
 
 ## What it does
@@ -21,10 +21,15 @@ Self-hosted, and works with [Headscale](https://github.com/juanfont/headscale).
 - Browses, previews and moves files and whole folders between your browser and
   macOS, Windows and Linux devices
 - Opens a terminal on any device from the browser
+- Shows the screen of a Mac, PC or Linux computer, to work on it from anywhere
 - Turns movie folders on any device into one library, with subtitles from SRT
   files or from inside the videos
 - Gives each person their own access, down to a single folder
+- Has native apps for iPhone, iPad, Apple TV, and Android's phones, tablets and TVs
 - Lets AI assistants read the same information over MCP
+
+Screens and the apps are finished in the code, but aren't in a release yet.
+[More about screens](docs/screens.md), and [about the apps](docs/apps.md).
 
 <table>
   <tr>
@@ -37,13 +42,32 @@ Self-hosted, and works with [Headscale](https://github.com/juanfont/headscale).
   </tr>
   <tr>
     <td width="50%"><b>Terminal</b><br><img src="docs/pictures/terminal.webp" alt="A terminal on a server, running htop"></td>
-    <td width="50%"><b>People</b><br><picture><source media="(prefers-color-scheme: dark)" srcset="docs/pictures/people-dark.webp"><img src="docs/pictures/people-light.webp" alt="Choosing what each person may do on a device"></picture></td>
+    <td width="50%"><b>Screen</b><br><img src="docs/pictures/screen.webp" alt="The desktop of a Linux computer in the browser, with a text file and a folder of photos open"></td>
   </tr>
 </table>
 
 **On a phone**, in the browser, with nothing to install:
 
 <p align="center"><img src="docs/pictures/phones.webp" width="900" alt="Devices, files, movies and the terminal on a phone"></p>
+
+## The apps
+
+Native apps do the same on phones, tablets and TVs, all with your own Porchside.
+On a TV you sign in with your phone, and the remote moves the pointer on another
+computer's screen. [What works where, and how to build them](docs/apps.md)
+
+<p align="center"><img src="docs/pictures/apps-phones.webp" width="900" alt="Devices, movies, files and the terminal in the apps for iPhone and Android"></p>
+
+<table>
+  <tr>
+    <td width="50%"><b>Apple TV</b><br><img src="docs/pictures/apps-apple-tv.webp" alt="Movies on an Apple TV, with the ones to carry on watching first"></td>
+    <td width="50%"><b>Android TV</b><br><img src="docs/pictures/apps-android-tv.webp" alt="Every device as a card on an Android TV"></td>
+  </tr>
+  <tr>
+    <td width="50%"><b>iPad</b><br><img src="docs/pictures/apps-tablet.webp" alt="The screen of a Mac on an iPad"></td>
+    <td width="50%"><b>With only the remote</b><br><img src="docs/pictures/apps-tour.webp" alt="Going through the devices and starting a movie on a TV"></td>
+  </tr>
+</table>
 
 Porchside is installed once, on one computer. The other devices only need an
 SSH server, which macOS, Windows and Linux already include. Movies pass through
@@ -157,6 +181,8 @@ For anything else, add your own `compose.override.yaml` and list both files in
   can someone who may change files in that user's home folder, because the
   settings that decide who may sign in are in there. Limit people to a folder
   further down, such as `Documents`, or to looking only.
+- Someone who may use a device's screen can do anything that the account they
+  sign in with can.
 - With a private network, everyone on the internet can open the sign-in page. It
   slows down guessing, but choose a password you use nowhere else.
 - Computers on the private network can't reach each other, only Porchside can

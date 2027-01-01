@@ -1,30 +1,54 @@
 #!/usr/bin/env bash
 # Runs Porchside with made-up devices, photos and films, for the pictures in the
-# README. Only for GitHub's Linux machines: it adds an account and renames them.
-# Needs the passwords from pictures.yml.
+# README. Only for GitHub's machines with Linux or macOS: it adds an account and
+# renames them. Needs the passwords from pictures.yml.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-(cd web && npm ci --no-audit --no-fund && npm run build) > web.log 2>&1 & web=$!
-(cd e2e && npm ci --no-audit --no-fund) > e2e.log 2>&1 & e2e=$!
-(sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg openssh-server sqlite3 htop xvfb xauth) > apt.log 2>&1 & apt=$!
-# Two free films by the Blender Foundation, CC BY 3.0: www.sintel.org and www.bigbuckbunny.org
+# The film and the second. All of both films is in the folder demo/frames.
+SINTEL_POSTER=sintel:27.5
+SINTEL_START=23.5
+BUNNY_POSTER=bunny:10
+SUMMER="bunny:5 bunny:9.7 sintel:37 bunny:13.7 bunny:22.4 sintel:24.6 bunny:25 sintel:29.5 bunny:16 sintel:39 bunny:20.4 sintel:26.4 bunny:26 bunny:21.5"
+WINTER="sintel:4.4 sintel:6.5 sintel:7.5 sintel:17.5"
+
+# The apps bring their own pages.
+FOR_APPS=${FOR_APPS:-}
+if [ "$(uname)" = Darwin ]; then
+  tools() { HOMEBREW_NO_AUTO_UPDATE=1 brew install --quiet ffmpeg htop; }
+else
+  tools() {
+    sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg openssh-server sqlite3 htop xvfb xauth \
+      tigervnc-standalone-server tigervnc-tools dbus-x11 xfce4-panel xfwm4 xfce4-settings feh thunar tumbler mousepad wmctrl \
+      adwaita-icon-theme greybird-gtk-theme fonts-inter
+  }
+fi
+pages() {
+  mkdir -p web/dist
+  if [ -n "$FOR_APPS" ]; then
+    echo '<!doctype html>' > web/dist/index.html
+  else
+    cd web && npm ci --no-audit --no-fund && npm run build
+  fi
+}
+tests() { [ -n "$FOR_APPS" ] || { cd e2e && npm ci --no-audit --no-fund; }; }
+(pages) > web.log 2>&1 & web=$!
+(tests) > e2e.log 2>&1 & e2e=$!
+tools > tools.log 2>&1 & tools=$!
 mkdir -p demo/frames
-curl -fsSL --retry 3 -o demo/sintel.mp4 https://download.blender.org/durian/trailer/sintel_trailer-1080p.mp4 & sintel=$!
-curl -fsSL --retry 3 -o demo/bunny.mov https://download.blender.org/peach/trailer/trailer_1080p.mov & bunny=$!
+bash e2e/films.sh & films=$!
 wait $web || { tail -40 web.log; exit 1; }
 cargo build
 wait $e2e || { tail -40 e2e.log; exit 1; }
-wait $apt || { tail -40 apt.log; exit 1; }
-wait $sintel
-wait $bunny
+wait $tools || { tail -40 tools.log; exit 1; }
+wait $films
 
 # What is on the made-up devices.
 home=$PWD/demo/home
 mkdir -p "$home"/{Documents,Movies,Music,Photos/Summer,Photos/Winter,Projects,Shows}
 clip() { ffmpeg -nostdin -loglevel error -y "$@"; }
-clip -i demo/sintel.mp4 -c copy -movflags +faststart "$home/Movies/Sintel (2010).mp4"
-clip -i demo/bunny.mov -map 0:v:0 -map 0:a:0 -c:v copy -c:a aac -movflags +faststart "$home/Movies/Big Buck Bunny (2008).mp4"
+clip -i demo/films/sintel.mp4 -c copy -movflags +faststart "$home/Movies/Sintel (2010).mp4"
+clip -i demo/films/bunny.mov -map 0:v:0 -map 0:a:0 -c:v copy -c:a aac -movflags +faststart "$home/Movies/Big Buck Bunny (2008).mp4"
 cat > "$home/Movies/Sintel (2010).srt" <<'TEXT'
 1
 00:00:00,000 --> 00:00:52,000
@@ -32,8 +56,8 @@ Subtitles come from the .srt file next to the film.
 TEXT
 frame() { # frame <film>:<second> <file> [filter]
   case $1 in
-    sintel:*) film=demo/sintel.mp4 cut=crop=iw:816 ;; # without the black bars
-    *) film=demo/bunny.mov cut=null ;;
+    sintel:*) film=demo/films/sintel.mp4 cut=crop=iw:816 ;; # without the black bars
+    *) film=demo/films/bunny.mov cut=null ;;
   esac
   clip -ss "${1#*:}" -i $film -frames:v 1 -update 1 -vf "$cut,${3:-scale=1600:-2}" -q:v 3 "$2"
 }
@@ -43,8 +67,8 @@ number=2041
 for moment in $SUMMER; do frame "$moment" "$home/Photos/Summer/IMG_$((number++)).jpg"; done
 for moment in $WINTER; do frame "$moment" "$home/Photos/Winter/IMG_$((number++)).jpg"; done
 # All of both films at a glance, to choose from.
-for film in sintel.mp4 bunny.mov; do
-  clip -i "demo/$film" -vf "fps=1,scale=240:-2,drawtext=text='%{pts\:flt}':fontcolor=white:box=1:boxcolor=black:fontsize=20,tile=8x8" -frames:v 1 "demo/frames/${film%.*}.jpg"
+[ -n "$FOR_APPS" ] || for film in sintel.mp4 bunny.mov; do
+  clip -i "demo/films/$film" -vf "fps=1,scale=240:-2,drawtext=text='%{pts\:flt}':fontcolor=white:box=1:boxcolor=black:fontsize=20,tile=8x8" -frames:v 1 "demo/frames/${film%.*}.jpg"
 done
 
 clip -f lavfi -i color=0x23433a:s=640x360:r=24:d=90 -c:v libx264 -preset ultrafast demo/plain.mp4
@@ -59,18 +83,31 @@ done
 echo "Water the tomatoes, and ask Sam about the ladder." > "$home/Documents/Garden plan.txt"
 echo "# Shopping" > "$home/Shopping list.md"
 touch "$home/.hushlogin"
+mkdir -p "$home/.config/htop"
+printf '%s\n' hide_userland_threads=1 show_program_path=0 > "$home/.config/htop/htoprc"
 
 # This machine plays all of the devices.
 sudo hostname attic
 echo "127.0.0.1 attic" | sudo tee -a /etc/hosts > /dev/null
-sudo useradd --no-create-home --home-dir /home/maya --shell /bin/bash maya
-echo "maya:$DEVICE_PASSWORD" | sudo chpasswd
-sudo mv "$home" /home/maya
-sudo chown -R maya:maya /home/maya
-# shellcheck disable=SC2016
-echo 'PS1="\[\e[32m\]\u@\h\[\e[0m\]:\[\e[34m\]\w\[\e[0m\]\$ "; alias ls="ls --color=auto"' | sudo tee /etc/profile.d/demo.sh > /dev/null
-echo "PasswordAuthentication yes" | sudo tee /etc/ssh/sshd_config.d/01-demo.conf > /dev/null
-sudo systemctl restart ssh
+maya=$(bash e2e/add-account.sh maya)
+# New accounts there begin with the settings of many tools.
+sudo find "$maya" -mindepth 1 -maxdepth 1 -name '.*' -exec rm -rf {} +
+sudo cp -R "$home/." "$maya/"
+if [ "$(uname)" = Darwin ]; then
+  # shellcheck disable=SC2016
+  echo 'PS1="%F{green}%n@attic%f:%F{blue}%~%f$ "; alias ls="ls -G"; PATH="/opt/homebrew/bin:$PATH"' | sudo tee "$maya/.zshrc" > /dev/null
+  bash e2e/mac-screen.sh
+else
+  # shellcheck disable=SC2016
+  echo 'PS1="\[\e[32m\]\u@\h\[\e[0m\]:\[\e[34m\]\w\[\e[0m\]\$ "; alias ls="ls --color=auto"; unset HISTFILE' | sudo tee /etc/profile.d/demo.sh > /dev/null
+  # GitHub's machines set this for everyone, to a folder that only fits their own account.
+  sudo sed -i '/^XDG_CONFIG_HOME=/d' /etc/environment
+  # A small desktop, with one of the photos on it.
+  echo "$SCREEN_PASSWORD" | vncpasswd -f | sudo tee "$maya/.config/screen" > /dev/null
+  sudo cp e2e/desktop.sh "$maya/.config/desktop.sh"
+fi
+sudo chown -R maya "$maya"
+[ "$(uname)" = Darwin ] || sudo -u maya -H bash "$maya/.config/desktop.sh"
 
 mkdir data
 start() {
@@ -94,14 +131,8 @@ add "Studio PC" desktop Home
 add "Living room" mini Home
 add "Garden server" mini "Summer house"
 add "Workshop PC" desktop "Summer house"
-ask libraries '{"device_id": 1, "path": "/home/maya/Movies", "name": "Movies", "kind": "movies"}' | jq .name
-ask libraries '{"device_id": 1, "path": "/home/maya/Shows", "name": "Shows", "kind": "shows"}' | jq .name
-share() { # share <name> <access to the first device>
-  id=$(ask users "$(jq -n --arg name "$1" '{$name, password: env.OWNER_PASSWORD}')" | jq .id)
-  ask "devices/1/access/$id" "$2" PUT > /dev/null
-}
-share Robin '{"files": "write", "terminal": true, "folder": ""}'
-share Sam '{"files": "read", "terminal": false, "folder": "/home/maya/Photos"}'
+ask libraries "$(jq -n --arg path "$maya/Movies" '{device_id: 1, $path, name: "Movies", kind: "movies"}')" | jq .name
+ask libraries "$(jq -n --arg path "$maya/Shows" '{device_id: 1, $path, name: "Shows", kind: "shows"}')" | jq .name
 progress() { # progress <title> <episode or null> <position> <duration>
   id=$(curl -fsS -b cookies "$PORCHSIDE_ADDRESS/api/media" | jq --arg title "$1" --argjson episode "$2" 'map(select(.title == $title and .episode == $episode))[0].id')
   ask "media/$id/progress" "{\"position\": $3, \"duration\": $4}" PUT
@@ -115,6 +146,7 @@ kill $server
 wait $server || true
 sqlite3 data/*.db "UPDATE devices SET os = 'macos' WHERE name = 'Maya''s laptop';
   UPDATE devices SET os = 'windows' WHERE name LIKE '% PC';
+  UPDATE devices SET os = 'linux' WHERE icon = 'mini';
   UPDATE devices SET port = 9 WHERE name = 'Workshop PC';"
 start
 curl -fsS -b cookies "$PORCHSIDE_ADDRESS/api/devices" | jq -c 'map([.name, .os, .online])'

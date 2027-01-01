@@ -191,6 +191,95 @@ test("the terminal runs commands", async () => {
   await look(page, "09-device");
 });
 
+/** Goes to the screen of the Attic server, and collects what the page sends there. */
+async function openScreen(page: Page) {
+  const sent: string[] = [];
+  page.on("websocket", (socket) => socket.on("framesent", ({ payload }) => {
+    if (typeof payload === "string") sent.push(payload);
+  }));
+  await page.goto("/device/2/screen");
+  await page.getByLabel("Password").fill(devicePassword);
+  await page.getByRole("button", { name: "Show the screen" }).click();
+  const screen = page.getByLabel("The screen of Attic server");
+  await expect(screen).toBeVisible();
+  // More than one colour means that something is on it.
+  await expect.poll(() => screen.evaluate((canvas: HTMLCanvasElement) => {
+    const { data } = canvas.getContext("2d")!.getImageData(0, 0, canvas.width, canvas.height);
+    return new Set(new Uint32Array(data.buffer)).size;
+  })).toBeGreaterThan(5);
+  return { sent, screen };
+}
+
+const isThere = async (file: string) =>
+  (await page.request.get(`/api/devices/2/download?path=/home/maya/${file}`)).status();
+
+test("the screen of a device can be used", async () => {
+  await page.goto("/");
+  await card("Attic server").getByRole("link", { name: "Screen" }).click();
+  await expect(page.getByRole("heading", { name: "Sign in to Attic server" })).toBeVisible();
+  await look(page, "09-screen-sign-in");
+  await page.getByLabel("Password").fill("not the password");
+  await page.getByRole("button", { name: "Show the screen" }).click();
+  await expect(page.getByRole("alert")).toBeVisible();
+
+  const { sent, screen } = await openScreen(page);
+  await screen.click({ position: { x: 300, y: 250 } });
+  await page.keyboard.type("echo Hello from Porchside; touch typed\n");
+  await expect.poll(() => isThere("typed")).toBe(200);
+  await look(page, "09-screen");
+
+  await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
+  await page.evaluate(() => navigator.clipboard.writeText("Copied here"));
+  await screen.focus();
+  await page.keyboard.press("Control+V");
+  await expect.poll(() => sent.some((message) => message.includes('"copied","text":"Copied here"'))).toBe(true);
+  await page.keyboard.press("Control+C");
+  await page.getByRole("link", { name: "Back to Attic server" }).click();
+  await expect(page.getByRole("link", { name: /^Screen/ })).toBeVisible();
+});
+
+test("the screen of a device can be used with fingers", async ({ browser }) => {
+  const context = await browser.newContext({ ...phones["Pixel 7"], storageState: await page.context().storageState() });
+  const phone = await context.newPage();
+  watchErrors(phone);
+  await phone.goto("/device/2/screen");
+  await phone.getByLabel("Password").tap();
+  await expect(phone.getByLabel("Password")).toBeFocused();
+  const { sent, screen } = await openScreen(phone);
+  const said = (text: string) => expect.poll(() => sent.some((message) => message.includes(text)), text).toBe(true);
+  await look(phone, "phone-screen");
+  const { x, y, width, height } = (await screen.boundingBox())!;
+  await phone.touchscreen.tap(x + width / 4, y + height / 3);
+  await said('"buttons":1');
+
+  // What the keyboard of a phone does with a word, and with a key held on the row above it.
+  await phone.getByRole("button", { name: "Keyboard" }).click();
+  await expect(phone.getByLabel("Type on Attic server")).toBeFocused();
+  await phone.keyboard.insertText("touch tapped");
+  await said('"text":"touch tapped"');
+  await phone.keyboard.press("Enter");
+  await expect.poll(() => isThere("tapped")).toBe(200);
+  await phone.getByRole("button", { name: "Ctrl", exact: true }).click();
+  await phone.keyboard.insertText("c");
+  await said('"code":"KeyC","key":"c","down":true');
+  await expect(phone.getByRole("button", { name: "Ctrl", exact: true })).toHaveAttribute("aria-pressed", "false");
+
+  await phone.getByRole("button", { name: "Move the pointer like on a touchpad" }).click();
+  await look(phone, "phone-screen-touchpad");
+  await context.close();
+});
+
+test("someone without a screen to show learns how to turn it on", async () => {
+  const answers = { "turn-on": { ways: [], blocked: false, username: "maya" }, blocked: { ways: [], blocked: true, username: "maya" } };
+  for (const [name, answer] of Object.entries(answers)) {
+    await page.route("**/api/devices/2/screen", (route) => route.fulfill({ json: answer }));
+    await page.goto("/device/2/screen");
+    await expect(page.getByRole("button", { name: "Look again" })).toBeVisible();
+    await look(page, `09-screen-${name}`);
+    await page.unroute("**/api/devices/2/screen");
+  }
+});
+
 async function addFolder(kind: string, folder: string) {
   await page.getByRole("button", { name: "Add a folder" }).click();
   const dialog = page.getByRole("dialog");
@@ -336,10 +425,53 @@ test("a guest only sees what is shared", async ({ browser }) => {
   await expect(guest.getByRole("link", { name: "The Long Porch" })).toHaveCount(0);
   await guest.getByRole("link", { name: "Paper Lanterns" }).click();
   await guest.waitForFunction(() => (document.querySelector("video")?.currentTime ?? 0) > 0);
-  for (const path of ["files", "download?path=/etc/hostname", "terminal?cols=80&rows=24"]) {
+  for (const path of ["files", "download?path=/etc/hostname", "terminal?cols=80&rows=24", "screen", "screen/open?port=5900"]) {
     const answer = await guest.request.get(`/api/devices/2/${path}`);
     expect(answer.status(), path).toBeGreaterThanOrEqual(400);
   }
+  await context.close();
+});
+
+test("a TV and a phone sign in without a password", async ({ browser }) => {
+  const tv = await browser.newContext();
+  const asked = await (await tv.request.post("/api/pair", { data: { name: "Living room TV" } })).json();
+  await page.goto("/settings/places");
+  await expect(page.getByText("This one")).toBeVisible();
+  await page.getByRole("button", { name: "Add a TV" }).click();
+  await look(page, "18-add-tv");
+  await page.getByLabel("Code").fill(asked.code.toLowerCase().replace("-", ""));
+  await page.getByRole("button", { name: "Next" }).click();
+  await expect(page.getByRole("dialog")).toContainText("Living room TV");
+  await look(page, "18-add-tv-confirm");
+  await page.getByRole("button", { name: "Yes, sign it in" }).click();
+  await expect(page.getByText("Living room TV is signed in now.")).toBeVisible();
+  await page.getByRole("button", { name: "Done" }).click();
+  const answer = await tv.request.post("/api/pair/finish", { data: { secret: asked.secret } });
+  expect((await answer.json()).name).toBe("Alex");
+  expect((await tv.request.get("/api/devices")).status()).toBe(200);
+  await tv.close();
+
+  // What is in the picture for the phone, which this address can't show.
+  const offer = await (await page.request.post("/api/pair/offer", { data: { address: "http://home.example.com" } })).json();
+  const context = await browser.newContext({ ...phones["Pixel 7"] });
+  const phone = await context.newPage();
+  watchErrors(phone);
+  await phone.goto(`/app#${offer.secret}`);
+  await expect(phone.getByRole("link", { name: "Open the Porchside app" })).toHaveAttribute("href", /^porchside:\/\/pair\?server=http.*&secret=/);
+  expect(phone.url()).not.toContain(offer.secret);
+  await look(phone, "phone-join");
+  await phone.getByRole("button", { name: "Use this browser instead" }).click();
+  await expect(phone.getByRole("heading", { name: "Devices" })).toBeVisible();
+
+  await page.goto("/settings/places");
+  await expect(page.getByText("Living room TV")).toBeVisible();
+  await expect(page.getByText("Chrome on Android")).toBeVisible();
+  await look(page, "18-places");
+  await page.getByRole("button", { name: "Sign out Chrome on Android" }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "Sign out", exact: true }).click();
+  await expect(page.getByText("Chrome on Android")).toHaveCount(0);
+  await phone.reload();
+  await expect(phone.getByRole("heading", { name: "Welcome back" })).toBeVisible();
   await context.close();
 });
 
@@ -358,8 +490,8 @@ async function tour(browser: Browser, name: string, options: Parameters<Browser[
   const context = await browser.newContext({ ...options, storageState: await page.context().storageState() });
   const view = await context.newPage();
   const pages = {
-    devices: "/", device: "/device/2", files: "/device/2/files", terminal: "/device/2/terminal",
-    movies: "/movies", show: "/movies/The%20Long%20Porch", settings: "/settings", libraries: "/settings/libraries",
+    devices: "/", device: "/device/2", files: "/device/2/files", terminal: "/device/2/terminal", screen: "/device/2/screen",
+    movies: "/movies", show: "/movies/The%20Long%20Porch", settings: "/settings", libraries: "/settings/libraries", places: "/settings/places",
     people: "/settings/people",
   };
   for (const [part, path] of Object.entries(pages)) {

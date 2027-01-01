@@ -1,0 +1,11 @@
+[bindings.kotlin]
+package_name = "io.github.porchside.core"
+android = true
+# Phones with Android 8 don't have what newer Java versions brought.
+java_8_compatible = true
+generate_immutable_records = true
+
+[bindings.swift]
+module_name = "PorchsideCore"
+ffi_module_name = "PorchsideCoreFFI"
+generate_immutable_records = true

@@ -4,6 +4,8 @@
   import KeyRound from "@lucide/svelte/icons/key-round";
   import Network from "@lucide/svelte/icons/network";
   import Plus from "@lucide/svelte/icons/plus";
+  import Phone from "@lucide/svelte/icons/smartphone";
+  import Tv from "@lucide/svelte/icons/tv";
   import Refresh from "@lucide/svelte/icons/refresh-cw";
   import Share from "@lucide/svelte/icons/users";
   import Trash from "@lucide/svelte/icons/trash-2";
@@ -12,17 +14,20 @@
   import { api, message, type Device, type Library, type Network as NetworkInfo, type User as Person } from "../lib/api";
   import { date } from "../lib/format";
   import { session, setTheme, theme, toast } from "../lib/session.svelte";
+  import AddPhone from "../parts/AddPhone.svelte";
   import Command from "../parts/Command.svelte";
   import Confirm from "../parts/Confirm.svelte";
   import Dialog from "../parts/Dialog.svelte";
   import FolderPicker from "../parts/FolderPicker.svelte";
   import JoinNetwork from "../parts/JoinNetwork.svelte";
+  import LinkTv from "../parts/LinkTv.svelte";
 
   let { section }: { section: string } = $props();
   const admin = $derived(!!session.user?.is_admin);
   let network = $state<NetworkInfo | null>(null);
   const sections = $derived([
     { path: "", name: "You", icon: User, shown: true },
+    { path: "places", name: "Phones and TVs", icon: Phone, shown: true },
     { path: "people", name: "People", icon: Users, shown: admin },
     { path: "libraries", name: "Movies", icon: Clapperboard, shown: admin },
     { path: "network", name: "Network", icon: Network, shown: admin && !!network?.enabled },
@@ -32,9 +37,12 @@
   let people = $state<Person[]>([]);
   let libraries = $state<Library[]>([]);
   let devices = $state<Device[]>([]);
-  let tokens = $state<{ id: number; name: string; created_at: number; used_at: number | null }[]>([]);
-  let dialog = $state<"" | "key" | "person" | "library" | "share" | "token" | "join">("");
-  let removing = $state<{ title: string; text: string; run: () => Promise<unknown> } | null>(null);
+  type Token = { id: number; name: string; created_at: number; used_at: number | null };
+  let tokens = $state<Token[]>([]);
+  type Place = { id: number; name: string; created_at: number; used_at: number; this: boolean };
+  let places = $state<Place[]>([]);
+  let dialog = $state<"" | "phone" | "tv" | "key" | "person" | "library" | "share" | "token" | "join">("");
+  let removing = $state<{ title: string; text: string; action?: string; run: () => Promise<unknown> } | null>(null);
   let busy = $state(false);
   let problem = $state("");
   let passwords = $state({ current: "", next: "" });
@@ -48,7 +56,7 @@
 
   async function load() {
     try {
-      tokens = await api("GET", "/tokens");
+      [tokens, places] = await Promise.all([api<Token[]>("GET", "/tokens"), api<Place[]>("GET", "/sessions")]);
       if (!admin) return;
       [people, libraries, devices, network] = await Promise.all([
         api<Person[]>("GET", "/users"),
@@ -198,6 +206,30 @@
           </div>
         {/each}
       </div>
+    {:else if section === "places"}
+      <div class="page-head">
+        <h2>Phones and TVs</h2>
+        <div class="row">
+          <button class="button main" onclick={() => open("phone")}><Phone /> Add a phone</button>
+          <button class="button" onclick={() => open("tv")}><Tv /> Add a TV</button>
+        </div>
+      </div>
+      <p class="muted">Everywhere you're signed in. Sign out what you don't have any more.</p>
+      <div class="cards">
+        {#each places as place (place.id)}
+          <div class="card">
+            <div>
+              <strong>{place.name || "A browser"}</strong>
+              <span class="muted small">{place.this ? "This one" : place.used_at ? `Last used ${date(place.used_at)}` : ""}</span>
+            </div>
+            {#if !place.this}
+              <button class="icon-button" aria-label="Sign out {place.name || "this browser"}" onclick={() => (removing = {
+                title: `Sign out ${place.name || "this browser"}?`, text: "Whoever uses it has to sign in again.", action: "Sign out", run: () => api("DELETE", `/sessions/${place.id}`),
+              })}><Trash /></button>
+            {/if}
+          </div>
+        {/each}
+      </div>
     {:else if section === "assistant"}
       <div class="page-head">
         <h2>AI assistant</h2>
@@ -262,7 +294,7 @@
 </div>
 
 {#if removing}
-  <Confirm title={removing.title} text={removing.text} action="Remove" onclose={() => (removing = null)}
+  <Confirm title={removing.title} text={removing.text} action={removing.action ?? "Remove"} onclose={() => (removing = null)}
     run={async () => { await removing!.run(); await load(); }} />
 {/if}
 
@@ -343,6 +375,14 @@
         <button class="button main" disabled={busy}>Create a token</button>
       </form>
     {/if}
+  </Dialog>
+{:else if dialog === "phone"}
+  <Dialog title="Add a phone" onclose={() => { dialog = ""; void load(); }}>
+    <AddPhone ondone={() => { dialog = ""; void load(); }} />
+  </Dialog>
+{:else if dialog === "tv"}
+  <Dialog title="Add a TV" onclose={() => { dialog = ""; void load(); }}>
+    <LinkTv ondone={() => { dialog = ""; void load(); }} />
   </Dialog>
 {:else if dialog === "join"}
   <Dialog title="Connect a computer" wide onclose={() => { dialog = ""; void load(); }}>

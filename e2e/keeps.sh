@@ -54,7 +54,16 @@ remember)
   ;;
 check)
   everything > "$KEEPS/after.json"
-  diff "$KEEPS/before.json" "$KEEPS/after.json"
+  # A newer version may know more about something, but nothing can be missing or different.
+  jq -S --slurp --slurpfile before "$KEEPS/before.json" '
+    def known($old):
+      if type == "object" and ($old | type) == "object" then
+        with_entries(.key as $key | select($old | has($key)) | .value |= known($old[$key]))
+      elif type == "array" and ($old | type) == "array" then
+        [range(length) as $place | .[$place] | known($old[$place])]
+      else . end;
+    known($before)[]' "$KEEPS/after.json" > "$KEEPS/known.json"
+  diff "$KEEPS/before.json" "$KEEPS/known.json"
   sign_in again
   # Opening a device's files needs the same key, and the device's identity.
   owner GET devices | jq -r '.[] | "\(.id) \(.name)"' | while read -r id name; do

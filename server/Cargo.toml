@@ -6,16 +6,28 @@ license.workspace = true
 repository.workspace = true
 
 [dependencies]
+aes = "0.9"
 anyhow = "1"
 argon2 = "0.6"
 axum = { version = "0.8.9", features = ["macros", "ws"] }
 base64 = "0.22"
 crc32fast = "1"
+des = "0.9"
 encoding_rs = "0.8"
+flate2 = "1"
 futures-util = "0.3"
 hyper = { version = "1", features = ["http1", "server"] }
 hyper-util = { version = "0.1", features = ["tokio"] }
+ironrdp = { version = "0.19", features = ["cliprdr", "connector", "dvc", "graphics", "input", "session"] }
+ironrdp-egfx = "0.6"
+ironrdp-tls = { version = "0.3", features = ["rustls"] }
+ironrdp-tokio = "0.14"
+jpeg-encoder = { version = "0.7", features = ["simd"] }
+md5 = "0.8"
 mime_guess = "2"
+num-bigint = "0.5"
+png = "0.18"
+qrcode = { version = "0.14", default-features = false }
 rand = "0.10"
 reqwest = { version = "0.13", default-features = false, features = ["json", "rustls"] }
 rmcp = { version = "3.17", default-features = false, features = ["macros", "server", "transport-streamable-http-server"] }
@@ -29,6 +41,7 @@ serde_json = "1"
 sha2 = "0.10"
 thiserror = "2"
 tokio = { version = "1", features = ["io-util", "macros", "net", "process", "rt-multi-thread", "signal", "sync", "time"] }
+tokio-rustls = "0.26"
 tokio-stream = "0.1"
 tokio-util = { version = "0.7", features = ["io"] }
 tower = { version = "0.5", features = ["util"] }
@@ -43,4 +56,5 @@ landlock = "0.4"
 
 [dev-dependencies]
 http-body-util = "0.1"
+image = { version = "0.25", default-features = false, features = ["jpeg", "png"] }
 tokio-tungstenite = "0.29.0"

@@ -116,6 +116,13 @@ const MIGRATIONS: &[&str] = &[
     ",
     // What is inside each video is read again, now with its subtitles.
     "UPDATE media SET info = NULL;",
+    "ALTER TABLE device_access ADD COLUMN screen INTEGER NOT NULL DEFAULT 0;",
+    // What is signed in, so that someone can sign out a TV they gave away.
+    "
+    ALTER TABLE sessions ADD COLUMN name TEXT NOT NULL DEFAULT '';
+    ALTER TABLE sessions ADD COLUMN created_at INTEGER NOT NULL DEFAULT 0;
+    ALTER TABLE sessions ADD COLUMN used_at INTEGER NOT NULL DEFAULT 0;
+    ",
 ];
 
 #[derive(Clone)]

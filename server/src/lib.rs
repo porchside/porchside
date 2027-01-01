@@ -11,9 +11,13 @@ pub mod library;
 pub mod mcp;
 pub mod names;
 pub mod network;
+pub mod pairing;
+pub mod pieces;
 pub mod play;
 pub mod sandbox;
+pub mod screen;
 pub mod serve;
+pub mod sockets;
 pub mod ssh;
 pub mod subtitles;
 pub mod terminal;
@@ -29,7 +33,8 @@ use axum::{
 };
 
 use crate::{
-    auth::LoginGuard, config::Config, copies::Copies, db::Db, devices::Pool, key::Key, play::Player,
+    auth::LoginGuard, config::Config, copies::Copies, db::Db, devices::Pool, key::Key,
+    pairing::Pairing, pieces::Showings, play::Player, screen::Screens,
 };
 
 /// Everything a request handler can reach. Cloning is cheap.
@@ -42,6 +47,9 @@ pub struct App {
     pub copies: Arc<Copies>,
     pub player: Arc<Player>,
     pub key: Arc<Key>,
+    pub pairing: Arc<Pairing>,
+    pub showings: Arc<Showings>,
+    pub screens: Arc<Screens>,
 }
 
 impl App {
@@ -69,6 +77,9 @@ impl App {
             logins: Arc::default(),
             pool: Arc::default(),
             copies: Arc::default(),
+            pairing: Arc::default(),
+            showings: Arc::default(),
+            screens: Arc::default(),
         })
     }
 }
@@ -80,6 +91,16 @@ pub fn router(app: App) -> Router {
         .route("/api/login", post(auth::login))
         .route("/api/logout", post(auth::logout))
         .route("/api/password", put(auth::change_password))
+        .route("/api/sessions", get(auth::list_sessions))
+        .route("/api/sessions/{id}", delete(auth::end_session))
+        .route("/api/pair", post(pairing::ask))
+        .route("/api/pair/finish", post(pairing::finish))
+        .route("/api/pair/offer", post(pairing::offer))
+        .route("/api/pair/accept", post(pairing::accept))
+        .route(
+            "/api/pair/code/{code}",
+            get(pairing::look).post(pairing::answer),
+        )
         .route("/api/users", get(auth::list_users).post(auth::add_user))
         .route("/api/users/{id}", delete(auth::remove_user))
         .route("/api/devices", get(devices::list).post(devices::add))
@@ -101,6 +122,8 @@ pub fn router(app: App) -> Router {
         .route("/api/devices/{id}/archive", get(archive::download))
         .route("/api/devices/{id}/folder", post(files::new_folder))
         .route("/api/devices/{id}/rename", post(files::rename))
+        .route("/api/devices/{id}/screen", get(screen::ways))
+        .route("/api/devices/{id}/screen/open", get(screen::open))
         .route("/api/devices/{id}/terminal", get(terminal::open))
         .route("/api/key", post(key::replace))
         .route("/api/copies", get(copies::list).post(copies::start))
@@ -117,6 +140,9 @@ pub fn router(app: App) -> Router {
         .route("/api/media/{id}/info", get(play::info))
         .route("/api/media/{id}/start", get(play::start_point))
         .route("/api/media/{id}/convert", get(play::convert))
+        .route("/api/media/{id}/pieces", post(pieces::begin))
+        .route("/api/pieces/{key}", delete(pieces::end))
+        .route("/api/pieces/{key}/{name}", get(pieces::send))
         .route("/api/media/{id}/inside/{index}", get(play::texts))
         .route("/api/play/{ticket}", get(play::source))
         .route("/api/media/{id}/poster", get(library::poster))

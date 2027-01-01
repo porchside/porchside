@@ -53,13 +53,7 @@ jobs:
           cargo build
           wait $e2e || { tail -40 e2e.log; exit 1; }
           wait $brew || { tail -40 brew.log; exit 1; }
-      - name: Make up passwords
-        run: |
-          for name in OWNER_PASSWORD DEVICE_PASSWORD PORCHSIDE_SETUP_CODE; do
-            value="Aa1-$(openssl rand -hex 12)"
-            echo "::add-mask::$value"
-            echo "$name=$value" >> "$GITHUB_ENV"
-          done
+      - run: bash e2e/passwords.sh
       - name: Turn on SSH and add an account with films
         run: |
           sudo sysadminctl -addUser "$TEST_USER" -password "$DEVICE_PASSWORD" 2>&1 | grep -v -i password || true

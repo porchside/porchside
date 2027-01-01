@@ -3,6 +3,7 @@
  * Android emulator. Porchside, a device and the films have to be there already.
  */
 import { execFileSync } from "node:child_process";
+import { existsSync } from "node:fs";
 import { _android, expect, test, type Page } from "@playwright/test";
 import * as film from "./film";
 import { env, note } from "./helpers";
@@ -268,6 +269,39 @@ test("a film fills the whole screen", async () => {
     else video.webkitExitFullscreen?.();
   });
   await expect.poll(isFull, { timeout: 15_000 }).toBe(false);
+});
+
+test("the screen of a device can be used", async () => {
+  test.setTimeout(180_000);
+  const file = `/tmp/typed-by-${kind}`;
+  await enter();
+  await page.goto(`${home}/device/1/screen`);
+  await shows("Sign in to Attic");
+  await look("screen-sign-in");
+  if (isPhone) await field("Name on Attic").fill(env("SCREEN_NAME"));
+  // The Mac shares the screen of the account that is signed in on it.
+  await field("Password").fill(env(isPhone ? "DEVICE_PASSWORD" : "SCREEN_PASSWORD"));
+  await button("Show the screen").click();
+  const colours = () => page.evaluate(() => {
+    const canvas = document.querySelector("canvas")!;
+    if (!canvas.width || getComputedStyle(canvas).visibility === "hidden") return 0;
+    const { data } = canvas.getContext("2d")!.getImageData(0, 0, canvas.width, canvas.height);
+    return new Set(new Uint32Array(data.buffer)).size;
+  });
+  await expect.poll(colours, { timeout: 60_000 }).toBeGreaterThan(5);
+  await look("screen");
+  // The window there has to be in use before anyone can type into it.
+  if (!isPhone) await page.locator("canvas").click();
+  await button("Keyboard").click();
+  await page.waitForTimeout(2500);
+  if (isPhone) {
+    await (page as unknown as Safari).type(`touch ${file}`);
+    await (page as unknown as Safari).type("\n");
+  } else {
+    execFileSync("adb", ["shell", `input text 'touch%s${file}'; input keyevent 66`]);
+  }
+  await expect.poll(() => existsSync(file), { timeout: 20_000 }).toBe(true);
+  await look("screen-keyboard");
 });
 
 // The last one, because the question about the password stays on the screen.

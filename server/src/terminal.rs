@@ -3,30 +3,30 @@
 //! Binary messages are what is typed and shown. The only text message is a new
 //! size, sent as {"cols": 80, "rows": 24}.
 
-use std::{sync::Arc, time::Duration};
+use std::time::Duration;
 
 use axum::{
     extract::{
         Path, Query, State,
         ws::{Message, WebSocket, WebSocketUpgrade},
     },
-    http::{HeaderMap, header},
+    http::HeaderMap,
     response::Response,
 };
 use russh::{Channel, ChannelMsg, client::Msg};
 use serde::Deserialize;
-use tokio::time::{interval, timeout};
+use tokio::time::timeout;
 
 use crate::{
     App,
-    auth::{self, User},
+    auth::User,
     devices,
     error::{ApiError, ApiResult},
-    ssh::{Session, SshError},
+    sockets,
+    ssh::SshError,
 };
 
 const OPEN_TIMEOUT: Duration = Duration::from_secs(5);
-const CHECK_ACCESS: Duration = Duration::from_secs(15);
 const CLOSE_TIMEOUT: Duration = Duration::from_secs(5);
 
 #[derive(Clone, Copy, Deserialize)]
@@ -41,17 +41,6 @@ impl Size {
     }
 }
 
-/// Browsers let any website open a WebSocket, so only accept our own pages.
-fn from_our_page(headers: &HeaderMap) -> bool {
-    let text = |name| headers.get(name).and_then(|value| value.to_str().ok());
-    match (text(header::ORIGIN), text(header::HOST)) {
-        (Some(origin), Some(host)) => origin
-            .split_once("://")
-            .is_some_and(|(_, address)| address.eq_ignore_ascii_case(host)),
-        _ => false,
-    }
-}
-
 pub async fn open(
     State(app): State<App>,
     user: User,
@@ -60,7 +49,7 @@ pub async fn open(
     headers: HeaderMap,
     upgrade: WebSocketUpgrade,
 ) -> ApiResult<Response> {
-    if !from_our_page(&headers) {
+    if !sockets::from_our_page(&headers) {
         return Err(ApiError::forbidden());
     }
     let (device, access) = devices::find(&app, &user, id)?;
@@ -76,40 +65,19 @@ pub async fn open(
         session = app.pool.session(&app, &device).await?;
         channel = timeout(OPEN_TIMEOUT, session.terminal(cols, rows)).await;
     }
-    let channel = channel.map_err(|_| SshError::Timeout)??;
+    let mut channel = channel.map_err(|_| SshError::Timeout)??;
     app.db.log(user.id, "open terminal", &device.name)?;
-    let allowed = move || still_allowed(&app, &headers, id);
-    Ok(upgrade.on_upgrade(move |socket| carry(socket, channel, session, allowed)))
-}
-
-/// Signing out, or changing the password elsewhere, counts as well.
-fn still_allowed(app: &App, headers: &HeaderMap, device: i64) -> bool {
-    let Ok(Some(user)) = auth::find_user(app, headers) else {
-        return false;
-    };
-    devices::find(app, &user, device).is_ok_and(|(_, access)| access.terminal)
-}
-
-/// Holds the session so the connection stays open as long as the terminal.
-async fn carry(
-    mut socket: WebSocket,
-    mut channel: Channel<Msg>,
-    _session: Arc<Session>,
-    allowed: impl Fn() -> bool,
-) {
-    // Losing access also ends what is open, even while something is being sent.
-    let refused = async {
-        let mut check = interval(CHECK_ACCESS);
-        while allowed() {
-            check.tick().await;
+    Ok(upgrade.on_upgrade(move |mut socket| async move {
+        // Losing access also ends what is open, even while something is being sent.
+        tokio::select! {
+            () = sockets::until_refused(app, headers, id, |access| access.terminal) => {}
+            () = pass_on(&mut socket, &mut channel) => {}
         }
-    };
-    tokio::select! {
-        () = refused => {}
-        () = pass_on(&mut socket, &mut channel) => {}
-    }
-    let _ = channel.close().await;
-    let _ = timeout(CLOSE_TIMEOUT, socket.send(Message::Close(None))).await;
+        let _ = channel.close().await;
+        let _ = timeout(CLOSE_TIMEOUT, socket.send(Message::Close(None))).await;
+        // The connection stays open as long as the terminal.
+        drop(session);
+    }))
 }
 
 async fn pass_on(socket: &mut WebSocket, channel: &mut Channel<Msg>) {
@@ -138,35 +106,5 @@ async fn pass_on(socket: &mut WebSocket, channel: &mut Channel<Msg>) {
         if !working {
             break;
         }
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn headers(origin: &str, host: &str) -> HeaderMap {
-        let mut headers = HeaderMap::new();
-        headers.insert(header::ORIGIN, origin.parse().unwrap());
-        headers.insert(header::HOST, host.parse().unwrap());
-        headers
-    }
-
-    #[test]
-    fn only_our_own_pages_open_terminals() {
-        assert!(from_our_page(&headers(
-            "https://home.example.com",
-            "home.example.com"
-        )));
-        assert!(from_our_page(&headers(
-            "http://10.0.0.2:8080",
-            "10.0.0.2:8080"
-        )));
-        assert!(!from_our_page(&headers(
-            "https://evil.example",
-            "home.example.com"
-        )));
-        assert!(!from_our_page(&headers("null", "home.example.com")));
-        assert!(!from_our_page(&HeaderMap::new()));
     }
 }

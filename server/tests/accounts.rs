@@ -149,3 +149,149 @@ async fn guessing_many_at_once_does_not_help() {
         .count();
     assert!(checked <= 6, "{checked} guesses were checked");
 }
+
+#[tokio::test]
+async fn a_tv_signs_in_with_a_code() {
+    let server = server();
+    let owner = set_up(&server).await;
+    let name = json!({ "name": "Living room" });
+    let (_, asked, _) = call(&server, "POST", "/api/pair", "", name).await;
+    let path = format!("/api/pair/code/{}", asked["code"].as_str().unwrap());
+    let secret = json!({ "secret": asked["secret"] });
+
+    let finish = async || call(&server, "POST", "/api/pair/finish", "", secret.clone()).await;
+    let (code, _, cookie) = finish().await;
+    assert_eq!((code, cookie.as_str()), (StatusCode::ACCEPTED, ""));
+    let (code, _, _) = call(&server, "GET", &path, "", Value::Null).await;
+    assert_eq!(code, StatusCode::UNAUTHORIZED, "only for who is signed in");
+    let (code, found, _) = call(&server, "GET", &path, &owner, Value::Null).await;
+    assert_eq!(code, StatusCode::OK);
+    assert_eq!(found["name"], "Living room");
+
+    let yes = json!({ "allow": true });
+    let (code, _, _) = call(&server, "POST", &path, &owner, yes).await;
+    assert_eq!(code, StatusCode::NO_CONTENT);
+    let (code, user, cookie) = finish().await;
+    assert_eq!(code, StatusCode::OK);
+    assert_eq!(user["name"], "Owner");
+    let tv = cookie.split(';').next().unwrap();
+    let (code, _, _) = finish().await;
+    assert_eq!(code, StatusCode::NOT_FOUND, "it works once");
+
+    let (_, sessions, _) = call(&server, "GET", "/api/sessions", &owner, Value::Null).await;
+    let sessions = sessions.as_array().unwrap();
+    assert_eq!(sessions.len(), 2);
+    assert_eq!(sessions[0]["this"], true);
+    assert_eq!(sessions[1]["name"], "Living room");
+    let path = format!("/api/sessions/{}", sessions[1]["id"]);
+    let (code, _, _) = call(&server, "DELETE", &path, &owner, Value::Null).await;
+    assert_eq!(code, StatusCode::NO_CONTENT);
+    let (code, _, _) = call(&server, "GET", "/api/users", tv, Value::Null).await;
+    assert_eq!(code, StatusCode::UNAUTHORIZED);
+}
+
+#[tokio::test]
+async fn someone_can_say_no_to_a_code() {
+    let server = server();
+    let owner = set_up(&server).await;
+    let name = json!({ "name": "Strange" });
+    let (_, asked, _) = call(&server, "POST", "/api/pair", "", name).await;
+    let path = format!("/api/pair/code/{}", asked["code"].as_str().unwrap());
+    let no = json!({ "allow": false });
+    call(&server, "POST", &path, &owner, no).await;
+    let secret = json!({ "secret": asked["secret"] });
+    let (code, _, _) = call(&server, "POST", "/api/pair/finish", "", secret).await;
+    assert_eq!(code, StatusCode::NOT_FOUND);
+
+    // Trying many codes gets slower.
+    let mut last = StatusCode::OK;
+    for _ in 0..8 {
+        let path = "/api/pair/code/BBBBBB";
+        (last, _, _) = call(&server, "GET", path, &owner, Value::Null).await;
+    }
+    assert_eq!(last, StatusCode::TOO_MANY_REQUESTS);
+}
+
+#[tokio::test]
+async fn a_phone_signs_in_with_a_picture() {
+    let server = server();
+    let owner = set_up(&server).await;
+    let address = json!({ "address": "https://home.example.com" });
+    let (code, _, _) = call(&server, "POST", "/api/pair/offer", "", address.clone()).await;
+    assert_eq!(code, StatusCode::UNAUTHORIZED);
+    let strange = json!({ "address": "javascript:alert(1)" });
+    let (code, _, _) = call(&server, "POST", "/api/pair/offer", &owner, strange).await;
+    assert_eq!(code, StatusCode::BAD_REQUEST);
+    let (_, offer, _) = call(&server, "POST", "/api/pair/offer", &owner, address).await;
+    let squares = offer["squares"].as_array().unwrap();
+    assert!(
+        squares
+            .iter()
+            .all(|row| row.as_str().unwrap().len() == squares.len())
+    );
+    let form = json!({ "secret": offer["secret"], "name": "Phone" });
+    let (code, user, cookie) = call(&server, "POST", "/api/pair/accept", "", form.clone()).await;
+    assert_eq!(code, StatusCode::OK);
+    assert_eq!(user["name"], "Owner");
+    let phone = cookie.split(';').next().unwrap();
+    let (code, _, _) = call(&server, "GET", "/api/users", phone, Value::Null).await;
+    assert_eq!(code, StatusCode::OK);
+    let (code, _, _) = call(&server, "POST", "/api/pair/accept", "", form).await;
+    assert_eq!(code, StatusCode::NOT_FOUND, "it works once");
+}
+
+#[tokio::test]
+async fn nobody_comes_back_after_signing_out() {
+    let server = server();
+    let owner = set_up(&server).await;
+    let person = json!({ "name": "Owner", "password": PASSWORD });
+    let (_, _, cookie) = call(&server, "POST", "/api/login", "", person).await;
+    let lost = cookie.split(';').next().unwrap();
+    let address = json!({ "address": "https://home.example.com" });
+    let (_, offer, _) = call(&server, "POST", "/api/pair/offer", lost, address.clone()).await;
+    let (_, kept, _) = call(&server, "POST", "/api/pair/offer", &owner, address).await;
+    let name = json!({ "name": "TV" });
+    let (_, asked, _) = call(&server, "POST", "/api/pair", "", name).await;
+    let path = format!("/api/pair/code/{}", asked["code"].as_str().unwrap());
+    let (_, found, _) = call(&server, "GET", &path, lost, Value::Null).await;
+    assert_eq!(found["near"], true, "{found}");
+    let yes = json!({ "allow": true });
+    let (code, _, _) = call(&server, "POST", &path, lost, yes).await;
+    assert_eq!(code, StatusCode::NO_CONTENT);
+
+    call(&server, "POST", "/api/logout", lost, Value::Null).await;
+    let accept = |offer: Value| json!({ "secret": offer["secret"], "name": "Phone" });
+    let (code, _, _) = call(&server, "POST", "/api/pair/accept", "", accept(offer)).await;
+    assert_eq!(code, StatusCode::NOT_FOUND, "the offer ended as well");
+    let secret = json!({ "secret": asked["secret"] });
+    let (code, _, _) = call(&server, "POST", "/api/pair/finish", "", secret).await;
+    assert_eq!(code, StatusCode::NOT_FOUND, "and so did the yes");
+    let (code, _, _) = call(&server, "POST", "/api/pair/accept", "", accept(kept)).await;
+    assert_eq!(code, StatusCode::OK, "others aren't affected");
+}
+
+#[tokio::test]
+async fn whoever_keeps_coming_back_stays_signed_in() {
+    let (server, app) = server_and_app();
+    let cookie = set_up(&server).await;
+    let (_, _, again) = call(&server, "GET", "/api/status", &cookie, Value::Null).await;
+    assert_eq!(again, "", "not every time");
+    let days = |count: i64| {
+        let change =
+            "UPDATE sessions SET used_at = unixepoch() - ?1, expires_at = unixepoch() + 60";
+        app.db
+            .with(|db| db.execute(change, [count * 86400]))
+            .unwrap();
+    };
+    days(3);
+    let (_, _, again) = call(&server, "GET", "/api/status", &cookie, Value::Null).await;
+    assert!(again.starts_with(&cookie), "the same one goes on");
+    let left: i64 = app
+        .db
+        .with(|db| {
+            let left = "SELECT expires_at - unixepoch() FROM sessions";
+            db.query_row(left, [], |row| row.get(0))
+        })
+        .unwrap();
+    assert!(left > 30 * 86400, "{left}");
+}

@@ -100,7 +100,8 @@ jobs:
           [ -z "${failed:-}" ]
 
       - name: Build Porchside, start it and add films
-        run: bash e2e/${{ inputs.pictures && 'demo' || 'phone' }}-server.sh
+        run: |
+          if [ "$PICTURES" = true ]; then bash e2e/demo-server.sh; else bash e2e/phone-server.sh; fi
 
       - name: Use the app
         if: runner.os == 'macOS'

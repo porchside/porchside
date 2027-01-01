@@ -2,7 +2,9 @@ import { execFileSync } from "node:child_process";
 import { expect, test } from "@playwright/test";
 import { createOwner, env, findings, look, signInToDevice, watchErrors } from "./helpers";
 
-const onDevice = (command: string) => execFileSync("docker", ["exec", "attic", "sh", "-c", command], { encoding: "utf8" });
+const run = (container: string, command: string) => execFileSync("docker", ["exec", container, "sh", "-c", command], { encoding: "utf8" });
+const onDevice = (command: string) => run("attic", command);
+const inNetwork = (command: string) => run("porchside-tailscale-1", command);
 
 test.use({ launchOptions: { args: ["--host-resolver-rules=MAP home.porchside.test 172.17.0.1"] } });
 
@@ -21,7 +23,15 @@ test("a computer somewhere else joins the network and is added", async ({ page }
   // Exactly what a person would paste, except that this computer has no sudo.
   onDevice(`${text.replace("sudo ", "")} --hostname attic --timeout 40s`);
   await page.getByRole("button", { name: "I've done this" }).click();
-  await page.getByRole("button", { name: /^attic/ }).click();
+  const attic = page.getByRole("button", { name: /^attic/ });
+  await expect(attic).toBeVisible();
+
+  // The way to a new computer can be there a little later than its name.
+  const way = () => inNetwork("ip route show table 52 | grep '^100.64.0.2 ' || true").trim();
+  await expect.poll(way).toContain("dev tailscale0");
+  const later = way();
+  inNetwork(`ip route del 100.64.0.2 table 52; (sleep 1.5; ip route add ${later} table 52) > /dev/null 2>&1 &`);
+  await attic.click();
   await expect(page.getByText("Found it.")).toBeVisible({ timeout: 30_000 });
   await signInToDevice(page, "maya", env("DEVICE_PASSWORD"), "Attic", "Server");
   await page.getByRole("button", { name: "Save" }).click();

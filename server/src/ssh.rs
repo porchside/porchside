@@ -13,6 +13,7 @@ use std::{
 };
 
 use base64::{Engine, prelude::BASE64_STANDARD};
+use futures_util::future::select_ok;
 use russh::{
     Channel, ChannelMsg, ChannelStream, MethodKind,
     client::{self, AuthResult, KeyboardInteractiveAuthResponse},
@@ -22,9 +23,10 @@ use russh_sftp::{
     client::{RawSftpSession, SftpSession, error::Error as SftpError, fs::File},
     protocol::{FileAttributes, StatusCode},
 };
-use tokio::{io::AsyncSeekExt, sync::OnceCell};
+use tokio::{io::AsyncSeekExt, net::TcpStream, sync::OnceCell};
 
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
+const SECOND_TRY: Duration = Duration::from_secs(2);
 const SIGN_IN_TIMEOUT: Duration = Duration::from_secs(30);
 const COMMAND_TIMEOUT: Duration = Duration::from_secs(30);
 const MAX_OUTPUT: usize = 1024 * 1024;
@@ -106,6 +108,22 @@ impl client::Handler for HostKeyCheck {
     }
 }
 
+/// Begins a second time when nothing comes back for a moment, and takes what
+/// works first.
+///
+/// A computer that has just joined the network is known a little before there
+/// is a way to it. A connection that begins in between carries the address of
+/// another network, so it never gets an answer, no matter how long it tries.
+async fn twice<T, F: Future<Output = std::io::Result<T>>>(
+    mut begin: impl FnMut() -> F,
+) -> std::io::Result<T> {
+    let mut first = Box::pin(begin());
+    match tokio::time::timeout(SECOND_TRY, &mut first).await {
+        Ok(done) => done,
+        Err(_) => Ok(select_ok([first, Box::pin(begin())]).await?.0),
+    }
+}
+
 async fn open(
     target: &Target,
     expected: Option<String>,
@@ -115,18 +133,20 @@ async fn open(
 ) {
     let mut config = client::Config::default();
     config.window_size = WINDOW_SIZE;
-    config.nodelay = true;
     config.keepalive_interval = Some(Duration::from_secs(20));
     let seen = Arc::new(Mutex::new(None));
     let check = HostKeyCheck {
         expected,
         seen: seen.clone(),
     };
-    let connecting = client::connect(Arc::new(config), (target.host.as_str(), target.port), check);
-    let result = match tokio::time::timeout(CONNECT_TIMEOUT, connecting).await {
-        Ok(result) => result.map_err(SshError::from),
-        Err(_) => Err(SshError::Timeout),
+    let connecting = async {
+        let stream = twice(|| TcpStream::connect((target.host.as_str(), target.port))).await?;
+        stream.set_nodelay(true)?;
+        Ok(client::connect_stream(Arc::new(config), stream, check).await?)
     };
+    let result = tokio::time::timeout(CONNECT_TIMEOUT, connecting)
+        .await
+        .unwrap_or(Err(SshError::Timeout));
     let seen = seen.lock().expect("host key lock").clone();
     (result, seen)
 }
@@ -509,7 +529,25 @@ async fn answer_prompts(
 
 #[cfg(test)]
 mod tests {
-    use super::system_name;
+    use super::*;
+
+    #[tokio::test]
+    async fn begins_again_next_to_a_connection_that_hangs() {
+        let fastest = async |seconds: [u64; 2]| {
+            let mut tries = seconds.into_iter().enumerate();
+            let begin = || {
+                let (number, seconds) = tries.next().expect("two tries are enough");
+                async move {
+                    tokio::time::sleep(Duration::from_secs(seconds)).await;
+                    Ok(number)
+                }
+            };
+            twice(begin).await.unwrap()
+        };
+        let (quick, slow, stuck) =
+            tokio::join!(fastest([0, 0]), fastest([3, 900]), fastest([900, 0]));
+        assert_eq!((quick, slow, stuck), (0, 0, 1));
+    }
 
     #[test]
     fn recognises_windows_with_unix_tools() {

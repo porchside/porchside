@@ -74,7 +74,9 @@ final class TvTests: AppTests {
         try await Task.sleep(for: .seconds(2))
         try type(World.screenPassword)
         try gone(find("screen password"), seconds: 60)
-        try await Task.sleep(for: .seconds(5))
+        // The remote does nothing before that.
+        try gone(words("Opening the screen"), seconds: 60)
+        try await Task.sleep(for: .seconds(3))
         for _ in 0 ..< 4 { remote.press(.right) }
         picture("screen")
         remote.press(.playPause)

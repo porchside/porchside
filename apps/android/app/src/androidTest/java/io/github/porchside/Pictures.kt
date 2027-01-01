@@ -112,7 +112,7 @@ class Pictures : AppTests() {
             type(screenPassword, "screen password")
         }
         done()
-        until("the screen is open", 60) { !phone.hasObject(tag("screen password")) && phone.hasObject(tag("screen")) }
+        untilTheScreenIsOpen()
         still("screen", 6_000)
     }
 

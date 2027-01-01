@@ -76,7 +76,7 @@ class TvTests : AppTests() {
         choose(tag("screen password"))
         keys(screenPassword)
         done()
-        until("the screen is open", 60) { !phone.hasObject(tag("screen password")) && phone.hasObject(tag("screen")) }
+        untilTheScreenIsOpen()
         Thread.sleep(4_000)
         press(RIGHT, 4)
         press(KeyEvent.KEYCODE_DPAD_CENTER)

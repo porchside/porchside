@@ -14,7 +14,12 @@ begin() { # begin <name> <command…>
   "$@" > "$name.log" 2>&1 &
   work+=("$!:$name")
 }
-npm_ci() { (cd "$1" && npm ci --no-audit --no-fund); }
+npm_ci() (
+  cd "$1"
+  # GitHub's Macs sometimes lose the connection.
+  for _ in 1 2 3; do npm ci --no-audit --no-fund && exit; sleep 5; done
+  exit 1
+)
 if [ "$(uname)" = Darwin ]; then
   export HOMEBREW_NO_AUTO_UPDATE=1
   begin tools brew install --quiet ffmpeg

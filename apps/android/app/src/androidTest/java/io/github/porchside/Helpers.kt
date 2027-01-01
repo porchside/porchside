@@ -139,6 +139,11 @@ abstract class AppTests {
         InstrumentationRegistry.getInstrumentation().sendStringSync(text)
     }
 
+    /** It is there before, but black and without an answer to anything. */
+    fun untilTheScreenIsOpen() = until("the screen is open", 60) {
+        phone.hasObject(tag("screen")) && !phone.hasObject(tag("screen password")) && !phone.hasObject(By.textStartsWith("Opening the screen"))
+    }
+
     fun until(what: String, seconds: Int = 40, isTrue: () -> Boolean) {
         val end = SystemClock.uptimeMillis() + seconds * 1000
         while (SystemClock.uptimeMillis() < end) {

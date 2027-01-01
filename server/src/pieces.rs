@@ -262,6 +262,10 @@ fn answer(kind: &'static str, body: Bytes) -> Response {
 impl Showing {
     fn end(&self) {
         self.asked.store(u64::MAX, Ordering::Relaxed);
+        // Nobody has to wait for the rest any more.
+        let mut state = self.state.lock().expect("pieces");
+        state.end.get_or_insert(End::Failed);
+        drop(state);
         self.changed.notify_waiters();
     }
 
@@ -610,19 +614,31 @@ mod tests {
         assert!(next_box(&mut &b"\xff\xff\xff\xffmdat"[..]).await.is_err());
     }
 
+    fn showing(user: i64) -> Arc<Showing> {
+        Arc::new(Showing {
+            user,
+            media: 1,
+            headers: HeaderMap::new(),
+            state: Mutex::default(),
+            changed: Notify::new(),
+            asked: AtomicU64::new(0),
+            began: Instant::now(),
+        })
+    }
+
+    #[tokio::test]
+    async fn nobody_waits_for_a_film_that_was_closed() {
+        let showing = showing(1);
+        let both = async { tokio::join!(showing.send_list(), async { showing.end() }) };
+        let (list, ()) = timeout(Duration::from_secs(5), both).await.unwrap();
+        assert!(list.is_err());
+    }
+
     #[test]
     fn one_person_cant_fill_the_memory() {
         let showings = Showings::default();
         let begin = |user: i64, key: &str| {
-            let showing = Arc::new(Showing {
-                user,
-                media: 1,
-                headers: HeaderMap::new(),
-                state: Mutex::default(),
-                changed: Notify::new(),
-                asked: AtomicU64::new(0),
-                began: Instant::now(),
-            });
+            let showing = showing(user);
             showings.add(key.to_owned(), showing.clone());
             showing
         };

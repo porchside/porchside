@@ -256,7 +256,8 @@ class AppTests: XCTestCase {
                 }
                 app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.2)).tap()
             }
-            let end = Date.now.addingTimeInterval(12)
+            // A film that is converted may have to begin anew for it.
+            let end = Date.now.addingTimeInterval(25)
             while Date.now < end {
                 if isDone() { return }
                 try await Task.sleep(for: .milliseconds(300))

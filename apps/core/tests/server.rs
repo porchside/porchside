@@ -427,6 +427,7 @@ async fn films() {
         .await
         .unwrap();
     assert!(pieces.start <= 30.0, "{}", pieces.start);
+    server.wait_for_pieces(pieces.key.clone()).await.unwrap();
     let list = reqwest::get(&pieces.list)
         .await
         .unwrap()
@@ -434,7 +435,8 @@ async fn films() {
         .await
         .unwrap();
     assert!(list.starts_with("#EXTM3U"), "{list}");
-    server.end_pieces(pieces.key).await.unwrap();
+    server.end_pieces(pieces.key.clone()).await.unwrap();
+    assert!(server.wait_for_pieces(pieces.key).await.is_err());
 
     server.save_progress(garden.id, 31.0, 60.0).await.unwrap();
     let shelf = shelve(server.media().await.unwrap());

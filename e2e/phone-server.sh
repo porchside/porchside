@@ -59,6 +59,14 @@ sudo cp -R videos/Shows "$home/"
 echo "Water the tomatoes" | sudo tee "$home/Notes/garden.txt" > /dev/null
 sudo chown -R "$TEST_USER" "$home/Movies" "$home/Pictures" "$home/Notes" "$home/Shows"
 
+if [ -n "$FOR_APPS" ] && [ "$(uname)" = Darwin ]; then
+  # Small servers need a while until a film that they convert can begin, and
+  # Apple's player doesn't like to wait.
+  mkdir slow
+  printf '#!/bin/sh\ncase "$*" in *libx264*) sleep 10 ;; esac\nexec "%s" "$@"\n' "$(command -v ffmpeg)" > slow/ffmpeg
+  chmod +x slow/ffmpeg
+  PATH="$PWD/slow:$PATH"
+fi
 PORCHSIDE_DATA="$PWD/data" PORCHSIDE_LISTEN=127.0.0.1:8080 nohup target/debug/porchside > porchside.log 2>&1 &
 for _ in $(seq 60); do curl -fsS "$PORCHSIDE_ADDRESS/api/status" 2> /dev/null && break; sleep 1; done
 ask() { # ask <path> <json>

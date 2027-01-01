@@ -96,6 +96,10 @@ final class Playing {
                 )
                 guard mine == round else { return try await server.endPieces(key: begun.key) }
                 (pieces, begin) = (begun, begun.start)
+                do { try await server.waitForPieces(key: begun.key) } catch {
+                    if mine == round { await fail() }
+                    return
+                }
                 asset = URL(string: begun.list).map { AVURLAsset(url: $0) }
             }
             guard mine == round, let asset else { return }

@@ -406,7 +406,8 @@ fn patience(method: &str, path: &str) -> u32 {
     let slow = path.starts_with("libraries") || path == "key" || path.contains("/files?");
     // The server has to look through the whole file for some of this.
     let reads = ["/info", "/inside/", "/start?"];
-    let film = path.starts_with("media/") && reads.iter().any(|part| path.contains(part));
+    let film = path.starts_with("media/") && reads.iter().any(|part| path.contains(part))
+        || path.starts_with("pieces/");
     match method {
         "GET" if film => 110,
         "GET" => 40,
@@ -891,6 +892,13 @@ impl Server {
         })
     }
 
+    /// Waits until there is enough to begin. Apple's players must not get the
+    /// list before that: when it comes late, they wait forever without a word.
+    pub async fn wait_for_pieces(&self, key: String) -> Result<()> {
+        self.tell("GET", &format!("pieces/{key}/list.m3u8"), None)
+            .await
+    }
+
     pub async fn end_pieces(&self, key: String) -> Result<()> {
         self.tell("DELETE", &format!("pieces/{key}"), None).await
     }
@@ -979,6 +987,7 @@ mod tests {
         assert_eq!(patience("GET", "media/3/info"), 110);
         assert_eq!(patience("GET", "media/3/start?at=20"), 110);
         assert_eq!(patience("GET", "media/3/inside/1?from=0"), 110);
+        assert_eq!(patience("GET", "pieces/abc/list.m3u8"), 110);
         assert_eq!(patience("PUT", "media/3/progress"), 40);
         assert_eq!(patience("POST", "key"), 900);
     }

@@ -233,10 +233,8 @@ async fn start(
 
 /// Old and weak, but it never leaves the SSH connection.
 fn prove_password(password: &str, mut question: [u8; 16]) -> [u8; 16] {
-    let mut key = [0; 8];
-    for (place, byte) in key.iter_mut().zip(password.bytes()) {
-        *place = byte.reverse_bits();
-    }
+    let mut letters = password.bytes().map(u8::reverse_bits);
+    let key: [u8; 8] = std::array::from_fn(|_| letters.next().unwrap_or_default());
     let des = Des::new(&key.into());
     for half in question.as_chunks_mut::<8>().0 {
         let mut block = Block::<Des>::default();
@@ -725,12 +723,16 @@ mod tests {
 
     #[test]
     fn a_password_is_proven_as_others_do_it() {
-        // Worked out by another program.
-        let answer = prove_password("password", *b"0123456789abcdef");
+        // A password, a question, and the answer that another program gave.
+        let known = std::fs::read_to_string("tests/vnc-password.txt").unwrap();
+        let known: Vec<&str> = known.lines().collect();
+        let question = known[1].as_bytes().try_into().unwrap();
+        let answer = prove_password(known[0], question);
         let hex: String = answer.iter().map(|byte| format!("{byte:02x}")).collect();
-        assert_eq!(hex, "5645abeb5f1e6475e8feb11beb66ea19");
+        assert_eq!(hex, known[2]);
         // Only the first eight letters count.
-        assert_eq!(answer, prove_password("password123", *b"0123456789abcdef"));
+        assert_eq!(known[0].len(), 8);
+        assert_eq!(answer, prove_password(&known[0].repeat(2), question));
     }
 
     #[test]

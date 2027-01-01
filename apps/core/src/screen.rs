@@ -669,7 +669,7 @@ mod tests {
     #[test]
     fn asks_for_a_useful_size() {
         let told = |width, height| -> Value {
-            let message = Screen::new(width, height).sign_in_message("maya".into(), "x".into());
+            let message = Screen::new(width, height).sign_in_message("maya".into(), String::new());
             serde_json::from_str(&message).unwrap()
         };
         // A phone that is held upright would make everything tiny.

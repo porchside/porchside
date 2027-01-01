@@ -1009,8 +1009,9 @@ mod tests {
             ),
             answer(401, &json!({ "error": "That isn't right." }), Vec::new()),
         ];
+        // The answers are the same for every password.
         let wrong = server
-            .sign_in("Maya".into(), "wrong".into(), "Phone".into())
+            .sign_in("Maya".into(), String::new(), "Phone".into())
             .await;
         assert_eq!(
             wrong,
@@ -1021,7 +1022,7 @@ mod tests {
         );
         assert_eq!(server.session(), None);
         let user = server
-            .sign_in("Maya".into(), "right".into(), "Phone".into())
+            .sign_in("Maya".into(), String::new(), "Phone".into())
             .await
             .unwrap();
         assert_eq!(user.name, "Maya");

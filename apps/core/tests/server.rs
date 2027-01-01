@@ -2,7 +2,13 @@
 //! It needs `PORCHSIDE_BIN`, the server's program, and an account on this computer
 //! that accepts `PORCHSIDE_TEST_PASSWORD` over SSH and has films in ~/Movies.
 
-use std::{collections::HashMap, path::PathBuf, sync::Arc, time::Duration};
+use std::{
+    collections::HashMap,
+    hash::{BuildHasher, RandomState},
+    path::PathBuf,
+    sync::{Arc, LazyLock},
+    time::Duration,
+};
 
 use futures_util::{SinkExt, StreamExt};
 use porchside_core::*;
@@ -62,7 +68,12 @@ fn env(name: &str) -> String {
 }
 
 const CODE: &str = "only-for-this-test";
-const PASSWORD: &str = "correct horse battery";
+static PASSWORD: LazyLock<String> = LazyLock::new(made_up);
+
+/// A password that is different each time.
+fn made_up() -> String {
+    format!("{:020}", RandomState::new().hash_one(()))
+}
 
 struct Running {
     _server: Child,
@@ -110,7 +121,7 @@ async fn set_up(running: &Running) -> (Arc<Server>, Device) {
     assert!(found.status.setup_needed);
     let server = Server::new(found.address, None, Client::new());
     let maya = server
-        .set_up(CODE.into(), "Maya".into(), PASSWORD.into(), "Test".into())
+        .set_up(CODE.into(), "Maya".into(), PASSWORD.clone(), "Test".into())
         .await
         .unwrap();
     assert!(maya.is_admin);
@@ -148,7 +159,7 @@ async fn accounts_and_devices() {
 
     // Someone else, who may only look at one folder.
     let robin = server
-        .add_person("Robin".into(), PASSWORD.into(), false)
+        .add_person("Robin".into(), PASSWORD.clone(), false)
         .await
         .unwrap();
     let mut access = server.device_access(device.id).await.unwrap().remove(0);
@@ -160,11 +171,11 @@ async fn accounts_and_devices() {
         .unwrap();
     let theirs = Server::new(server.address(), None, Client::new());
     let wrong = theirs
-        .sign_in("Robin".into(), "wrong".into(), String::new())
+        .sign_in("Robin".into(), made_up(), String::new())
         .await;
     assert!(matches!(wrong, Err(Problem::Refused { status: 401, .. })));
     theirs
-        .sign_in("Robin".into(), PASSWORD.into(), "Robin's phone".into())
+        .sign_in("Robin".into(), PASSWORD.clone(), "Robin's phone".into())
         .await
         .unwrap();
     assert_eq!(theirs.devices().await.unwrap()[0].access, access.access);
@@ -208,9 +219,8 @@ async fn accounts_and_devices() {
     server.remove_token(id).await.unwrap();
     assert!(!server.network().await.unwrap().enabled);
 
-    let next = "another good password";
     server
-        .change_password(PASSWORD.into(), next.into())
+        .change_password(PASSWORD.clone(), made_up())
         .await
         .unwrap();
     assert!(server.devices().await.is_ok());
@@ -434,7 +444,7 @@ async fn films() {
         .text()
         .await
         .unwrap();
-    assert!(list.starts_with("#EXTM3U"), "{list}");
+    assert!(list.starts_with("#EXTM3U"));
     server.end_pieces(pieces.key.clone()).await.unwrap();
     assert!(server.wait_for_pieces(pieces.key).await.is_err());
 
@@ -493,7 +503,7 @@ async fn a_screen() {
         socket.send(Message::text(message)).await.unwrap();
         (screen, socket)
     };
-    let (screen, mut socket) = open("wrong".into()).await;
+    let (screen, mut socket) = open(made_up()).await;
     watch(&mut socket, &screen, |news| {
         matches!(news, ScreenNews::Ended { sign_in: true, .. })
     })
